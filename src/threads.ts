@@ -96,7 +96,7 @@ export function workerPrompt(meta: ThreadMeta, brief: string): string {
     `You are a worker on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
     where,
     "Do not leave background tasks running when you finish.",
-    "End every turn with a short summary: what you did, what is left, and any question for the coordinator.",
+    "End every turn with a short report, at most 15 lines and well under 4000 characters (longer is cut off): the outcome first, then what is not done or not verified, then any question for the coordinator. Put long detail in a file in the worktree and give its path.",
     "",
     "Brief:",
     brief,
