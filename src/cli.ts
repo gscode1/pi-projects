@@ -2,15 +2,15 @@
 // pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...]
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_DEFAULTS, isHome, loadConfig, lockHolder, paths } from "./home.ts";
+import { CONFIG_DEFAULTS, isHome, loadConfig, lockHolder, paths, readJson, type Config } from "./home.ts";
 
 const HOME_DIR = ".pp";
 const EXTENSION = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./extension.ts" : "./extension.js", import.meta.url));
 
-const agentsMd = (repo: string): string => `# Project instructions
+const agentsMd = (where: string): string => `# Project instructions
 
 Operator-owned. The coordinator reads this file at every start.
 
@@ -20,7 +20,7 @@ Operator-owned. The coordinator reads this file at every start.
 
 ## Code
 
-The code is in ${repo}. Its own AGENTS.md (if any) is written for thread agents and is kept out of your prompt: read it when you write a brief or judge a report (checks, git workflow, merge rules), but do not follow its coding instructions yourself.
+The code is in ${where}. Its own AGENTS.md (if any) is written for thread agents and is kept out of your prompt: read it when you write a brief or judge a report (checks, git workflow, merge rules), but do not follow its coding instructions yourself.
 
 ## Rules
 
@@ -28,23 +28,15 @@ The code is in ${repo}. Its own AGENTS.md (if any) is written for thread agents 
 `;
 
 // The common git dir is in the main checkout even when cwd is a linked worktree.
-export function mainCheckout(cwd: string): string | null {
+const gitCommonDir = (cwd: string): string | null => {
   const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
-  return r.status === 0 ? dirname(r.stdout.trim()) : null;
-}
+  return r.status === 0 ? r.stdout.trim() : null;
+};
 
-// A home inside the repo (the default <repo>/.pp) stays untracked without a commit:
-// info/exclude is shared by all worktrees, so .pp never reaches a thread's checkout.
-function exclude(repo: string, dir: string): void {
-  const rel = relative(repo, dir);
-  if (!rel || rel.startsWith("..")) return;
-  const file = resolve(repo, spawnSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: repo, encoding: "utf8" }).stdout.trim());
-  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-  if (!text.split("\n").includes(`/${rel}/`)) {
-    mkdirSync(dirname(file), { recursive: true });
-    appendFileSync(file, `${text && !text.endsWith("\n") ? "\n" : ""}/${rel}/\n`);
-  }
-}
+export const mainCheckout = (cwd: string): string | null => {
+  const common = gitCommonDir(cwd);
+  return common && dirname(common);
+};
 
 // The coordinator's tool allowlist; the operator edits it per project in .pp/.pi/settings.json.
 // Pi cannot take patterns here, so the pp tools are named (keep in sync with extension.ts).
@@ -59,9 +51,12 @@ export function chatArgs(extensions: string[], extra: string[]): string[] {
 export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.base): void {
   if (isHome(dir)) throw new Error(`${dir} is already a project home`);
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
+  // A home inside the repo is tracked with it, so pp.json must not hold a path that only exists on this machine.
+  const inRepo = !relative(resolve(repo), resolve(dir)).startsWith("..");
   mkdirSync(resolve(dir, "memory"), { recursive: true });
-  writeFileSync(paths.config(dir), JSON.stringify({ repo: resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {}, coordinatorExtensions: CONFIG_DEFAULTS.coordinatorExtensions }, null, 2) + "\n");
-  for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nthreads/*/setup-done\nthreads/.ids/\nwakes/\ncoordinator.lock*\n"]] as const) {
+  writeFileSync(paths.config(dir), JSON.stringify({ repo: inRepo ? relative(resolve(dir), resolve(repo)) : resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {}, coordinatorExtensions: CONFIG_DEFAULTS.coordinatorExtensions }, null, 2) + "\n");
+  // Tracked with the code, so ignore what is per machine: thread meta (worktree paths, session ids) and turns, wakes, the lock.
+  for (const [name, body] of [["AGENTS.md", agentsMd(inRepo ? "the repo that contains this folder" : resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/\nwakes/\ncoordinator.lock*\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
   // Project settings apply only to the coordinator (cwd = home); thread agents run in their own worktrees.
@@ -70,27 +65,35 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
     mkdirSync(dirname(settings), { recursive: true });
     writeFileSync(settings, JSON.stringify({ hideThinkingBlock: true, defaultTools: COORDINATOR_TOOLS }, null, 2) + "\n");
   }
-  exclude(resolve(repo), resolve(dir));
-  if (!existsSync(resolve(dir, ".git"))) spawnSync("git", ["init", "-q"], { cwd: dir });
-  writeFileSync(trustMarker(dir), "created by pi-projects init\n");
+  const list = trustList(dir)!;
+  appendFileSync(list, `${realpathSync(dir)}\n`);
 }
 
-// pp.json can run commands (setup). A home that came with a clone must not be
-// used, and a clone can never bring files inside the home's own .git.
-export const trustMarker = (dir: string): string => join(dir, ".git", "pp-home");
+// pp.json can run commands (setup), and a clone brings a tracked .pp. So `chat` uses only a home that
+// `init` listed on this machine, in the code repo's git dir (a clone can never contain it). The list holds
+// the home's own path, so the copy of .pp in every thread worktree is not a home.
+export const trustList = (dir: string): string | null => {
+  const repo = readJson<Partial<Config>>(paths.config(dir))?.repo;
+  const common = typeof repo === "string" ? gitCommonDir(resolve(dir, repo)) : null;
+  return common && join(common, "pp-homes");
+};
 
-export const isTrustedHome = (dir: string): boolean => isHome(dir) && existsSync(trustMarker(dir));
+export function isTrustedHome(dir: string): boolean {
+  const list = trustList(dir);
+  return isHome(dir) && !!list && existsSync(list) && readFileSync(list, "utf8").split("\n").includes(realpathSync(dir));
+}
 
 export function checkHome(dir: string): void {
   if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
-  if (!isTrustedHome(dir)) throw new Error(`${dir} was not created by pi-projects init on this machine (no ${trustMarker(dir)}); check its pp.json, then create that file to trust it`);
+  if (!isTrustedHome(dir)) throw new Error(`${dir} was not created by pi-projects init on this machine; check its pp.json, then trust it: echo ${realpathSync(dir)} >> ${trustList(dir) ?? "<repo>/.git/pp-homes"}`);
 }
 
-// The home to chat in: the given dir, the cwd if it is one, else <repo>/.pp.
+// The home to chat in: the given dir, the cwd (or a folder of it) if that is a trusted home, else <repo>/.pp.
+// A thread worktree has its own copy of a tracked .pp: it is not trusted, so the main checkout's wins.
 export function findHome(cwd: string, dir?: string): string {
   if (dir) return resolve(cwd, dir);
-  for (let d = cwd; ; d = dirname(d)) { // inside a home (e.g. a subfolder of .pp)
-    if (isHome(d)) return d;
+  for (let d = cwd; ; d = dirname(d)) {
+    if (isTrustedHome(d)) return d;
     if (d === dirname(d)) break;
   }
   const main = mainCheckout(cwd);
