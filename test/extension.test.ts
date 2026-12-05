@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension, { parseAt } from "../src/extension.ts";
@@ -26,9 +26,11 @@ function fakePi() {
     sendMessage: (m: (typeof sent)[number]) => void sent.push(m),
   };
   extension(api as unknown as ExtensionAPI);
-  const ctx = (cwd: string) => ({ cwd, hasUI: false, isIdle: () => true, ui: { setStatus: () => {} } });
+  const status: string[] = [];
+  const labels: string[] = [];
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { setStatus: (_k: string, t: string) => void status.push(t), setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
-  return { emit, tools, sent, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
+  return { emit, tools, sent, status, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
 
 test("inert without pp.json", async () => {
@@ -120,4 +122,28 @@ test("parseAt takes relative times and ISO dates only", () => {
   assert.equal(parseAt("30m", now).getTime(), now + 30 * 60_000);
   assert.equal(parseAt("2026-12-06T10:00:00Z", now).toISOString(), "2026-12-06T10:00:00.000Z");
   for (const bad of ["5", "12", "10:00", "1.5h", "tomorrow"]) assert.throws(() => parseAt(bad, now), /cannot read time/, bad);
+});
+
+test("empty thinking label, working marker from submit to agent_end, per-thread status", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home, base: "main", cap: 3, timeout: 60, agentArgs: {}, coordinatorExtensions: [] });
+  mkdirSync(dirname(trustMarker(home)), { recursive: true });
+  writeFileSync(trustMarker(home), "");
+  const dir = `${paths.threads(home)}/t1-a`;
+  mkdirSync(paths.turn(dir, 1), { recursive: true });
+  writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
+  // prompt.md is written once when a turn starts; age it to a known 3 minutes.
+  const prompt = paths.prompt(paths.turn(dir, 1));
+  writeFileSync(prompt, "x");
+  const t = new Date(Date.now() - 3 * 60_000);
+  utimesSync(prompt, t, t);
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  assert.deepEqual(pi.labels, [""]);
+  assert.equal(pi.status.at(-1), "pp: t1 running 3 min");
+  await pi.emit("input", { text: "hi", source: "interactive" }, home);
+  assert.equal(pi.status.at(-1), "pp: working… · t1 running 3 min");
+  await pi.emit("agent_end", {}, home);
+  assert.equal(pi.status.at(-1), "pp: t1 running 3 min");
+  await pi.emit("session_shutdown", {}, home);
 });

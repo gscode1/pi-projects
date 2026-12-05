@@ -1,6 +1,6 @@
 // The pp pi extension (design §3.2): tools, poller, settle check, project state.
 // Loaded only with `pi -e`, and inert unless the cwd is a project home.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -9,7 +9,7 @@ import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, paths, readJson, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
-import { renderState, threadLines } from "./state.ts";
+import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
 
 const POLL_MS = 4000;
@@ -54,6 +54,7 @@ export default function (pi: ExtensionAPI): void {
   let timer: NodeJS.Timeout | undefined;
   let ticking = false;
   let compacting = false;
+  let busy = false;
   let toolsRegistered = false;
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
@@ -87,18 +88,23 @@ export default function (pi: ExtensionAPI): void {
     send("pp-report", formatBatch(list, threadLines(home)), list.map((r) => r.id));
   }
 
+  // One footer line: a busy marker (set the moment the operator submits, before pi shows its
+  // own loader), open threads with their state, due wakes. No model call.
   function updateStatus(): void {
     if (!home || !ctx?.hasUI) return;
-    const parts: string[] = [];
-    const running = runningCount(home);
-    if (running) parts.push(`${running} running`);
+    const parts: string[] = busy ? ["working…"] : [];
+    const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
+    for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
+      const id = t.meta.id;
+      const s = threadStatus(t);
+      if (s.state === "running") parts.push(`${id} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}`);
+      else parts.push(`${id} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}`);
+    }
     const due = listWakes(home).filter((w) => Date.parse(w.wake.at) <= Date.now()).length;
     if (due) parts.push(`${due} wake due`);
-    const idle = listThreads(home).filter((t) => t.meta.state === "open" && !hasNextStep(t.meta.id)).map((t) => t.meta.id);
-    if (idle.length) parts.push(`idle: ${idle.join(" ")}`);
-    if (retry.failed && retry.count >= MAX_RETRIES) parts.push(`unreported: ${[...new Set([...open.values()].map((r) => r.thread ?? "wake"))].join(" ")}`);
+    if (unreported.has("wake")) parts.push("wake unreported");
     if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
-    ctx.ui.setStatus("pp", parts.length ? `pp: ${parts.join(", ")}` : "pp: quiet");
+    ctx.ui.setStatus("pp", `pp: ${parts.length ? parts.join(" · ") : "quiet"}`);
   }
 
   async function tick(): Promise<void> {
@@ -115,6 +121,7 @@ export default function (pi: ExtensionAPI): void {
         retry.next = Date.now() + RETRY_MS;
         send("pp-retry", "The last run failed before it handled the reports above. Handle them now.");
       }
+      if (busy && ctx.isIdle()) busy = false; // an input that never started a run must not stick
       updateStatus();
     } catch (err) {
       ctx?.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
@@ -269,6 +276,9 @@ export default function (pi: ExtensionAPI): void {
     }
     home = c.cwd;
     ctx = c;
+    busy = false;
+    // hideThinkingBlock leaves a "Thinking..." label per block; an empty label renders nothing, not even a blank line.
+    if (c.hasUI) c.ui.setHiddenThinkingLabel("");
     registerTools();
     open.clear();
     Object.assign(retry, { failed: false, count: 0, next: 0 });
@@ -276,6 +286,24 @@ export default function (pi: ExtensionAPI): void {
     report(unhandled(home));
     timer = setInterval(() => void tick(), POLL_MS);
     timer.unref(); // pi keeps itself alive; a leaked timer must not
+    updateStatus();
+  });
+
+  // The status line shows "working…" from submit to agent_end, so the operator sees an
+  // acknowledgement without waiting for the model (and without a chat message).
+  pi.on("input", async (e) => {
+    if (home && e.source === "interactive") {
+      busy = true;
+      updateStatus();
+    }
+    return { action: "continue" as const };
+  });
+  pi.on("agent_start", async () => {
+    busy = true;
+    updateStatus();
+  });
+  pi.on("agent_end", async () => {
+    busy = false;
     updateStatus();
   });
 
