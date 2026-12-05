@@ -185,7 +185,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 1,750 lines of source, including the copied helpers, and about 875 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 1,850 lines of source, including the copied helpers, and about 1,000 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -232,3 +232,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 15. The coordinator replaces pi's footer (`setFooter`, only while active) to drop token and cost stats; folder, branch, model, context usage and statuses stay. Source budget raised to about 1,725 lines (operator, 2026-12-05).
 16. Test budget raised to about 875 lines (operator, 2026-12-05).
 17. Source budget raised from about 1,725 to about 1,750 lines; tests stay at about 875 (operator, 2026-12-05). The source grew from the batch C bug fixes.
+18. `/pp thread [id]`, the extension's only command, watches a thread's current or last turn live and read-only (§3.2). Source budget raised from about 1,750 to about 1,850 lines and tests from about 875 to about 1,000 (operator, 2026-12-05).
