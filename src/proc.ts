@@ -93,11 +93,12 @@ export async function killTree(root: number, graceMs = 5000): Promise<void> {
 
 // Thread agents must not believe they are nested in the coordinator's agent, and git
 // must not follow an inherited repository location (from pi-tick claude.mjs, worktree.mjs).
+// Logins and config locations stay, so threads use the operator's own (*_FILE_DESCRIPTOR variants do not).
+const NESTED = /^(CLAUDECODE|AI_AGENT|PI_CODING_AGENT|PI_SESSION_ID|PI_SESSION_FILE|CLAUDE_CODE_\w+|PI_CODING_AGENT_\w+)$/;
+const LOGIN = /^(CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_USE_(?!\w*_FILE_DESCRIPTOR$)\w+|PI_CODING_AGENT_DIR|PI_CODING_AGENT_SESSION_DIR)$/;
 export function agentEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0" };
-  for (const k of Object.keys(env)) {
-    if (k === "CLAUDECODE" || k === "AI_AGENT" || k.startsWith("CLAUDE_CODE_") || k.startsWith("PI_CODING_AGENT_")) delete env[k];
-  }
+  for (const k of Object.keys(env)) if (NESTED.test(k) && !LOGIN.test(k)) delete env[k];
   for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"]) delete env[k];
   return env;
 }
