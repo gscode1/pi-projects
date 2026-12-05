@@ -52,6 +52,9 @@ export function runningCount(home: string): number {
   return listThreads(home).filter((t) => threadStatus(t).state === "running").length;
 }
 
+// The first prompt carries the full report rule (workerPrompt); follow-ups get this reminder.
+const REPORT_REMINDER = "End with a short report: at most 15 lines, outcome first; put long detail in a file and give its path.";
+
 export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: string, opts: { timeout?: number } = {}): number {
   const { meta } = ref;
   if (meta.state === "closed") throw new Error(`${meta.id} is closed`);
@@ -59,6 +62,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   if (status.state === "running") throw new Error(`${meta.id} already has a running turn (${status.turn}); wait for its report or pp_stop it`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   const n = status.turn + 1;
+  if (n > 1) message = `${message}\n\n${REPORT_REMINDER}`;
   const dir = paths.turn(ref.dir, n);
   ensureDir(paths.turns(ref.dir));
   mkdirSync(dir); // atomic: the one-turn lock

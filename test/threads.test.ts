@@ -54,6 +54,7 @@ test("a new thread gets a worktree, runs setup there and resumes its session", a
   const runs = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
   assert.equal(runs.length, 2);
   for (const argv of runs) assert.equal(argv[argv.indexOf("--session-id") + 1], ref.meta.sessionId);
+  assert.match(runs[1]!.at(-1)!, /^next\n\nEnd with a short report: at most 15 lines/);
   assert.match(runs[0]!.at(-1)!, /thread t1[\s\S]*Done means: tests pass\./);
   await assert.rejects(() => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", base: "--upload-pack=touch /tmp/x" }), /not a plain ref name/);
 });
