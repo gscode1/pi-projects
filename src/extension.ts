@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { agentLabel, footerLines } from "./footer.ts";
 import { hiddenRenderers } from "./compact.ts";
@@ -14,7 +14,7 @@ import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled,
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
-import { viewLines } from "./view.ts";
+import { holdBack, viewLines } from "./view.ts";
 
 const POLL_MS = 4000;
 const RETRY_MS = 5 * 60_000;
@@ -335,15 +335,16 @@ export default function (pi: ExtensionAPI): void {
     let ref = first;
     await c.ui.custom<void>((tui, theme, keys, done) => {
       let [seen, head, back] = ["", "", 0]; // back: rows scrolled up from the end
+      let total: number | undefined; // wrapped rows at the last render; undefined after a thread switch
       let lines: string[] = [];
-      const rows = () => Math.max(1, tui.terminal.rows - 5); // header, hint and up to 3 footer lines; the thread rows are hidden while watching
+      const rows = () => Math.max(1, tui.terminal.rows - 2); // the overlay covers the whole screen: only the header and hint bars are extra
       const load = () => { // file reads and `ps` happen here, once a second and per key, never in render()
         const s = threadStatus(ref);
         const out = paths.out(paths.turn(ref.dir, s.turn));
         const st = s.turn ? statSync(out, { throwIfNoEntry: false }) : undefined;
         if (`${ref.meta.id}:${s.turn}:${st?.size}` !== seen) [seen, lines] = [`${ref.meta.id}:${s.turn}:${st?.size}`, viewLines(ref.meta.agent, st?.size ? readFileSync(out, "utf8") : "")];
         const state = s.result?.error ? `failed: ${oneLine(s.result.error)}` : s.state === "running" && st ? `running, quiet ${ago(Date.now() - st.mtimeMs)}` : s.state;
-        head = theme.bold(theme.fg(s.result?.error ? "error" : "accent", `${ref.meta.id} turn ${s.turn} ${state} · ${ref.meta.agent} · ${oneLine(ref.meta.title)}`));
+        head = theme.fg(s.result?.error ? "error" : "accent", theme.bold(`${ref.meta.id} turn ${s.turn} ${state} · ${ref.meta.agent} · ${oneLine(ref.meta.title)}`));
         tui.requestRender();
       };
       const timer = setInterval(load, 1000).unref();
@@ -353,19 +354,25 @@ export default function (pi: ExtensionAPI): void {
       return {
         render(w) {
           const all = lines.flatMap((l) => (l.startsWith("→ ") ? [theme.fg("dim", truncateToWidth(l, w))] : wrapTextWithAnsi(l, w)));
-          back = Math.max(0, Math.min(back, all.length - rows()));
-          return [head, ...all.slice(Math.max(0, all.length - rows() - back), all.length - back), theme.fg("dim", `${back ? `↓ ${back} more · ` : ""}↑↓ scroll · Tab next thread · Esc or Ctrl+Q closes`)].map((l) => truncateToWidth(l, w));
+          back = holdBack(back, total, all.length, rows());
+          total = all.length;
+          const body = all.slice(Math.max(0, all.length - rows() - back), all.length - back);
+          // Every row is padded and the bars have a background: the chat underneath must not show through.
+          const bar = (l: string) => theme.bg("selectedBg", ` ${truncateToWidth(l, w - 2, "…", true)} `);
+          const pad = (l: string) => l + " ".repeat(Math.max(0, w - visibleWidth(l)));
+          const hint = theme.fg("dim", `${back ? `↓ ${back} more · ` : ""}↑↓ scroll · Tab next thread · Esc or Ctrl+Q closes`);
+          return [bar(head), ...body.map((l) => pad(truncateToWidth(l, w))), ...Array<string>(rows() - body.length).fill(" ".repeat(w)), bar(hint)];
         },
         handleInput(d) {
           if (keys.matches(d, "tui.select.cancel") || matchesKey(d, "ctrl+q")) return done();
-          if (keys.matches(d, "tui.input.tab")) [ref, back] = [openThreads().find((_t, i, a) => a[i - 1]?.meta.id === ref.meta.id) ?? openThreads()[0] ?? ref, 0];
+          if (keys.matches(d, "tui.input.tab")) [ref, back, total] = [openThreads().find((_t, i, a) => a[i - 1]?.meta.id === ref.meta.id) ?? openThreads()[0] ?? ref, 0, undefined];
           back += keys.matches(d, "tui.select.up") ? 1 : keys.matches(d, "tui.select.down") ? -1 : keys.matches(d, "tui.select.pageUp") ? rows() : keys.matches(d, "tui.select.pageDown") ? -rows() : 0;
           load();
         },
         dispose: () => void (clearInterval(timer), (watching = false), updateStatus()), // pi also disposes without done(): /reload, session switch
         invalidate() {},
       };
-    });
+    }, { overlay: true, overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 } });
   }
   const ids = (prefix: string) => (home ? openThreads().map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) })).filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix)) : null);
   pi.registerCommand("pp", { description: "[thread [id]]: pick an open thread and watch its current or last turn (Tab next thread, Esc closes)", getArgumentCompletions: ids, handler: (args, c) => watch(c, args) });

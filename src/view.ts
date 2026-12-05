@@ -56,3 +56,9 @@ export function viewLines(agent: AgentName, out: string): string[] {
   }
   return items.flatMap((t) => clean(t).split("\n"));
 }
+
+// `back` counts rows from the end; while scrolled up, rows added since the last render raise it so the view holds still.
+export function holdBack(back: number, prevTotal: number | undefined, total: number, rows: number): number {
+  const held = back > 0 && prevTotal !== undefined ? back + Math.max(0, total - prevTotal) : back;
+  return Math.max(0, Math.min(held, total - rows));
+}
