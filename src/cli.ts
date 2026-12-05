@@ -61,7 +61,7 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
   mkdirSync(resolve(dir, "memory"), { recursive: true });
   writeFileSync(paths.config(dir), JSON.stringify({ repo: resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {}, coordinatorExtensions: CONFIG_DEFAULTS.coordinatorExtensions }, null, 2) + "\n");
-  for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nwakes/\n"]] as const) {
+  for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nthreads/*/setup-done\nthreads/.ids/\nwakes/\ncoordinator.lock*\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
   // Project settings apply only to the coordinator (cwd = home); workers run in their own worktrees.

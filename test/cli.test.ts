@@ -24,6 +24,8 @@ test("init in a repo makes an excluded <repo>/.pp home that chat finds from anyw
   assert.equal(readFileSync(join(repo, ".git", "info", "exclude"), "utf8").match(/^\/\.pp\/$/gm)?.length, 1);
   assert.match(readFileSync(join(repo, ".pp", "AGENTS.md"), "utf8"), new RegExp(`code is in ${repo}`));
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }), "");
+  const ignore = readFileSync(join(repo, ".pp", ".gitignore"), "utf8").split("\n");
+  for (const f of ["coordinator.lock*", "threads/.ids/", "threads/*/setup-done"]) assert.ok(ignore.includes(f), f);
   mkdirSync(join(repo, "src"));
   assert.equal(findHome(join(repo, "src")), join(repo, ".pp"));
   assert.equal(findHome(join(repo, ".pp")), join(repo, ".pp"));
