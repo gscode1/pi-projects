@@ -194,22 +194,25 @@ export async function closeThread(ref: ThreadRef): Promise<string> {
 export async function sweepLost(home: string, now = Date.now()): Promise<string[]> {
   const written: string[] = [];
   for (const ref of listThreads(home)) {
-    const { turn, state } = threadStatus(ref);
-    if (!turn || state === "done") continue;
-    const dir = paths.turn(ref.dir, turn);
-    const spec = readJson<RunSpec>(paths.run(dir));
-    if (!spec) continue;
-    const pid = readJson<PidFile>(paths.pid(dir));
-    const wrapperGone = pid ? !isSameProcess(pid.wrapper, pid.wrapperStart) : state === "lost";
-    if (!wrapperGone) continue;
-    let timedOut = false;
-    if (state === "running") {
-      if (now < spec.deadline || !pid?.agent) continue;
-      await killTree(pid.agent, spec.graceMs);
-      timedOut = true;
+    // Every turn, not only the last: a pp_send before the first sweep adds a newer turn on top of a lost one.
+    for (const turn of listTurns(ref.dir)) {
+      const dir = paths.turn(ref.dir, turn);
+      const state = turnState(dir, now);
+      if (state === "done") continue;
+      // A turn dir with no run.json never started; the thread meta is enough to write its result.
+      const spec = readJson<RunSpec>(paths.run(dir)) ?? { agent: ref.meta.agent, argv: [], cwd: dir, sessionId: ref.meta.sessionId, deadline: 0 };
+      const pid = readJson<PidFile>(paths.pid(dir));
+      const wrapperGone = pid ? !isSameProcess(pid.wrapper, pid.wrapperStart) : state === "lost";
+      if (!wrapperGone) continue;
+      let timedOut = false;
+      if (state === "running") {
+        if (now < spec.deadline || !pid?.agent) continue;
+        await killTree(pid.agent, spec.graceMs);
+        timedOut = true;
+      }
+      finish(dir, spec, new Date(statSync(existsSync(paths.run(dir)) ? paths.run(dir) : dir).mtimeMs).toISOString(), { lost: true, timedOut });
+      written.push(dir);
     }
-    finish(dir, spec, new Date(statSync(paths.run(dir)).mtimeMs).toISOString(), { lost: true, timedOut });
-    written.push(dir);
   }
   return written;
 }
