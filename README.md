@@ -78,6 +78,10 @@ The coordinator runs with every other pi extension off, MCP servers included. To
 - Not supported yet: opencode and Codex workers, Windows, automatic session rotation (use `/new` yourself when the chat grows), cost caps.
 - agy cannot ignore `AGENTS.md`/`GEMINI.md`, so it cannot run research threads (threads without a worktree).
 
+## Troubleshooting
+
+- `a coordinator (pid <n>) already runs <dir>`: another `pi-projects chat` session is already running for that project home; switch to that terminal or close/kill that PID before starting a new one.
+
 ## Releasing
 
 Bump `version` in `package.json` and `CHANGELOG.md` in a PR and merge it. Then push the tag `vX.Y.Z` on `main`. `.github/workflows/publish.yml` runs the checks, verifies the tag matches `version`, publishes with provenance through npm trusted publishing (no token) and creates the GitHub release. Merging a PR never publishes.
