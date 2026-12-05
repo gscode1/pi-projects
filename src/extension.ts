@@ -142,7 +142,7 @@ export default function (pi: ExtensionAPI): void {
       const shown = prs.slice(-3).map((pr) => th.fg("muted", pr.text) + (pr.mark ? " " + th.fg({ red: "error", yellow: "warning", green: "success", merged: "accent", closed: "dim" }[pr.mark] as "error", "●") : ""));
       const sep = th.fg("dim", " · ");
       const prText = shown.length ? sep + (prs.length > 3 ? th.fg("dim", `+${prs.length - 3} `) : "") + shown.join(" ") : "";
-      const row = (state: string, color: "accent" | "muted" | "error" | "warning", extra = "") => rows.push(th.bold(th.fg("accent", name)) + sep + th.fg(color, state) + (extra ? sep + th.fg("dim", extra) : "") + prText);
+      const row = (state: string, color: "accent" | "muted" | "error" | "warning", extra = "") => rows.push(th.bold(th.fg("accent", name)) + sep + th.fg("dim", t.meta.agent) + sep + th.fg(color, state) + (extra ? sep + th.fg("dim", extra) : "") + prText);
       if (s.state === "running") row("running", "warning", ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now())));
       else if (unreported.has(id)) row("unreported", "error");
       else row(hasNextStep(id) ? "waiting" : "idle", "muted");
