@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import extension from "../src/extension.ts";
+import extension, { parseAt } from "../src/extension.ts";
 import { paths, writeJson } from "../src/home.ts";
 import { trustMarker } from "../src/cli.ts";
 import { tempDir } from "./helpers.ts";
@@ -113,4 +113,11 @@ test("pp_wake rejects a closed thread and pp_read a missing turn", async () => {
   await assert.rejects(pi.call("pp_wake", { at: "1h", note: "n", thread: "t1" }), /closed/);
   assert.match(await pi.call("pp_read", { thread: "t1", turn: 9 }), /no turn 9/);
   await pi.emit("session_shutdown", {}, home);
+});
+
+test("parseAt takes relative times and ISO dates only", () => {
+  const now = Date.UTC(2026, 0, 1);
+  assert.equal(parseAt("30m", now).getTime(), now + 30 * 60_000);
+  assert.equal(parseAt("2026-12-06T10:00:00Z", now).toISOString(), "2026-12-06T10:00:00.000Z");
+  for (const bad of ["5", "12", "10:00", "1.5h", "tomorrow"]) assert.throws(() => parseAt(bad, now), /cannot read time/, bad);
 });

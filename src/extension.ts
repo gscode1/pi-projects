@@ -1,7 +1,7 @@
 // The pp pi extension (design §3.2): tools, poller, settle check, project state.
 // Loaded only with `pi -e`, and inert unless the cwd is a project home.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -37,10 +37,11 @@ Data:
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
 
-function parseAt(at: string, now = Date.now()): Date {
+export function parseAt(at: string, now = Date.now()): Date {
   const rel = /^(\d+)\s*(m|min|h|d)$/.exec(at.trim());
   if (rel) return new Date(now + Number(rel[1]) * { m: 60_000, min: 60_000, h: 3_600_000, d: 86_400_000 }[rel[2] as "m"]);
-  const d = new Date(at);
+  // new Date() reads "5" as a year-2001 date, so only a leading ISO date is accepted.
+  const d = /^\d{4}-\d\d-\d\d/.test(at.trim()) ? new Date(at) : new Date(NaN);
   if (Number.isNaN(d.getTime())) throw new Error(`cannot read time ${JSON.stringify(at)}; use e.g. "30m", "2h" or an ISO time`);
   return d;
 }
@@ -55,6 +56,7 @@ export default function (pi: ExtensionAPI): void {
   let compacting = false;
   let toolsRegistered = false;
   const open = new Map<string, Report>(); // claimed, not yet handled
+  const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
   const nudged = new Set<string>();
   const retry = { failed: false, count: 0, next: 0 };
 
@@ -95,6 +97,7 @@ export default function (pi: ExtensionAPI): void {
     const idle = listThreads(home).filter((t) => t.meta.state === "open" && !hasNextStep(t.meta.id)).map((t) => t.meta.id);
     if (idle.length) parts.push(`idle: ${idle.join(" ")}`);
     if (retry.failed && retry.count >= MAX_RETRIES) parts.push(`unreported: ${[...new Set([...open.values()].map((r) => r.thread ?? "wake"))].join(" ")}`);
+    if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
     ctx.ui.setStatus("pp", parts.length ? `pp: ${parts.join(", ")}` : "pp: quiet");
   }
 
@@ -103,7 +106,8 @@ export default function (pi: ExtensionAPI): void {
     const c = ctx;
     ticking = true;
     try {
-      await sweepLost(home);
+      sweepErrors.clear();
+      await sweepLost(home, Date.now(), (dir, err) => sweepErrors.set(dir, err.message));
       if (ctx !== c) return; // the session shut down or restarted during the await
       report(claimNew(home));
       if (retry.failed && open.size && Date.now() >= retry.next && retry.count < MAX_RETRIES && ctx.isIdle()) {
@@ -118,6 +122,10 @@ export default function (pi: ExtensionAPI): void {
       ticking = false;
     }
   }
+
+  const needHome = () => {
+    if (!home) throw new Error("not in a project home");
+  };
 
   function registerTools(): void {
     if (toolsRegistered) return;
@@ -142,6 +150,7 @@ export default function (pi: ExtensionAPI): void {
         worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo" })),
       }),
       async execute(_id, p) {
+        needHome();
         const { ref, turn } = await newThread(home!, cfg(), { ...p, agent: p.agent as AgentName });
         const where = ref.meta.worktree ? `worktree ${ref.meta.worktree}, branch ${ref.meta.branch}` : "no worktree";
         return done(`${ref.meta.id} created (${where}); turn ${turn} running. Its report will arrive by itself.`);
@@ -158,6 +167,7 @@ export default function (pi: ExtensionAPI): void {
         timeout: Type.Optional(Type.Number({ description: "Minutes; defaults to pp.json timeout" })),
       }),
       async execute(_id, p) {
+        needHome();
         if (p.timeout !== undefined && !(p.timeout > 0)) throw new Error("timeout must be a positive number of minutes");
         const n = startTurn(home!, cfg(), thread(p.thread), p.message, p.timeout ? { timeout: p.timeout } : {});
         return done(`${p.thread} turn ${n} running. Its report will arrive by itself.`);
@@ -170,6 +180,7 @@ export default function (pi: ExtensionAPI): void {
       description: "Open threads with their state, or one thread's turns.",
       parameters: Type.Object({ thread: Type.Optional(Type.String()) }),
       async execute(_id, p) {
+        needHome();
         if (!p.thread) return text(`${threadLines(home!)}\nRunning: ${runningCount(home!)} of ${cfg().cap}.`);
         const ref = thread(p.thread);
         const turns = listTurns(ref.dir).map((n) => {
@@ -187,6 +198,7 @@ export default function (pi: ExtensionAPI): void {
       description: "A turn's final message (last 4k characters), or the output tail of a running turn. Defaults to the last turn.",
       parameters: Type.Object({ thread: Type.String(), turn: Type.Optional(Type.Number()) }),
       async execute(_id, p) {
+        needHome();
         const ref = thread(p.thread);
         const n = p.turn ?? listTurns(ref.dir).at(-1);
         if (!n) return text(`${p.thread} has no turns`);
@@ -205,6 +217,7 @@ export default function (pi: ExtensionAPI): void {
       description: "Kill the thread's running turn. Its report follows.",
       parameters: Type.Object({ thread: Type.String() }),
       async execute(_id, p) {
+        needHome();
         return done(await stopThread(thread(p.thread)));
       },
     });
@@ -215,6 +228,7 @@ export default function (pi: ExtensionAPI): void {
       description: "Mark the thread closed and drop its pending wakes. Its worktree is removed only if clean; the branch is kept.",
       parameters: Type.Object({ thread: Type.String() }),
       async execute(_id, p) {
+        needHome();
         const note = await closeThread(thread(p.thread));
         // A closed thread has no next step to wake for.
         markHandled(home!, listWakes(home!, true).filter((w) => w.wake.thread === p.thread).map((w) => w.id));
@@ -232,6 +246,7 @@ export default function (pi: ExtensionAPI): void {
         thread: Type.Optional(Type.String()),
       }),
       async execute(_id, p) {
+        needHome();
         if (p.thread && thread(p.thread).meta.state === "closed") throw new Error(`${p.thread} is closed`);
         const at = parseAt(p.at);
         ensureDir(paths.wakes(home!));

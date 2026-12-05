@@ -25,6 +25,27 @@ async function git(cwd: string, args: string[]): Promise<string> {
   return (await promisify(execFile)("git", [...NO_HOOKS, ...args], { cwd, env: workerEnv(), encoding: "utf8", timeout: 60_000 })).stdout;
 }
 
+// Parallel `worktree add` calls can collide on .git/config's lock; one retry is enough.
+// A failed add can leave its branch behind; it is deleted only if this call created it.
+async function addWorktree(repo: string, branch: string, worktree: string, base: string): Promise<void> {
+  const args = ["worktree", "add", "-q", "--no-track", "-b", branch, worktree, base];
+  const existed = await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(() => true, () => false);
+  const dropBranch = () => (existed ? Promise.resolve() : git(repo, ["branch", "-D", branch]).then(() => {}, () => {}));
+  try {
+    try {
+      await git(repo, args);
+    } catch (err) {
+      if (existed || !/could not lock|\.lock/.test((err as { stderr?: string }).stderr ?? "")) throw err;
+      await new Promise((r) => setTimeout(r, 200 + Math.random() * 300));
+      await dropBranch();
+      await git(repo, args);
+    }
+  } catch (err) {
+    await dropBranch();
+    throw err;
+  }
+}
+
 export function turnState(turnDir: string, now = Date.now()): TurnState {
   if (existsSync(paths.result(turnDir))) return "done";
   const pid = readJson<PidFile>(paths.pid(turnDir));
@@ -94,7 +115,7 @@ const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-
 
 export function workerPrompt(meta: ThreadMeta, brief: string): string {
   const where = meta.worktree
-    ? `You work in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. Commit your work on this branch; push or open a PR only if the brief says so.`
+    ? `You work in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. Commit your work on this branch; push or open a PR only if the brief says so; push with \`git push -u origin HEAD\`.`
     : "You work in a scratch folder, not a code repository.";
   return [
     `You are a worker on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
@@ -138,7 +159,8 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
           // offline: a stale base is better than no thread
         }
       }
-      await git(repo, ["worktree", "add", "-q", "-b", branch, worktree, base]);
+      // --no-track: a branch tracking origin/main makes `git push` fail and hints at pushing to main.
+      await addWorktree(repo, branch, worktree, base);
     } catch (err) {
       rmSync(dir, { recursive: true, force: true });
       throw new Error(`git worktree add failed: ${(err as { stderr?: string }).stderr?.trim() || (err as Error).message}`);
@@ -154,8 +176,8 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   } catch (err) {
     // No orphan thread dir or worktree for a thread that never started.
     if (meta.worktree && meta.repo) {
-      await git(meta.repo, ["worktree", "remove", "--force", meta.worktree]);
-      await git(meta.repo, ["branch", "-D", meta.branch!]);
+      await git(meta.repo, ["worktree", "remove", "--force", meta.worktree]).catch(() => {});
+      await git(meta.repo, ["branch", "-D", meta.branch!]).catch(() => {});
     }
     rmSync(dir, { recursive: true, force: true });
     throw err;
@@ -169,6 +191,7 @@ export async function stopThread(ref: ThreadRef): Promise<string> {
   const pid = readJson<PidFile>(paths.pid(dir));
   if (!pid?.agent) return `${ref.meta.id} turn ${turn} is still starting; try again in a few seconds`;
   writeFileSync(paths.stopped(dir), "");
+  if (!isSameProcess(pid.agent, pid.agentStart)) return `${ref.meta.id} turn ${turn} is ending; its report follows`;
   await killTree(pid.agent, readJson<RunSpec>(paths.run(dir))?.graceMs);
   return `${ref.meta.id} turn ${turn} stopped; its report follows`;
 }
@@ -191,27 +214,32 @@ export async function closeThread(ref: ThreadRef): Promise<string> {
 
 // Turns whose wrapper died get their result here (design §4 item 2); an agent
 // that outlived its wrapper is killed at its deadline first. Returns the turn dirs written.
-export async function sweepLost(home: string, now = Date.now()): Promise<string[]> {
+// One unreadable turn must not stop the others: its error goes to onError and the sweep goes on.
+export async function sweepLost(home: string, now = Date.now(), onError: (turnDir: string, err: Error) => void = () => {}): Promise<string[]> {
   const written: string[] = [];
   for (const ref of listThreads(home)) {
     // Every turn, not only the last: a pp_send before the first sweep adds a newer turn on top of a lost one.
     for (const turn of listTurns(ref.dir)) {
       const dir = paths.turn(ref.dir, turn);
-      const state = turnState(dir, now);
-      if (state === "done") continue;
-      // A turn dir with no run.json never started; the thread meta is enough to write its result.
-      const spec = readJson<RunSpec>(paths.run(dir)) ?? { agent: ref.meta.agent, argv: [], cwd: dir, sessionId: ref.meta.sessionId, deadline: 0 };
-      const pid = readJson<PidFile>(paths.pid(dir));
-      const wrapperGone = pid ? !isSameProcess(pid.wrapper, pid.wrapperStart) : state === "lost";
-      if (!wrapperGone) continue;
-      let timedOut = false;
-      if (state === "running") {
-        if (now < spec.deadline || !pid?.agent) continue;
-        await killTree(pid.agent, spec.graceMs);
-        timedOut = true;
+      try {
+        const state = turnState(dir, now);
+        if (state === "done") continue;
+        // A turn dir with no run.json never started; the thread meta is enough to write its result.
+        const spec = readJson<RunSpec>(paths.run(dir)) ?? { agent: ref.meta.agent, argv: [], cwd: dir, sessionId: ref.meta.sessionId, deadline: 0 };
+        const pid = readJson<PidFile>(paths.pid(dir));
+        const wrapperGone = pid ? !isSameProcess(pid.wrapper, pid.wrapperStart) : state === "lost";
+        if (!wrapperGone) continue;
+        let timedOut = false;
+        if (state === "running") {
+          if (now < spec.deadline || !pid?.agent) continue;
+          await killTree(pid.agent, spec.graceMs);
+          timedOut = true;
+        }
+        finish(dir, spec, new Date(statSync(existsSync(paths.run(dir)) ? paths.run(dir) : dir).mtimeMs).toISOString(), { lost: true, timedOut });
+        written.push(dir);
+      } catch (err) {
+        onError(dir, err as Error);
       }
-      finish(dir, spec, new Date(statSync(existsSync(paths.run(dir)) ? paths.run(dir) : dir).mtimeMs).toISOString(), { lost: true, timedOut });
-      written.push(dir);
     }
   }
   return written;

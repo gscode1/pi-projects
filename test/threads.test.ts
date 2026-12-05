@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesS
 import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
-import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus } from "../src/threads.ts";
+import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus, workerPrompt } from "../src/threads.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -167,4 +167,44 @@ test("a thread whose first turn cannot start leaves no dir, worktree or branch",
   assert.deepEqual(readdirSync(paths.threads(home)).filter((f) => f !== ".ids"), []);
   assert.equal(execFileSync("git", ["branch", "--list", "pp/*"], { cwd: cfg.repo, encoding: "utf8" }).trim(), "");
   assert.equal(execFileSync("git", ["worktree", "list"], { cwd: cfg.repo, encoding: "utf8" }).trim().split("\n").length, 1);
+});
+
+test("a bad turn dir does not stop the sweep of the others and is reported", async () => {
+  const { home, cfg } = project();
+  const bad = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "bad", agent: "pi", brief: "b", worktree: false }));
+  await result(bad.ref, 1);
+  const badDir = paths.turn(bad.ref.dir, 2);
+  mkdirSync(badDir);
+  writeJson(paths.run(badDir), { agent: "bogus", argv: [], cwd: badDir, sessionId: "x", deadline: 0 });
+  utimesSync(badDir, 1, 1);
+  const good = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "good", agent: "pi", brief: "b", worktree: false }));
+  await result(good.ref, 1);
+  const goodDir = paths.turn(good.ref.dir, 2);
+  mkdirSync(goodDir);
+  utimesSync(goodDir, 1, 1);
+  const errors: string[] = [];
+  assert.deepEqual(await sweepLost(home, Date.now(), (dir) => errors.push(dir)), [goodDir]);
+  assert.deepEqual(errors, [badDir]);
+});
+
+test("a new thread's branch does not track the base, so a plain push targets its own branch", async () => {
+  const { home, cfg } = project();
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "t", agent: "pi", brief: "b" }));
+  const out = spawnSync("git", ["config", "--get", `branch.${ref.meta.branch}.merge`], { cwd: cfg.repo, encoding: "utf8" });
+  assert.equal(out.stdout, "");
+  assert.match(workerPrompt(ref.meta, "b"), /git push -u origin HEAD/);
+});
+
+test("a failed thread creation keeps a branch that already existed", async () => {
+  const { home, cfg } = project();
+  const g = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: cfg.repo, encoding: "utf8" });
+  g("branch", "pp/t1-t");
+  g("checkout", "-q", "pp/t1-t");
+  writeFileSync(join(cfg.repo, "work.txt"), "w\n");
+  g("add", "-A");
+  g("commit", "-qm", "work");
+  const tip = g("rev-parse", "pp/t1-t");
+  g("checkout", "-q", "main");
+  await assert.rejects(newThread(home, cfg, { title: "t", agent: "pi", brief: "b" }), /worktree add failed/);
+  assert.equal(g("rev-parse", "pp/t1-t"), tip);
 });
