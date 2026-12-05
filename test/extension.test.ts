@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import extension from "../src/extension.ts";
+import { paths, writeJson } from "../src/home.ts";
+import { tempDir } from "./helpers.ts";
+
+type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
+
+// Just enough of pi's ExtensionAPI to drive the handlers.
+function fakePi() {
+  const handlers = new Map<string, Handler>();
+  const tools: string[] = [];
+  const sent: { customType: string; content: string; details: { ids: string[] } }[] = [];
+  const api = {
+    on: (name: string, h: Handler) => void handlers.set(name, h),
+    registerTool: (t: { name: string }) => void tools.push(t.name),
+    sendMessage: (m: (typeof sent)[number]) => void sent.push(m),
+  };
+  extension(api as unknown as ExtensionAPI);
+  const ctx = (cwd: string) => ({ cwd, hasUI: false, isIdle: () => true, ui: { setStatus: () => {} } });
+  const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
+  return { emit, tools, sent };
+}
+
+test("inert without pp.json", async () => {
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, tempDir());
+  assert.deepEqual(pi.tools, []);
+  await pi.emit("session_shutdown", {}, "");
+});
+
+test("re-reports unhandled results at start, marks them handled, nudges once", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  const dir = `${paths.threads(home)}/t1-a`;
+  const turn = paths.turn(dir, 1);
+  mkdirSync(turn, { recursive: true });
+  writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
+  writeJson(paths.run(turn), { agent: "pi", argv: [], cwd: dir, sessionId: "s", deadline: 0 });
+  writeJson(paths.result(turn), { exit: 0, signal: null, timedOut: false, lost: false, final: "done", error: null, sessionId: "s", usage: null, startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:01:00Z" });
+  writeFileSync(`${turn}/reported`, "");
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  assert.equal(pi.tools.length, 7);
+  assert.equal(pi.sent.length, 1);
+  assert.match(pi.sent[0]!.content, /^t1 turn 1 finished[\s\S]*done[\s\S]*t1 "a" \(pi\): idle/);
+  const sections: Record<string, string> = {};
+  await pi.emit("before_agent_start", { systemPromptOptions: { sections } }, home);
+  assert.deepEqual(Object.keys(sections), ["pp_guide", "pp_now", "pp_threads"]);
+  const msg = { role: "custom", customType: "pp-report", details: pi.sent[0]!.details };
+  const settle = (outcome: string) => pi.emit("agent_before_settle", { outcome, entries: [], context: { contextMessages: [msg], pendingMessages: [] } }, home);
+  assert.equal(await settle("error"), undefined);
+  const r = (await settle("completed")) as { continue: boolean; entries: { content: string }[] };
+  assert.equal(r.continue, true);
+  assert.match(r.entries[0]!.content, /^t1 has no next step/);
+  assert.equal(await settle("completed"), undefined);
+  await pi.emit("session_shutdown", {}, home);
+});
