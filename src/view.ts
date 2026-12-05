@@ -9,7 +9,7 @@ const short = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 // The first string argument is the useful one for most tools (command, path, pattern).
 const tool = (name: unknown, args: unknown) => {
   const first = Object.values((args ?? {}) as Json).find((v) => typeof v === "string") as string | undefined;
-  return `→ ${clean(name)} ${short(clean(first ?? JSON.stringify(args ?? {})).replace(/\n/g, " "))}`;
+  return `→ ${clean(name)} ${short(clean(first ?? JSON.stringify(args ?? {})).replace(/\n/g, " ").replace(/^cd \S+\s*(&&|;)\s*/, ""))}`;
 };
 const failed = (s: unknown) => `✗ ${short(clean(s).replace(/\n/g, " "))}`;
 const texts = (content: unknown, key = "text") => ((Array.isArray(content) ? content : []) as Json[]).filter((c) => c.type === "text").map((c) => String(c[key]));

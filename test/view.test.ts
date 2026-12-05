@@ -7,7 +7,7 @@ const jsonl = (...events: unknown[]) => events.map((e) => JSON.stringify(e)).joi
 test("pi: assistant text, tool calls with their first argument, failed tools and model errors", { timeout: 5000 }, () => {
   const out = jsonl(
     { type: "message_end", message: { role: "user", content: [{ type: "text", text: "the brief" }] } },
-    { type: "tool_execution_start", toolName: "bash", args: { command: "npm test\n--watch", timeout: 30 } },
+    { type: "tool_execution_start", toolName: "bash", args: { command: "cd /w/t1 && npm test\n--watch", timeout: 30 } },
     { type: "tool_execution_end", toolName: "bash", isError: true, result: { content: [{ type: "text", text: "exit 1" }] } },
     { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done.\nPR open." }] } },
     { type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "overloaded" } },
