@@ -46,3 +46,10 @@ test("argv: unattended flags, protected prompt, claude resumes only an existing 
   writeFileSync(join(home, ".claude", "projects", "-some-worktree", "abc.jsonl"), "");
   assert.equal(claudeSessionExists("abc", home), true);
 });
+
+test("research threads switch off the AGENTS.md and CLAUDE.md of the home and its parents", () => {
+  const o = { sessionId: "s", prompt: "p", extra: [], noContext: true };
+  assert.ok(agents.pi.argv(o).includes("--no-context-files"));
+  assert.deepEqual(agents.claude.argv(o).slice(0, 3), ["env", "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", "claude"]);
+  assert.ok(!agents.pi.argv({ ...o, noContext: false }).includes("--no-context-files"));
+});
