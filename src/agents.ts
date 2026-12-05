@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { AgentName, Usage } from "./home.ts";
+import { THINKING, type AgentName, type Thinking, type Usage } from "./home.ts";
 
 export interface Parsed {
   final: string;
@@ -16,6 +16,7 @@ export interface ArgvOptions {
   sessionId: string;
   prompt: string;
   model?: string;
+  thinking?: Thinking;
   extra: string[];
   noContext?: boolean; // research threads: keep the project home's AGENTS.md and CLAUDE.md out of the worker
 }
@@ -65,8 +66,10 @@ export const agents: Record<AgentName, Adapter> = {
       "pi", "-p", "--mode", "json", "--no-mcp", "--no-extensions",
       ...(o.noContext ? ["--no-context-files"] : []),
       "--session-id", o.sessionId,
-      ...(o.model ? ["--model", o.model] : []),
       ...o.extra,
+      // After extra: both CLIs take the last --model/--thinking, so the thread wins over agentArgs.
+      ...(o.model ? ["--model", o.model] : []),
+      ...(o.thinking ? ["--thinking", o.thinking] : []),
       protect(o.prompt),
     ],
     // The last assistant message is the answer; pi exits 0 on a model error.
@@ -99,8 +102,9 @@ export const agents: Record<AgentName, Adapter> = {
       "--permission-mode", "dontAsk",
       "--allowedTools", "Bash,Edit(./**),Write(./**)",
       "--disallowedTools", CLAUDE_TOOLS_DENIED,
-      ...(o.model ? ["--model", o.model] : []),
       ...o.extra,
+      ...(o.model ? ["--model", o.model] : []),
+      ...(o.thinking ? ["--effort", o.thinking] : []),
       ...(claudeSessionExists(o.sessionId) ? ["--resume", o.sessionId] : ["--session-id", o.sessionId]),
       "--", protect(o.prompt),
     ],

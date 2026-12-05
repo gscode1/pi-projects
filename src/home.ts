@@ -16,11 +16,15 @@ export interface Config {
   coordinatorExtensions: string[]; // each passed to the coordinator's pi as -e; everything else is off
 }
 
+export const THINKING = ["low", "medium", "high"] as const; // valid for both pi --thinking and claude --effort
+export type Thinking = (typeof THINKING)[number];
+
 export interface ThreadMeta {
   id: string;
   title: string;
   agent: AgentName;
   model?: string;
+  thinking?: Thinking;
   repo?: string;
   worktree?: string;
   branch?: string;
