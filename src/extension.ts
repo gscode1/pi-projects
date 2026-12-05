@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { footerLines } from "./footer.ts";
 import { hiddenRenderers } from "./compact.ts";
@@ -13,6 +14,7 @@ import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled,
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
+import { viewLines } from "./view.ts";
 
 const POLL_MS = 4000;
 const RETRY_MS = 5 * 60_000;
@@ -59,6 +61,8 @@ export function parseAt(at: string, now = Date.now()): Date {
 }
 
 const tail = (s: string, n: number) => (s.length > n ? `…${s.slice(-n)}` : s);
+// Titles are model text: newlines or escape bytes would break a row or reach the terminal.
+const oneLine = (s = "") => s.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim();
 
 export default function (pi: ExtensionAPI): void {
   let home: string | null = null;
@@ -133,8 +137,7 @@ export default function (pi: ExtensionAPI): void {
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
       const id = t.meta.id;
-      // Titles are model text: newlines or escape bytes would break the row or reach the terminal.
-      const title = t.meta.title?.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+      const title = oneLine(t.meta.title);
       const name = title ? (title.length > 24 ? title.slice(0, 23) + "…" : title) : id;
       const s = threadStatus(t);
       const prs = prMarks.get(id) ?? [];
@@ -316,6 +319,42 @@ export default function (pi: ExtensionAPI): void {
 
   // Registered at load; inert (default rendering) until session_start finds a project home.
   pi.registerToolRenderer((_name, next) => (home ? hiddenRenderers() : next()));
+
+  // `/pp thread [id]` shows a thread's current or last turn, live and read-only: nothing reaches the conversation.
+  pi.registerCommand("pp", {
+    description: "thread [id]: watch a thread's current or last turn (Esc closes)",
+    handler: async (args, c) => {
+      const [sub, id] = args.trim().split(/\s+/);
+      if (!home || c.mode !== "tui" || sub !== "thread") return c.ui.notify(home ? "usage: /pp thread [id]" : "pp: not active in this session", "warning");
+      const threads = listThreads(home).filter((t) => t.meta.state === "open");
+      const pick = id ?? (await c.ui.select("Watch thread", threads.map((t) => `${t.meta.id} · ${oneLine(t.meta.title)} · ${t.meta.agent} · ${threadStatus(t).state}`)))?.split(" ")[0];
+      const ref = pick ? findThread(home, pick) : null;
+      if (!ref) return void (pick && c.ui.notify(`no thread ${pick}`, "warning"));
+      await c.ui.custom<void>((tui, theme, keys, done) => {
+        let seen = "";
+        let lines: string[] = [];
+        const timer = setInterval(() => tui.requestRender(), 1000).unref();
+        return {
+          render(w) {
+            const s = threadStatus(ref);
+            const out = paths.out(paths.turn(ref.dir, s.turn));
+            const size = (s.turn && statSync(out, { throwIfNoEntry: false })?.size) || 0;
+            if (`${s.turn}:${size}` !== seen) [seen, lines] = [`${s.turn}:${size}`, viewLines(ref.meta.agent, size ? readFileSync(out, "utf8") : "")];
+            const head = theme.bold(theme.fg("accent", `${ref.meta.id} · ${ref.meta.agent} · turn ${s.turn} ${s.state}`));
+            const rows = Math.max(1, tui.terminal.rows - 8);
+            const body = lines.slice(-rows).flatMap((l) => wrapTextWithAnsi(l, w)).slice(-rows);
+            return [head, ...body, theme.fg("dim", "Esc closes")].map((l) => truncateToWidth(l, w));
+          },
+          handleInput(d) {
+            if (!keys.matches(d, "tui.select.cancel")) return;
+            clearInterval(timer);
+            done();
+          },
+          invalidate() {},
+        };
+      });
+    },
+  });
 
   pi.on("session_start", async (_e, c) => {
     clearInterval(timer);

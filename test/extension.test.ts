@@ -19,6 +19,7 @@ function fakePi() {
   const api = {
     on: (name: string, h: Handler) => void handlers.set(name, h),
     registerToolRenderer: () => {},
+    registerCommand: () => {},
     registerTool: (t: { name: string; execute: (id: string, p: unknown) => Promise<{ content: { text: string }[] }> }) => {
       tools.push(t.name);
       run.set(t.name, t.execute);
