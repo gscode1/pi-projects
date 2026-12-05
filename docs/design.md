@@ -70,7 +70,7 @@ Non-goals for v1:
   - Runs every 3-5 s, started in `session_start` and cleared in `session_shutdown`. After `/new` the old `pi` and `ctx` objects are stale, and a leaked timer would double-report.
   - Each poll claims new results and due wakes by creating a `reported` marker with `open(..., "wx")`, so two pi instances in one home don't both report.
   - It sends **one batched message** per poll with `pi.sendMessage(msg, { triggerTurn: true, deliverAs: "followUp" })`. That works whether the session is idle or streaming, and does not disturb the operator's typing.
-  - Each result shows thread, turn, exit, duration and the agent's final message, capped at about 2k characters (the summary is usually at the end).
+  - Each result shows thread, turn, exit code or signal, duration and the agent's final message, capped at about 2k characters (the summary is usually at the end).
   - Reporting is at-least-once. At `session_start` the extension re-reports every claimed result and wake without a `handled` marker, so a crash or restart between claiming and handling loses nothing.
   - It skips a tick while pi is neither idle nor streaming (manual compaction): unlike `prompt()`, `sendMessage` has no guard for it.
   - The poller also detects lost turns (section 4).
@@ -98,7 +98,7 @@ Non-goals for v1:
   - A SIGKILL mid-stream leaves a valid session file (spike: three kills each); the partial reply is lost.
   - The groups are listed before SIGTERM: once the agent dies, its children belong to pid 1 and can't be found. The agent pid is in `turns/<n>/pid`, so the poller can kill a turn whose wrapper died. A process that daemonizes itself still escapes.
   - After a *normal* exit the wrapper does not kill leftovers: the groups can't be listed any more, and a snapshot taken beforehand would be code for something the thread prompt already forbids ("do not leave background tasks running"). A dev server an agent leaves behind keeps running until the operator or coordinator stops it; only the deadline and `pp_stop` kill the tree.
-- **Turn allocation:** `mkdir turns/<n>` is atomic and is the lock. Two concurrent turns on one session are not refused by pi or claude: they fork it silently, and the next resume follows the last-written branch. So a turn counts as lost only when its process is gone. The concurrency cap is guarded by an in-process mutex, because tool calls can run in parallel.
+- **Turn allocation:** `mkdir turns/<n>` is atomic and is the lock. Two concurrent turns on one session are not refused by pi or claude: they fork it silently, and the next resume follows the last-written branch. So a turn counts as lost only when its process is gone. Tool calls can run in parallel, but the cap check, `mkdir` and spawn in `startTurn` are synchronous, so no other call can interleave there and no mutex is needed.
 - **Output:** stdout and stderr go to `turns/<n>/out.jsonl`.
   - The extension writes `run.json` (agent, argv, cwd, session id, deadline) and starts `node pp-run.js <turn dir>`; the wrapper writes `pid` (its own and the agent's pid with start times).
   - On exit the wrapper writes `result.json`: exit code or signal, final message, error, session id, usage, start and end time, `timedOut`, `lost`.

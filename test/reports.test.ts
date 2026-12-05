@@ -36,7 +36,7 @@ test("claims each result and due wake once, re-reports until handled", () => {
   wake(home, "2.json", "2999-01-01T00:00:00Z", "later");
   const first = claimNew(home);
   assert.deepEqual(first.map((r) => r.id), ["threads/t1-x/turns/1", "threads/t1-x/turns/2", "wakes/1.json"]);
-  assert.match(first[0]!.text, /^t1 turn 1 finished \(4 min, \$0\.50\)\.\n…x{2000}$/);
+  assert.match(first[0]!.text, /^t1 turn 1 finished \(exit 0, 4 min, \$0\.50\)\.\n…x{2000}$/);
   assert.deepEqual(claimNew(home), [], "a second poller claims nothing");
   assert.equal(unhandled(home).length, 3);
   markHandled(home, ["threads/t1-x/turns/1", "wakes/1.json"]);
