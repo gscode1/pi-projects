@@ -1,0 +1,31 @@
+{
+  "name": "@gscode1/pi-projects",
+  "version": "0.0.0",
+  "description": "Projects for coding agents: a pi coordinator chat that delegates to headless worker turns.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gscode1/pi-projects.git"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "test": "node --test --test-timeout=60000 test/*.test.ts",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@types/node": "26.6.11",
+    "typebox": "1.3.27",
+    "typescript": "7.0.2"
+  }
+}

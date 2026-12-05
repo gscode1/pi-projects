@@ -6,7 +6,7 @@ Projects for coding agents, in a terminal: one long-running [pi](https://pi.dev)
 - Each worker turn is one headless run that resumes the agent's own session.
 - Built to be used from a terminal multiplexer such as Rex, on desktop or phone.
 
-Status: design only, nothing is built yet. See [docs/design.md](docs/design.md).
+Status: being built (v1). See [docs/design.md](docs/design.md).
 
 The previous, much larger attempt lives at [gscode1/pi-projects-old](https://github.com/gscode1/pi-projects-old).
 

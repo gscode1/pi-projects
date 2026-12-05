@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isPidAlive, isSameProcess, killTree, processStart, workerEnv } from "../src/proc.ts";
+import { tempDir, waitFor } from "./helpers.ts";
+
+// A parent that starts a child in its own process group which ignores SIGTERM,
+// like an agent's Bash tool command.
+const PARENT = `
+const { spawn } = require("node:child_process");
+const c = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{}); setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+require("node:fs").writeFileSync(process.argv[1], String(c.pid));
+setInterval(() => {}, 1000);`;
+
+test("killTree kills escaped child groups, also when they ignore SIGTERM", async () => {
+  const pidFile = join(tempDir(), "child.pid");
+  const parent = spawn(process.execPath, ["-e", PARENT, pidFile], { detached: true, stdio: "ignore" });
+  const parentPid = parent.pid!;
+  await waitFor(() => { try { return readFileSync(pidFile, "utf8").length > 0; } catch { return false; } });
+  const childPid = Number(readFileSync(pidFile, "utf8"));
+  assert.ok(isPidAlive(childPid));
+  await killTree(parentPid, 300);
+  await waitFor(() => !isPidAlive(parentPid) && !isPidAlive(childPid));
+});
+
+test("isSameProcess detects a different start time", () => {
+  const start = processStart(process.pid);
+  assert.ok(start);
+  assert.equal(isSameProcess(process.pid, start), true);
+  assert.equal(isSameProcess(process.pid, "Thu Jan  1 00:00:00 1970"), false);
+  assert.equal(isPidAlive(2 ** 22 + 12345), false);
+});
+
+test("workerEnv drops agent nesting and git location variables", () => {
+  const env = workerEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", PI_CODING_AGENT_DIR: "y", GIT_DIR: "z" });
+  assert.deepEqual(env, { PATH: "/bin", GIT_TERMINAL_PROMPT: "0" });
+});

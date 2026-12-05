@@ -19,7 +19,7 @@ The previous attempt is `gscode1/pi-projects-old`. It is a reference for ideas a
 ## Toolchain
 
 - Pin pi exactly (`@earendil-works/pi-coding-agent` 1.8.0) and any packages it pulls in. Upgrade only on purpose, and rerun the agent smoke runs when you do.
-- The check command is defined by the first code PR; until then each PR states which checks ran.
+- The check command is `npm run check` (type-check of `src/` and `test/`, then `node --test`). CI runs it on every pull request, on Linux and macOS. Tests are TypeScript run directly by Node (type stripping); `npm run build` emits `dist/`.
 - Tests use a fake agent script, temp dirs and no real clock dependency for deadlines. They must not depend on run order, fixed ports or paths outside a temp dir. Every test has a timeout.
 - Never run tests against a real project home or against `~/.pi/agent`.
 
