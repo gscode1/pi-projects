@@ -1,6 +1,6 @@
 # pi-projects: design
 
-Status: accepted 2026-12-05, nothing built yet. This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
+Status: accepted 2026-12-05; built and in use for pi and claude workers (agy and opencode not yet). This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
 
 ## 1. Goal
 
