@@ -1,0 +1,187 @@
+# pi-projects: design
+
+Status: accepted 2026-12-05, nothing built yet. This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
+
+## 1. Goal
+
+"Projects in Claude Desktop, for coding agents." Per project:
+
+- the operator talks to one long-running coordinator chat in a terminal (a Rex pane, so it is reachable from the phone and from remote hosts);
+- the project has its own instructions and memory as plain files;
+- the coordinator delegates goals to worker coding agents of any kind (pi and Claude Code first; agy and opencode later), each in its own git worktree, and follows up with them;
+- the coordinator is woken when a worker finishes or a timer fires, and reports to the operator.
+
+Non-goals for v1:
+
+- multi-user;
+- a GUI or web app;
+- a hosted relay;
+- cloud agents;
+- sandboxing beyond worktrees;
+- cost caps;
+- guarantees enforced in code beyond those in section 4.
+
+## 2. Why a new, small thing
+
+- **pi-projects-old** (the first attempt, 2026-11-29..12-03): about 34k lines of non-test TypeScript, 30 tables and about 300 decisions. The weight is structural:
+  - long-lived pi RPC children need a watchdog, fencing, kill trees and recovery;
+  - every rule is enforced in code;
+  - the design came from adversarial review.
+
+  It is also pi-only at the transport level, and its AGENTS.md contract (projectd terms and process) does not fit this design. That is why this is a new repo, not a branch.
+- **Orca** (stablyai/orca): about 4.8M lines. Its "Bots" are the product we want. The coordinator is just an agent with a long prompt; the weight is in driving interactive TUIs, federation, a hosted relay and an Electron IDE. Too big to fork. We borrow ideas and wording.
+- **Rex spike 1:** panes die when the Rex server restarts and come back as fresh shells. Rex is the terminal and phone UI, but nothing may depend on a pane staying alive.
+- **The key simplification** (Opus and Fable independently): a worker is a **session id plus a worktree**, not a live process. Each worker turn is one headless CLI run that resumes the agent's own session and exits. Nothing long-lived needs supervising.
+
+## 3. Design
+
+```
+ Rex pane (per project)                        detached worker turns
+ ┌────────────────────────────┐  pp_send      ┌───────────────────────────────┐
+ │ pi 1.8 coordinator         │─────────────▶ │ pp-run wrapper (detached      │
+ │  + pp extension (-e only)  │               │ process group, caffeinate,    │
+ │   tools / 3-5 s poll /     │◀── followUp ──│ deadline) → agent argv        │
+ │   status line              │   (batched)   │ writes threads/<t>/turns/<n>/ │
+ └────────────────────────────┘               └───────────────────────────────┘
+          │ edits                                        │ runs in
+          ▼                                              ▼
+ project home (own git repo)                    git worktree per thread
+```
+
+### 3.1 Coordinator
+
+- An ordinary interactive `pi` 1.8.0 session in the project home, inside a Rex pane. `pp chat` runs `pi -e <pp extension>` there.
+- The extension is loaded only through `-e` and is **inert unless the cwd has `pp.json`**, so pi workers never get its tools or its poller. `PI_CODING_AGENT_*` variables are scrubbed from the worker environment.
+- pi loads `AGENTS.md` from the project home natively (pi docs `configuration.md`), so the instructions need no injection code.
+- The model is the operator's choice; default `openai-codex`, because the coordinator only briefs and summarises. Claude models only with an API key: Anthropic restricts subscription use in third-party harnesses.
+- Context growth: the truth lives in files. The operator can `/new` at any time. At `session_start` the extension adds a short summary derived from files: open threads, each thread's latest result, and due wakes.
+
+### 3.2 The `pp` pi extension (the only "app")
+
+- **Tools:**
+  - `pp_thread_new(title, agent, brief, model?, repo?, base?, worktree=true)`: creates the thread folder and the worktree (or none, for research threads), runs the project `setup` command, and starts turn 1.
+  - `pp_send(thread, message, timeout?)`: starts the next turn, resuming the session. It **refuses if the thread already has a running turn** or the concurrency cap is reached.
+  - `pp_status([thread])`, `pp_read(thread, turn?)`, `pp_stop(thread)`.
+  - `pp_thread_close(thread)`: marks the thread closed, removes the worktree only if it is clean, and keeps the branch.
+  - `pp_wake(at, note)`: writes `wakes/<ts>.json`. The poll loop delivers it when due. This is how "check CI in 30 min" reaches the coordinator; pi-tick jobs start separate sessions and cannot.
+  - No notification tool: the operator follows the coordinator in its Rex pane.
+- **Poller:**
+  - Runs every 3-5 s, started in `session_start` and cleared in `session_shutdown`. After `/new` the old `pi` and `ctx` objects are stale, and a leaked timer would double-report.
+  - Each poll claims new results and due wakes by creating a `reported` marker with `open(..., "wx")`, so two pi instances in one home don't both report.
+  - It sends **one batched message** per poll with `pi.sendMessage(msg, { triggerTurn: true, deliverAs: "followUp" })`. That works whether the session is idle or streaming, and does not disturb the operator's typing.
+  - Each result shows thread, turn, exit, duration and the agent's final message, capped at about 2k characters (the summary is usually at the end).
+  - Reporting is at-least-once. Because the startup summary always lists each open thread's latest result, a crash between claiming and delivering loses nothing.
+  - The poller also detects lost turns (section 4).
+- **UI:** a status line ("2 running, 1 wake due"). Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
+- **Usage (optional):** `pi.appendUsage` for pi and claude turns only, with a synthesised pi-ai `Usage` (claude gives tokens plus `total_cost_usd`). It counts per session, so `/new` resets the footer. If project totals matter, also append to `usage.jsonl`.
+
+### 3.3 Worker turns (`pp-run`)
+
+- **Detached:** each turn is started with Node `spawn(..., { detached: true })` plus `unref()`; macOS has no `setsid`.
+  - The wrapper runs the agent in its own process group under `caffeinate -i`, so it survives the coordinator's pane, the Rex server and pi restarts, and keeps the laptop awake while working.
+  - It stops it with `process.kill(-pid)`, SIGTERM then SIGKILL.
+- **Turn allocation:** `mkdir turns/<n>` is atomic and is the lock. The concurrency cap is guarded by an in-process mutex, because tool calls can run in parallel.
+- **Output:** stdout and stderr go to `turns/<n>/out.jsonl`.
+  - On exit the wrapper writes `result.json`: exit code, final message, session id, usage, duration, `timed_out`.
+  - The write goes to a temp file and is then `link()`ed into place, so the first writer wins over the poller's lost-turn writer.
+- **Timeout:** one project default (`pp.json`), with a per-send override. The deadline is stored and checked against `Date.now()` on an interval, so laptop sleep can't stretch it unnoticed.
+- **Session ids**, written to `meta.json` as soon as known, so a timed-out first turn does not lose the session:
+
+  | Agent | First turn | Later turns |
+  |---|---|---|
+  | pi | `pi -p --session-id <id>` (creates if missing) | same |
+  | claude | `claude -p --session-id <uuid> --output-format stream-json --verbose` | `claude -p --resume <uuid>`, same cwd |
+  | agy (later) | `agy -p --output-format stream-json`; id from the `init` event | `agy -p --conversation <id>` |
+  | opencode (later) | `opencode run --standalone -s <id>` (format unverified) | same |
+
+- **Permissions:** workers run unattended inside their worktree. This is a stated policy, not a sandbox.
+  - claude must have Bash allowed (`--permission-mode` plus allow rules or skip-permissions, decided in the spike).
+  - opencode needs `--auto --standalone`.
+  - The exact flags are recorded per agent in the adapter table.
+- **Code reuse from pi-tick: copy, do not import** (about 250 lines, each marked "from pi-tick"):
+  - claude stream parsing, env scrub and usage;
+  - agy conversation-id parsing;
+  - the process-group kill;
+  - `isPidAlive` plus process start time;
+  - `gitEnv`/`NO_HOOKS`.
+
+  Its adapters do the opposite of what workers need (no session persistence, no Bash for claude, agy conversations deleted after each run), and its runner is tied to its catalog. Extract a shared module only if a third consumer appears. pi-tick stays the operator's tool for standalone scheduled jobs.
+
+### 3.4 Project home (no database)
+
+```
+<project-home>/                    its own git repo, separate from the code repo(s)
+  pp.json                          { repo, base, setup, cap, timeout }
+  AGENTS.md                        operator-owned instructions; pi loads it natively
+  MEMORY.md                        one line per fact; details in memory/<topic>.md
+  memory/
+  wakes/<ts>.json                  pending wakes (claimed with a reported marker)
+  threads/<id>-<slug>/
+    meta.json                      agent, model, repo, worktree, branch, session id, state
+    brief.md                       goal and "done means"
+    turns/<n>/{prompt.md,out.jsonl,result.json,reported,pid}
+```
+
+- Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
+- A separate home keeps turn logs out of the code repo and allows multi-repo and non-code projects.
+
+### 3.5 Operator reach
+
+- Desktop and phone: the Rex pane (Rex app on mobile, `rex -S` for remote hosts).
+- No push notifications in v1 (operator decision 2026-12-05). Add one later only if Rex alone proves not enough.
+
+## 4. Enforced in code (only these)
+
+1. One git worktree per thread (when the thread has a worktree). The branch is kept; nothing is force-pushed or deleted automatically, and the worktree is removed only when clean, on close.
+2. Every worker turn ends in exactly one `result.json`, also on timeout kill, crash or loss. It is written by temp file plus `link()`, and the first writer wins. Liveness is pid plus process start time.
+3. Every result and due wake is reported to the coordinator at least once. The startup summary is derived from files.
+4. At most one running turn per thread (`mkdir turns/<n>`), and a project-wide cap on running turns (default 3).
+5. A per-turn wall-clock deadline that kills the process group.
+
+Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition: when to delegate, how to brief ("done means"), asking the operator with options, PR ownership, memory hygiene. Wording is borrowed from Orca's bot and worker preambles.
+
+## 5. Dropped from pi-projects-old, and what is kept
+
+- **Dropped:**
+  - `projectd`, the store, the operator socket, the outbox, the watchdog, `run_gen`;
+  - RPC children and the in-child package;
+  - faux and chaos testing;
+  - cards, requests, modes and digest;
+  - cost caps, provenance memory and trace export;
+  - the T1-T4 tiers and the seams;
+  - the six design docs.
+- **Kept or reused:** prompt tone and briefing rules; the copied pi-tick helpers.
+- pi-projects-old stays as it is, as a reference; nothing is migrated.
+
+## 6. Size budget and process
+
+- At most about 1,500 lines of source, including the copied helpers, and about 500 lines of tests. Exceeding the budget needs an explicit operator decision.
+- This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
+- Tests with a fake agent script cover:
+  - the result writer (first writer wins);
+  - the poller's claim and batching;
+  - lost-turn detection;
+  - timeout kill;
+  - the one-turn-per-thread lock.
+
+  One manual smoke run per real agent.
+
+## 7. Risks and first spikes
+
+| Risk | Spike (cheap) |
+|---|---|
+| Headless resume differs per agent (ids, flags, json, permissions) | Matrix for pi and claude first, about 1 h each: start with a chosen id, resume, kill mid-turn, resume again; record the flags |
+| `sendMessage` followUp + triggerTurn racing with the operator typing (the 1.8 fix covers `prompt()`, not explicitly `sendMessage`) | 50-line extension: post a message every 20 s while the operator types and runs turns |
+| Background services escape the group kill (`opencode` without `--standalone`, `claude --bg`, agy's daemon) | Always use standalone or foreground flags; check `ps` after a kill in the matrix |
+| Coordinator context grows over weeks | Use for a week; `/new` plus the startup summary |
+| A worker turn without output looks hung | `tail -f out.jsonl`; the deadline covers real hangs |
+| Subscription terms for headless Claude use | Workers run the real `claude` binary; check the usage page after the first runs |
+
+## 8. Decisions
+
+1. A new repo named `pi-projects` (public). The previous attempt was renamed to `gscode1/pi-projects-old` and stays active as a reference. npm `pi-projects` belongs to someone else; publish as `@gscode1/pi-projects` (decided 2026-12-05).
+2. The project home is its own folder and git repo; `pp.json` points at the code repo(s).
+3. Coordinator model `openai-codex` by default.
+4. First agents pi and claude; agy and opencode after the resume matrix; codex when installed.
+5. pi-tick: copy about 250 lines; do not import or extract.
+6. No push notifications in v1; Rex is the only operator channel (decided 2026-12-05).
