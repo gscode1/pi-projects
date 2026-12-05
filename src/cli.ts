@@ -3,7 +3,7 @@
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DEFAULTS, isHome, paths } from "./home.ts";
 
@@ -60,9 +60,12 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
 // The home to chat in: the given dir, the cwd if it is one, else <repo>/.pp.
 export function findHome(cwd: string, dir?: string): string {
   if (dir) return resolve(cwd, dir);
-  if (isHome(cwd)) return cwd;
   const top = gitTop(cwd);
-  return top ? join(top, HOME_DIR) : cwd;
+  const home = isHome(cwd) || !top ? cwd : join(top, HOME_DIR);
+  // init leaves a home untracked; a committed one came with a clone, and its setup command would run.
+  const tracked = spawnSync("git", ["ls-files", basename(home)], { cwd: dirname(home), encoding: "utf8" }).stdout?.trim();
+  if (tracked) throw new Error(`${home} is tracked by a git repo; refusing to use a project home that came with a clone`);
+  return home;
 }
 
 const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]";
