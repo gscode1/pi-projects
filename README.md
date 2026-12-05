@@ -1,26 +1,77 @@
 # pi-projects
 
-Projects for coding agents, in a terminal: one long-running [pi](https://pi.dev) coordinator chat per project that delegates goals to worker agents (pi, Claude Code, and later others), each in its own git worktree, and reports back when they finish.
+Projects for coding agents, in a terminal. You get one long-running [pi](https://pi.dev) chat per project, the *coordinator*. It hands goals to *worker* coding agents (pi, Claude Code or agy), each in its own git worktree, and tells you when they finish.
 
-- No daemon, no database: a pi extension plus plain files.
-- Each worker turn is one headless run that resumes the agent's own session.
-- Built to be used from a terminal multiplexer such as Rex, on desktop or phone.
+- No daemon and no database: a pi extension plus plain files in a *project home*.
+- Each worker turn is one detached headless run that resumes the agent's own session and exits.
+- Works in any terminal. A multiplexer such as tmux keeps the chat reachable from your phone.
 
-Status: v1, early. See [docs/design.md](docs/design.md).
+Status: v0.1, early. Design: [docs/design.md](https://github.com/gscode1/pi-projects/blob/main/docs/design.md).
 
-## Use
+## Requirements
 
-Needs Node 24+, pi 1.8.0 and, for claude workers, Claude Code, each logged in.
+- macOS or Linux (not Windows), Node 24.2+, git.
+- [pi](https://pi.dev) 1.8.0 on your `PATH`, logged in to a model provider (`/login` in pi, or an API key). Other pi versions are untested.
+- For workers, the agent CLIs you want to use, each installed and logged in: `pi`, [`claude`](https://claude.com/claude-code) (Claude Code), `agy`.
+- Optional: [`gh`](https://cli.github.com), logged in, for a PR and CI dot next to each thread.
+
+## Install
 
 ```sh
-npm install && npm run build
-cd ~/code/myapp
-node <pi-projects>/dist/cli.js init                              # creates the project home in .pp (untracked)
-node <pi-projects>/dist/cli.js chat --model <provider/model>     # the coordinator (pi args pass through)
+npm install -g @gscode1/pi-projects
 ```
 
-For a project spanning several repos, give `init` a folder and `--repo` for the main one. The project home holds `pp.json` (`repo`, `base`, `setup`, `cap`, `timeout` in minutes, `agentArgs`, `coordinatorExtensions`), `AGENTS.md` (your instructions), `.pi/settings.json` (hides thinking blocks and lists the coordinator's allowed tools in `defaultTools`: read, bash, edit, write, codemode and the `pp_*` tools), `MEMORY.md`, `NOW.md` and `threads/`. The coordinator has every extension off, MCP servers included (none connect), except pp and `builtin:codemode` (the default `coordinatorExtensions` in `pp.json`). To opt in to more, add entries to it, e.g. `"builtin:mcp"` or the path of a package such as pi-reactions, and add the tools they register (`react`, `mcp__<server>__*` names) to `defaultTools` in `.pi/settings.json`. Watch a worker live with `tail -f threads/<thread>/turns/<n>/out.jsonl`.
+This puts the `pi-projects` command on your `PATH`. `pi-projects chat` loads the extension itself, so `pi install` is not needed. If you install it as a pi package anyway, the extension stays inert in every directory that is not a project home.
 
-The previous, much larger attempt lives at [gscode1/pi-projects-old](https://github.com/gscode1/pi-projects-old).
+## Quick start
 
-License: MIT.
+```sh
+cd ~/code/myapp                                   # a git repo
+pi-projects init                                  # creates the project home <repo>/.pp, untracked
+pi-projects chat --model <provider>/<model>       # the coordinator; extra arguments go to pi
+```
+
+Then tell the coordinator what you want, for example "add a --verbose flag and open a PR". It starts a thread, a worker in a new worktree on branch `pp/t<n>-<slug>`, and reports back when the turn ends. You can run `pi-projects chat` from anywhere in the repo.
+
+Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the coordinator reads it at every start.
+
+Watch a worker live: `tail -f .pp/threads/<thread>/turns/<n>/out.jsonl`.
+
+A project over several repos, or with no code, needs a folder for its home. Give `--repo` the main repo, if any:
+
+```sh
+pi-projects init ~/projects/shop --repo ~/code/shop-api
+pi-projects chat ~/projects/shop --model <provider>/<model>
+```
+
+## Configuration
+
+`pp.json` in the project home (all keys but `repo` are optional):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `repo` | the repo you ran `init` in | the code repo; worktrees go in a `worktrees/` folder beside it |
+| `base` | `origin/main` | the ref new worktrees branch from |
+| `setup` | none | a shell command run in each new worktree before the first agent turn, e.g. `npm ci` |
+| `cap` | `3` | most worker turns running at once |
+| `timeout` | `60` | minutes per turn; the coordinator can override it per turn |
+| `agentArgs` | `{}` | extra flags per agent, e.g. `{ "claude": ["--model", "sonnet"] }` |
+| `coordinatorExtensions` | `["builtin:codemode"]` | the extensions the coordinator's pi loads, besides pp |
+
+The home also holds `AGENTS.md` (yours), `MEMORY.md` and `memory/`, `NOW.md` (the coordinator's short list of current goals) and `threads/`. `.pi/settings.json` lists the coordinator's tools in `defaultTools`.
+
+The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Workers also run without your MCP servers and pi extensions; `agentArgs` opts back in.
+
+## Limits and known gaps
+
+- Workers run unattended with no sandbox. Claude workers may only edit inside their worktree. pi and agy workers are told to stay there but are not confined, and agy runs with `--dangerously-skip-permissions`. Run it on a machine and repos where that is acceptable.
+- `pp.json` can run commands (`setup`), so `chat` refuses a home that `init` did not create on this machine, for instance one that came with a clone.
+- One coordinator per project home.
+- Nothing polls while the coordinator's pi is not running. Finished turns wait on disk and are reported when you start `pi-projects chat` again.
+- No notifications: you follow the coordinator in its terminal.
+- Not supported yet: opencode and Codex workers, Windows, automatic session rotation (use `/new` yourself when the chat grows), cost caps.
+- agy cannot ignore `AGENTS.md`/`GEMINI.md`, so it cannot run research threads (threads without a worktree).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
