@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
@@ -9,10 +9,11 @@ import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
 
 fakeAgentsOnPath();
 
-async function turn(agent: AgentName, env: Record<string, string>, spec: Partial<RunSpec> = {}): Promise<{ dir: string; result: Result }> {
+async function turn(agent: AgentName, env: Record<string, string>, spec: Partial<RunSpec> = {}, stopped = false): Promise<{ dir: string; result: Result }> {
   const dir = join(tempDir(), "turns", "1");
   mkdirSync(dir, { recursive: true });
   writeJson(paths.run(dir), { agent, argv: [agent, "-p", "hi"], cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000, graceMs: 300, ...spec });
+  if (stopped) writeFileSync(paths.stopped(dir), "");
   Object.assign(process.env, env);
   spawnWrapper(dir);
   for (const k of Object.keys(env)) delete process.env[k];
@@ -50,4 +51,10 @@ test("the deadline kills the whole tree, including a group that ignores SIGTERM"
 test("an agent that cannot start still gets a result", async () => {
   const { result } = await turn("pi", {}, { argv: ["/nonexistent/agent"] });
   assert.match(result.error ?? "", /could not start|ended without/);
+});
+
+test("a stop marker does not override a turn that completed", async () => {
+  const { result } = await turn("pi", { FAKE_FIXTURE: fixture("pi-ok") }, {}, true);
+  assert.equal(result.error, null);
+  assert.equal(result.final, "PELICAN-7");
 });

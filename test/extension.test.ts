@@ -14,17 +14,21 @@ type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
 function fakePi() {
   const handlers = new Map<string, Handler>();
   const tools: string[] = [];
+  const run = new Map<string, (id: string, p: unknown) => Promise<{ content: { text: string }[] }>>();
   const sent: { customType: string; content: string; details: { ids: string[] } }[] = [];
   const api = {
     on: (name: string, h: Handler) => void handlers.set(name, h),
     registerToolRenderer: () => {},
-    registerTool: (t: { name: string }) => void tools.push(t.name),
+    registerTool: (t: { name: string; execute: (id: string, p: unknown) => Promise<{ content: { text: string }[] }> }) => {
+      tools.push(t.name);
+      run.set(t.name, t.execute);
+    },
     sendMessage: (m: (typeof sent)[number]) => void sent.push(m),
   };
   extension(api as unknown as ExtensionAPI);
   const ctx = (cwd: string) => ({ cwd, hasUI: false, isIdle: () => true, ui: { setStatus: () => {} } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
-  return { emit, tools, sent };
+  return { emit, tools, sent, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
 
 test("inert without pp.json", async () => {
@@ -93,5 +97,20 @@ test("a fired wake is not a next step", async () => {
   const msg = { role: "custom", customType: "pp-report", details: first.details };
   const r = (await pi.emit("agent_before_settle", { outcome: "completed", entries: [], context: { contextMessages: [msg], pendingMessages: [] } }, home)) as { entries: { content: string }[] };
   assert.match(r.entries[0]!.content, /^t1 has no next step/);
+  await pi.emit("session_shutdown", {}, home);
+});
+
+test("pp_wake rejects a closed thread and pp_read a missing turn", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  mkdirSync(dirname(trustMarker(home)), { recursive: true });
+  writeFileSync(trustMarker(home), "");
+  const dir = `${paths.threads(home)}/t1-a`;
+  mkdirSync(paths.turn(dir, 1), { recursive: true });
+  writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "closed", created: "" });
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  await assert.rejects(pi.call("pp_wake", { at: "1h", note: "n", thread: "t1" }), /closed/);
+  assert.match(await pi.call("pp_read", { thread: "t1", turn: 9 }), /no turn 9/);
   await pi.emit("session_shutdown", {}, home);
 });
