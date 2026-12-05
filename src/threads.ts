@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path";
 import { agents, newSessionId } from "./agents.ts";
 import {
-  ensureDir, idNumber, listThreads, listTurns, paths, readJson, writeJson,
+  ensureDir, idNumber, listThreads, listTurns, mark, paths, readJson, writeJson,
   type AgentName, type Config, type PidFile, type Result, type RunSpec, type ThreadMeta, type ThreadRef,
 } from "./home.ts";
 import { isSameProcess, killTree, workerEnv } from "./proc.ts";
@@ -109,10 +109,15 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   // base comes from a tool argument: a leading "-" would be read as a git option.
   const base = o.base ?? cfg.base;
   if (!/^[\w.][\w./-]*$/.test(base) || base.includes("..")) throw new Error(`base ${JSON.stringify(base)} is not a plain ref name`);
-  const n = Math.max(0, ...listThreads(home).map((t) => idNumber(t.meta.id))) + 1;
+  ensureDir(paths.threads(home));
+  // Claim the number atomically: another pi in this home may pick the same max + 1,
+  // and differently titled dirs would not collide on their own.
+  const claims = join(paths.threads(home), ".ids");
+  ensureDir(claims);
+  let n = Math.max(0, ...listThreads(home).map((t) => idNumber(t.meta.id))) + 1;
+  while (!mark(join(claims, String(n)))) n++;
   const id = `t${n}`;
   const slug = slugify(o.title);
-  ensureDir(paths.threads(home));
   const dir = join(paths.threads(home), `${id}-${slug}`);
   mkdirSync(dir);
   const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), sessionId: newSessionId(), state: "open", created: new Date().toISOString() };
