@@ -2,7 +2,7 @@
 # Put the demo project ($HOME/demo/pi-projects, see demo.tape) back to a fresh state:
 # close the demo PRs (and issues they close), delete their remote branches, drop threads,
 # worktrees and local branches. Demo branches = those checked out in the demo's worktrees
-# (workers sometimes rename pp/t<n>-* branches) plus remote pp/t1..t59-*. The real project's workers use higher thread numbers: never touch those.
+# (agents sometimes rename pp/t<n>-* branches) plus remote pp/t1..t59-*. The real project's threads use higher thread numbers: never touch those.
 set -e
 R=gscode1/pi-projects
 D=$HOME/demo/pi-projects

@@ -1,7 +1,7 @@
-# README demo: one coordinator chat (Opus), two workers (claude and agy) in their own worktrees.
+# README demo: one coordinator chat (Opus), two threads (claude and agy) in their own worktrees.
 # Setup: ~/demo/pi-projects is a fresh clone with `pi-projects init` run; its .pp has demo/pp-AGENTS.md as
 # AGENTS.md (terse replies, tiny demo briefs), .pi/settings.json picks anthropic/claude-opus-5-5
-# for the coordinator, and pp.json agentArgs pick fast worker models. /tmp/ppdemo/bin/pi-projects
+# for the coordinator, and pp.json agentArgs pick fast thread models. /tmp/ppdemo/bin/pi-projects
 # wraps this build's dist/cli.js. The real path (not /tmp) keeps the footer at ~/demo/....
 # Reset between takes with demo/reset.sh (closes demo PRs and deletes their branches).
 # Every wait for a model is hidden, so the GIF only shows something happening.
@@ -40,7 +40,7 @@ Sleep 6s
 Show
 Sleep 3s
 
-# The chat stays free while the workers run.
+# The chat stays free while the threads run.
 Type "what's on the list?" Sleep 400ms Enter
 Sleep 1s
 Hide
@@ -48,7 +48,7 @@ Sleep 12s
 Show
 Sleep 3s
 
-# Workers finish and report by themselves; CI on the PRs turns green (PR dots poll every minute).
+# Threads finish and report by themselves; CI on the PRs turns green (PR dots poll every minute).
 Hide
 Wait+Screen@20m /of \d met/
 Sleep 5s
