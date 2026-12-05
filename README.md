@@ -66,7 +66,7 @@ pi-projects chat ~/projects/shop --model <provider>/<model>
 
 The home also holds `AGENTS.md` (yours), `MEMORY.md` and `memory/`, `NOW.md` (the coordinator's short list of current goals) and `threads/`. `.pi/settings.json` lists the coordinator's tools in `defaultTools`.
 
-The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Workers also run without your MCP servers and pi extensions; `agentArgs` opts back in.
+The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Workers also run without your MCP servers and pi extensions; `agentArgs` in `pp.json` opts back in per agent. For an MCP server: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>`; agy a `--settings` JSON whose `permissions.deny` lists what stays blocked (for example `mcp(other/*)`), because it replaces the default `mcp(*)` deny.
 
 ## Limits and known gaps
 
