@@ -1,6 +1,6 @@
 # pi-projects: design
 
-Status: accepted 2026-12-05; built and in use for pi and claude workers (agy and opencode not yet). This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
+Status: accepted 2026-12-05; built and in use for pi, claude and agy workers (opencode not yet). This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
 
 ## 1. Goal
 
@@ -8,7 +8,7 @@ Status: accepted 2026-12-05; built and in use for pi and claude workers (agy and
 
 - the operator talks to one long-running coordinator chat in a terminal (a Rex pane, so it is reachable from the phone and from remote hosts);
 - the project has its own instructions and memory as plain files;
-- the coordinator delegates goals to worker coding agents of any kind (pi and Claude Code first; agy and opencode later), each in its own git worktree, and follows up with them;
+- the coordinator delegates goals to worker coding agents of any kind (pi, Claude Code and agy; opencode later), each in its own git worktree, and follows up with them;
 - the coordinator is woken when a worker finishes or a timer fires, and reports to the operator.
 
 Non-goals for v1:
@@ -110,14 +110,15 @@ Non-goals for v1:
   |---|---|---|
   | pi | `pi -p --mode json --session-id <id>` (creates if missing; looked up per cwd) | same |
   | claude | `claude -p --session-id <uuid> --output-format stream-json --verbose` | `claude -p --resume <uuid>`, same cwd. Use `--resume` exactly when `~/.claude/projects/*/<uuid>.jsonl` exists: `--session-id` on an existing session and `--resume` on a missing one both fail |
-  | agy (later) | `agy -p --output-format stream-json`; id from the `init` event | `agy -p --conversation <id>` |
+  | agy | `agy --output-format stream-json --dangerously-skip-permissions -p <prompt>`; agy assigns the id: it is read from the first (`init`) event and written to `meta.json` when the turn ends, also when it was killed | same plus `--conversation <id>` (conversations persist; `-p` takes the next argument, so it goes last) |
   | opencode (later) | `opencode run --standalone -s <id>` (format unverified) | same |
 
 - **Permissions:** workers run unattended inside their worktree. This is a stated policy, not a sandbox.
   - claude: `--setting-sources project,local --permission-mode dontAsk --allowedTools "Bash,Edit(./**),Write(./**)" --disallowedTools Task,Agent,Monitor,CronCreate,CronDelete,ScheduleWakeup,RemoteTrigger`, prompt after `--` (the flags are variadic), stdin closed. Anything else is denied without a prompt and listed in `permission_denials`. Without the operator's user settings, whose allow list and hooks would otherwise decide what a worker may do, Edit and Write are confined to the worktree; login still works.
-  - Workers run without the operator's MCP servers and pi extensions: pi `--no-mcp --no-extensions`, claude `--strict-mcp-config`. An inheriting worker could load a globally installed `pp` extension, writes shared state such as memory unattended, and can stall on MCP logins nobody answers. `agentArgs` in `pp.json` adds per-agent flags to opt back in. A thread's `model` and `thinking` (low, medium or high: pi `--thinking`, claude `--effort`) are placed after `agentArgs`; both CLIs take the last occurrence of these flags (pi's arg parser overwrites; claude checked with two `--model` flags), so the thread wins.
+  - Workers run without the operator's MCP servers and pi extensions: pi `--no-mcp --no-extensions`, claude `--strict-mcp-config`. An inheriting worker could load a globally installed `pp` extension, writes shared state such as memory unattended, and can stall on MCP logins nobody answers. `agentArgs` in `pp.json` adds per-agent flags to opt back in. A thread's `model` and `thinking` (low, medium or high: pi `--thinking`, claude and agy `--effort`) are placed after `agentArgs`; pi and claude take the last occurrence of these flags (pi's arg parser overwrites; claude checked with two `--model` flags); agy is assumed to do the same, so the thread wins.
   - Bash is not confined, so staying in the worktree is still a policy.
   - The env scrub drops `CLAUDECODE`, `CLAUDE_CODE_*` and `PI_CODING_AGENT_*`.
+  - agy: `--dangerously-skip-permissions`, the only unattended mode. It does not confine edits to the worktree (policy, not sandbox), and agy also reads the operator's `~/.gemini` settings. It has no switch to ignore `AGENTS.md`/`GEMINI.md`, so `agy` with `worktree: false` (a research thread) is refused. `-p` starts no daemon. Its answer is `result.response`, an error is `status: "ERROR"` (a SIGTERM kill still prints one), and usage is tokens only, no cost.
   - opencode needs `--auto --standalone`.
   - The exact flags are recorded per agent in the adapter table.
 - **Code reuse from pi-tick: copy, do not import** (about 250 lines, each marked "from pi-tick"):
@@ -127,7 +128,7 @@ Non-goals for v1:
   - `isPidAlive` plus process start time;
   - `gitEnv`/`NO_HOOKS`.
 
-  Its adapters do the opposite of what workers need (no session persistence, no Bash for claude, agy conversations deleted after each run), and its runner is tied to its catalog. Extract a shared module only if a third consumer appears. pi-tick stays the operator's tool for standalone scheduled jobs.
+  Its adapters do the opposite of what workers need (no session persistence, no Bash for claude, its own cleanup of agy conversations; agy keeps them), and its runner is tied to its catalog. Extract a shared module only if a third consumer appears. pi-tick stays the operator's tool for standalone scheduled jobs.
 
 ### 3.4 Project home (no database)
 
@@ -182,7 +183,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 1,600 lines of source, including the copied helpers, and about 800 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 1,650 lines of source, including the copied helpers, and about 800 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -201,7 +202,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 |---|---|
 | Headless resume differs per agent (ids, flags, json, permissions) | Matrix for pi and claude first, about 1 h each: start with a chosen id, resume, kill mid-turn, resume again; record the flags. Done for pi and claude, including a real worktree, concurrent turns and kills mid-stream (issue #1) |
 | `sendMessage` followUp + triggerTurn racing with the operator typing | Checked in pi 1.8.0 code: `isStreaming` is set synchronously at run start and `prompt()` re-checks it. Covered by the smoke run; the poller skips ticks during manual compaction |
-| Background services escape the group kill (`opencode` without `--standalone`, `claude --bg`, agy's daemon) | Always use standalone or foreground flags; kill every process group in the descendant tree, listed before SIGTERM (pi and claude tool commands have their own). Self-daemonizing processes still escape |
+| Background services escape the group kill (`opencode` without `--standalone`, `claude --bg`, `agy remote-control`) | Always use standalone or foreground flags; kill every process group in the descendant tree, listed before SIGTERM (pi and claude tool commands have their own). Self-daemonizing processes still escape |
 | `agent_before_settle` continuation after an error is not blocked by pi (docs say it is) | The handler checks `outcome === "completed"`; the settle PR starts with a smoke run that forces a provider error and an Esc, checks that the report stays in the session (also when the first request errors) and that no loop starts |
 | Coordinator pi not running: nothing polls | Accepted for v1. Workers are detached and results are on disk; unhandled results are re-reported at the next `session_start` |
 | Coordinator context grows over weeks | State section, compaction, and `/new` by the operator; amnesia smoke test. Automatic rotation only if this proves insufficient |
@@ -215,7 +216,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 1. A new repo named `pi-projects` (public). The previous attempt was renamed to `gscode1/pi-projects-old` and stays active as a reference. npm `pi-projects` belongs to someone else; publish as `@gscode1/pi-projects` (decided 2026-12-05).
 2. The project home is its own git repo; `pp.json` points at the code repo(s). Default location `<repo>/.pp`, untracked; the repo's `AGENTS.md` is kept out of the coordinator's prompt and referenced instead (operator and Fable, 2026-12-05).
 3. Coordinator model `openai-codex` by default.
-4. First agents pi and claude; agy and opencode after the resume matrix; codex when installed.
+4. First agents pi and claude; agy added after its resume check (decision 13); opencode after the resume matrix; codex when installed.
 5. pi-tick: copy about 250 lines; do not import or extract.
 6. No push notifications in v1; Rex is the only operator channel (decided 2026-12-05).
 7. Workers run without the operator's MCP servers and pi extensions by default, and claude workers without the operator's user settings; `agentArgs` in `pp.json` opts back in (decided 2026-12-05; user settings added from the spike).
@@ -224,3 +225,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 10. One coordinator per home, enforced by `coordinator.lock` in the extension (a second pi on the same home claimed t18's report and the operator never saw it) (2026-12-05).
 11. Test budget raised from about 500 to about 800 lines; source stays at about 1,500 (operator, 2026-12-05). The tests grew from bug fixes worth keeping.
 12. Source budget raised from about 1,500 to about 1,600 lines; tests stay at about 800 (operator, 2026-12-05). The source grew from bug fixes.
+13. agy added as a third worker; its conversation id comes from the `init` event so a killed first turn keeps it. Research threads (no worktree) are refused for agy, which cannot ignore context files. Source budget raised from about 1,600 to about 1,650 lines; tests stay at about 800 (operator, 2026-12-05).
