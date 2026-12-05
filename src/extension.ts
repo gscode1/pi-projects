@@ -5,7 +5,7 @@ import { dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { compactRenderers } from "./compact.ts";
+import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, paths, readJson, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
@@ -243,7 +243,7 @@ export default function (pi: ExtensionAPI): void {
   }
 
   // Registered at load; inert (default rendering) until session_start finds a project home.
-  pi.registerToolRenderer((name, next) => (home ? compactRenderers(name, next) : next()));
+  pi.registerToolRenderer((_name, next) => (home ? hiddenRenderers() : next()));
 
   pi.on("session_start", async (_e, c) => {
     clearInterval(timer);
