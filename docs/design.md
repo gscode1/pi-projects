@@ -50,18 +50,18 @@ Non-goals for v1:
 
 ### 3.1 Coordinator
 
-- An ordinary interactive `pi` 1.8.0 session in the project home, inside a Rex pane. `pp chat` runs `pi -e <pp extension>` there.
+- An ordinary interactive `pi` 1.8.0 session in the project home, inside a Rex pane. `pi-projects chat` runs `pi -e <extension>` there; `pi-projects init` creates a project home. There is no `pp` binary: `/opt/homebrew/bin/pp` and `/usr/bin/pp` already exist.
 - The extension is loaded only through `-e` and is **inert unless the cwd has `pp.json`**, so pi workers never get its tools or its poller. `PI_CODING_AGENT_*` variables are scrubbed from the worker environment.
 - pi loads `AGENTS.md` from the project home natively (pi docs `configuration.md`), so the instructions need no injection code.
 - The model is the operator's choice; default `openai-codex`, because the coordinator only briefs and summarises. Claude models only with an API key: Anthropic restricts subscription use in third-party harnesses.
-- Context growth: the truth lives in files. The operator can `/new` at any time. At `session_start` the extension adds a short summary derived from files: open threads, each thread's latest result, and due wakes.
+- Context growth: the truth lives in files, not in the session. Every run started by the operator or an idle wake gets a "project state" prompt section rebuilt from files (§3.2); reports and nudges carry its thread lines. pi compaction stays on as the overflow net. The operator can `/new` at any time; automatic rotation is deferred (§8).
 
 ### 3.2 The `pp` pi extension (the only "app")
 
 - **Tools:**
   - `pp_thread_new(title, agent, brief, model?, repo?, base?, worktree=true)`: creates the thread folder and the worktree (or none, for research threads), runs the project `setup` command, and starts turn 1.
   - `pp_send(thread, message, timeout?)`: starts the next turn, resuming the session. It **refuses if the thread already has a running turn** or the concurrency cap is reached.
-  - `pp_status([thread])`, `pp_read(thread, turn?)`, `pp_stop(thread)`.
+  - `pp_status([thread])`, `pp_read(thread, turn?)` (the last 4k characters), `pp_stop(thread)`.
   - `pp_thread_close(thread)`: marks the thread closed, removes the worktree only if it is clean, and keeps the branch.
   - `pp_wake(at, note, thread?)`: writes `wakes/<ts>.json`. The poll loop delivers it when due. With `thread`, it counts as that thread's next step. This is how "check CI in 30 min" reaches the coordinator; pi-tick jobs start separate sessions and cannot.
   - No notification tool: the operator follows the coordinator in its Rex pane.
@@ -81,8 +81,12 @@ Non-goals for v1:
   - **Failed wake turns:** pi already retries transient errors (`retry.*`). If a run still settles with an error while reports are unconfirmed, the poller sends a one-line retry trigger every 5 minutes, at most 3 times, then stops and shows "t3 unreported" in the status line. The report itself is already in the session, so nothing is re-sent.
   - **Operator abort (Esc):** no retry; the operator's next message sees the report.
 - **"Waiting for the operator" is derived, not declared:** an open thread with no running turn and no wake is shown as "idle: t3" in the status line. There is no park tool or thread state for it.
+- **Project state:** `renderState()` builds at most 2k characters from files: `NOW.md` with its age ("NOW.md, updated 3 days ago"), then one line per open thread (title, done-means, running/waiting/idle/unreported, next wake), then due wakes. Closed threads are omitted; above about 15 open threads, lines shrink to id, state and next step.
+  - It is set in `before_agent_start` as `systemPromptOptions.sections` (`pp_now`, `pp_threads`), so pi patches only what changed. Never `systemPrompt` or `forceSystemPrompt`.
+  - Its thread lines (not `NOW.md`, which is already in the section) are also appended to every poller report and settle nudge, because pi 1.8 does not fire `before_agent_start` for follow-ups queued while streaming or for settle continuations (both go through `agent.continue()`).
+  - It is a snapshot from run start; tool results (`pp_send`, `pp_status`) are newer, and the prompt says so.
 - **UI:** a status line ("2 running, 1 wake due, idle: t3"). Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
-- **Usage (optional):** `pi.appendUsage` for pi and claude turns only, with a synthesised pi-ai `Usage` (claude gives tokens plus `total_cost_usd`). It counts per session, so `/new` resets the footer. If project totals matter, also append to `usage.jsonl`.
+- **Usage:** deferred. The turn's tokens and cost are in `result.json`; `pi.appendUsage` and project totals come later if wanted.
 
 ### 3.3 Worker turns (`pp-run`)
 
@@ -130,6 +134,7 @@ Non-goals for v1:
   pp.json                          { repo, base, setup, cap, timeout, agentArgs }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   MEMORY.md                        one line per fact; details in memory/<topic>.md
+  NOW.md                           coordinator-owned: current goals, asks not yet threads, questions for the operator (at most 1.5k chars)
   memory/
   wakes/<ts>.json                  pending wakes (claimed with a reported marker)
   threads/<id>-<slug>/
@@ -153,8 +158,9 @@ Non-goals for v1:
 3. No silent stop. Every result and due wake is reported to the coordinator at least once and is `handled` only after a run that saw it completed without error (persisted; re-reported at startup). A failed run gets one retry trigger every 5 minutes, at most 3, then a status-line flag. A handled result whose thread has no next step gets one nudge.
 4. At most one running turn per thread (`mkdir turns/<n>`), and a project-wide cap on running turns (default 3).
 5. A per-turn wall-clock deadline that kills the process group.
+6. Every coordinator run started by the operator or by a wake, and every report and nudge, carries the current project state derived from files.
 
-Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition: when to delegate, how to brief ("done means"), asking the operator with options, PR ownership, memory hygiene. Wording is borrowed from Orca's bot and worker preambles.
+Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition: when to delegate, how to brief ("done means"), update `NOW.md` first when the operator gives or changes a goal, never read diffs or logs itself (ask a worker), asking the operator with options, PR ownership, memory hygiene. Wording is borrowed from Orca's bot and worker preambles.
 
 ## 5. Dropped from pi-projects-old, and what is kept
 
@@ -179,9 +185,10 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
   - lost-turn detection;
   - timeout kill;
   - the one-turn-per-thread lock;
-  - the settle check: one nudge per result, no continuation after an error or abort, the retry limit, re-report of unhandled results at startup.
+  - the settle check: one nudge per result, no continuation after an error or abort, the retry limit, re-report of unhandled results at startup;
+  - `renderState`: the size cap, closed threads omitted, the thread lines in report and nudge.
 
-  One manual smoke run per real agent.
+  One manual smoke run per real agent, and a manual amnesia test: a fresh session on a project mid-work is asked "what's next?" and must name every open thread's next step.
 
 ## 7. Risks and first spikes
 
@@ -192,7 +199,9 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 | Background services escape the group kill (`opencode` without `--standalone`, `claude --bg`, agy's daemon) | Always use standalone or foreground flags; kill every process group in the descendant tree, listed before SIGTERM (pi and claude tool commands have their own). Self-daemonizing processes still escape |
 | `agent_before_settle` continuation after an error is not blocked by pi (docs say it is) | The handler checks `outcome === "completed"`; the settle PR starts with a smoke run that forces a provider error and an Esc, checks that the report stays in the session (also when the first request errors) and that no loop starts |
 | Coordinator pi not running: nothing polls | Accepted for v1. Workers are detached and results are on disk; unhandled results are re-reported at the next `session_start` |
-| Coordinator context grows over weeks | Use for a week; `/new` plus the startup summary |
+| Coordinator context grows over weeks | State section, compaction, and `/new` by the operator; amnesia smoke test. Automatic rotation only if this proves insufficient |
+| State section changes cost cache or context (the full section is re-sent per change; folded into the head on models without `supportsMidConvoSystemMessages`) | Spike: check the flag for the coordinator model, measure cache hits over 20 runs; keep the section at most 2k |
+| `NOW.md` goes stale (guidance only) | Shown with its age to the model every run; the operator sees it in the home repo |
 | A worker turn without output looks hung | `tail -f out.jsonl`; the deadline covers real hangs |
 | Subscription terms for headless Claude use | Workers run the real `claude` binary; check the usage page after the first runs |
 
@@ -205,3 +214,5 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 5. pi-tick: copy about 250 lines; do not import or extract.
 6. No push notifications in v1; Rex is the only operator channel (decided 2026-12-05).
 7. Workers run without the operator's MCP servers and pi extensions by default, and claude workers without the operator's user settings; `agentArgs` in `pp.json` opts back in (decided 2026-12-05; user settings added from the spike).
+8. No automatic session rotation in v1: the state section plus the operator's `/new` cover it (Fable review, 2026-12-05).
+9. The CLI is `pi-projects` (`init`, `chat`), not `pp`, which clashes with existing binaries; `pp-run` is started as `node <absolute path>`, never through PATH (2026-12-05).
