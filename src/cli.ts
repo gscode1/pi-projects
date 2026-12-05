@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...]
+// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...] | pi-projects --version
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -97,7 +97,7 @@ export function findHome(cwd: string, dir?: string): string {
   return main ? join(main, HOME_DIR) : cwd;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]";
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects --version";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
@@ -109,6 +109,9 @@ function main(argv: string[]): void {
     const dir = dirArg ? resolve(dirArg) : join(resolve(repo), HOME_DIR);
     init(dir, repo, at("--base"));
     console.log(`project home created at ${dir}; start it with: pi-projects chat${dirArg ? ` ${dir}` : " (from the repo)"}`);
+  } else if (cmd === "--version") {
+    // package.json sits one level above both src/ and dist/.
+    console.log((JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version);
   } else if (cmd === "chat") {
     // The first argument is the home only if it is one; otherwise it is a pi argument (a message, @file).
     const dir = findHome(process.cwd(), rest[0] && isHome(resolve(rest[0])) ? rest.shift() : undefined);
