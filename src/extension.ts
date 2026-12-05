@@ -144,12 +144,13 @@ export default function (pi: ExtensionAPI): void {
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
       const id = t.meta.id;
+      const name = t.meta.title ? (t.meta.title.length > 24 ? t.meta.title.slice(0, 23) + "…" : t.meta.title) : id;
       const s = threadStatus(t);
       const pr = prMarks.get(id);
       const dot = pr?.mark ? " " + ctx.ui.theme.fg({ red: "error", yellow: "warning", green: "success" }[pr.mark] as "error", "●") : "";
       const prText = pr ? ` ${pr.text}${dot}` : "";
-      if (s.state === "running") rows.push(`${id} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}${prText}`);
-      else rows.push(`${id} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}${prText}`);
+      if (s.state === "running") rows.push(`${name} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}${prText}`);
+      else rows.push(`${name} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}${prText}`);
     }
     const due = listWakes(home).filter((w) => Date.parse(w.wake.at) <= Date.now()).length;
     if (due) parts.push(`${due} wake due`);
