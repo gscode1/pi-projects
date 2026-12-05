@@ -64,6 +64,12 @@ The home also holds `AGENTS.md` (yours), `MEMORY.md` and `memory/`, `NOW.md` (th
 
 The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Workers also run without your MCP servers and pi extensions; `agentArgs` opts back in.
 
+## Troubleshooting
+
+### `a coordinator already runs`
+
+A project home has one coordinator. Return to the existing coordinator chat (or its terminal/multiplexer pane) instead of starting another. To restart it, exit that chat normally, then run `pi-projects chat` again. If it crashed, rerun the command: stale locks are taken over automatically. Do not remove `coordinator.lock` while the reported process is still running.
+
 ## Limits and known gaps
 
 - Workers run unattended with no sandbox. Claude workers may only edit inside their worktree. pi and agy workers are told to stay there but are not confined, and agy runs with `--dangerously-skip-permissions`. Run it on a machine and repos where that is acceptable.
