@@ -209,16 +209,21 @@ export async function stopThread(ref: ThreadRef): Promise<string> {
 export async function closeThread(ref: ThreadRef): Promise<string> {
   const { meta } = ref;
   if (threadStatus(ref).state === "running") throw new Error(`${meta.id} has a running turn; pp_stop it first`);
+  // Closed before the first await: startTurn then refuses a parallel pp_send, whose turn would lose its worktree.
+  writeJson(paths.meta(ref.dir), { ...meta, state: "closed" });
   let note = "no worktree";
   if (meta.worktree && meta.repo && existsSync(meta.worktree)) {
-    if ((await git(meta.worktree, ["status", "--porcelain"])).trim()) {
-      note = `worktree kept, it has uncommitted changes: ${meta.worktree}`;
-    } else {
-      await git(meta.repo, ["worktree", "remove", meta.worktree]);
-      note = `worktree removed, branch ${meta.branch} kept`;
+    try {
+      if ((await git(meta.worktree, ["status", "--porcelain"])).trim()) {
+        note = `worktree kept, it has uncommitted changes: ${meta.worktree}`;
+      } else {
+        await git(meta.repo, ["worktree", "remove", meta.worktree]);
+        note = `worktree removed, branch ${meta.branch} kept`;
+      }
+    } catch (err) {
+      note = `worktree kept, git failed: ${(err as { stderr?: string }).stderr?.trim() || (err as Error).message}`;
     }
   }
-  writeJson(paths.meta(ref.dir), { ...meta, state: "closed" });
   return `${meta.id} closed; ${note}`;
 }
 
