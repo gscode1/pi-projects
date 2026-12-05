@@ -76,8 +76,13 @@ export function checkHome(dir: string): void {
 // The home to chat in: the given dir, the cwd if it is one, else <repo>/.pp.
 export function findHome(cwd: string, dir?: string): string {
   if (dir) return resolve(cwd, dir);
-  const top = gitTop(cwd);
-  return isHome(cwd) || !top ? cwd : join(top, HOME_DIR);
+  for (let d = cwd; ; d = dirname(d)) { // inside a home (e.g. a subfolder of .pp)
+    if (isHome(d)) return d;
+    if (d === dirname(d)) break;
+  }
+  // The common git dir is in the main checkout even when cwd is a linked worktree.
+  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
+  return r.status === 0 ? join(dirname(r.stdout.trim()), HOME_DIR) : cwd;
 }
 
 const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]";

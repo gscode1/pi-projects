@@ -25,6 +25,12 @@ test("init in a repo makes an excluded <repo>/.pp home that chat finds from anyw
   mkdirSync(join(repo, "src"));
   assert.equal(findHome(join(repo, "src")), join(repo, ".pp"));
   assert.equal(findHome(join(repo, ".pp")), join(repo, ".pp"));
+  mkdirSync(join(repo, ".pp", "sub"));
+  assert.equal(findHome(join(repo, ".pp", "sub")), join(repo, ".pp"));
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i"], { cwd: repo });
+  const wt = join(tempDir(), "wt");
+  execFileSync("git", ["worktree", "add", "-q", wt, "-b", "w"], { cwd: repo });
+  assert.equal(findHome(realpathSync(wt)), join(repo, ".pp"));
   assert.throws(() => init(join(repo, ".pp"), repo), /already a project home/);
   checkHome(join(repo, ".pp"));
   // A clone can bring pp.json (even at its root, with its own .git) but never the marker.
