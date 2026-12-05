@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkHome, findHome, init } from "../src/cli.ts";
+import { checkHome, findHome, init, mainCheckout } from "../src/cli.ts";
 import { loadConfig } from "../src/home.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -31,6 +31,7 @@ test("init in a repo makes an excluded <repo>/.pp home that chat finds from anyw
   const wt = join(tempDir(), "wt");
   execFileSync("git", ["worktree", "add", "-q", wt, "-b", "w"], { cwd: repo });
   assert.equal(findHome(realpathSync(wt)), join(repo, ".pp"));
+  assert.equal(mainCheckout(realpathSync(wt)), repo); // what init defaults --repo to
   assert.throws(() => init(join(repo, ".pp"), repo), /already a project home/);
   checkHome(join(repo, ".pp"));
   // A clone can bring pp.json (even at its root, with its own .git) but never the marker.

@@ -28,7 +28,7 @@ The code is in ${repo}. Its own AGENTS.md (if any) is written for workers and is
 `;
 
 // The common git dir is in the main checkout even when cwd is a linked worktree.
-function mainCheckout(cwd: string): string | null {
+export function mainCheckout(cwd: string): string | null {
   const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
   return r.status === 0 ? dirname(r.stdout.trim()) : null;
 }
