@@ -3,7 +3,7 @@
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DEFAULTS, isHome, paths } from "./home.ts";
 
@@ -55,17 +55,23 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
   }
   exclude(resolve(repo), resolve(dir));
   if (!existsSync(resolve(dir, ".git"))) spawnSync("git", ["init", "-q"], { cwd: dir });
+  writeFileSync(trustMarker(dir), "created by pi-projects init\n");
+}
+
+// pp.json can run commands (setup). A home that came with a clone must not be
+// used, and a clone can never bring files inside the home's own .git.
+export const trustMarker = (dir: string): string => join(dir, ".git", "pp-home");
+
+export function checkHome(dir: string): void {
+  if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
+  if (!existsSync(trustMarker(dir))) throw new Error(`${dir} was not created by pi-projects init on this machine (no ${trustMarker(dir)}); check its pp.json, then create that file to trust it`);
 }
 
 // The home to chat in: the given dir, the cwd if it is one, else <repo>/.pp.
 export function findHome(cwd: string, dir?: string): string {
   if (dir) return resolve(cwd, dir);
   const top = gitTop(cwd);
-  const home = isHome(cwd) || !top ? cwd : join(top, HOME_DIR);
-  // init leaves a home untracked; a committed one came with a clone, and its setup command would run.
-  const tracked = spawnSync("git", ["ls-files", basename(home)], { cwd: dirname(home), encoding: "utf8" }).stdout?.trim();
-  if (tracked) throw new Error(`${home} is tracked by a git repo; refusing to use a project home that came with a clone`);
-  return home;
+  return isHome(cwd) || !top ? cwd : join(top, HOME_DIR);
 }
 
 const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]";
@@ -82,7 +88,7 @@ function main(argv: string[]): void {
     console.log(`project home created at ${dir}; start it with: pi-projects chat${dirArg ? ` ${dir}` : " (from the repo)"}`);
   } else if (cmd === "chat") {
     const dir = findHome(process.cwd(), rest[0] && !rest[0].startsWith("-") ? rest.shift() : undefined);
-    if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
+    checkHome(dir);
     const child = spawn("pi", ["-e", EXTENSION, ...rest], { cwd: dir, stdio: "inherit" });
     child.on("exit", (code) => process.exit(code ?? 1));
   } else {
