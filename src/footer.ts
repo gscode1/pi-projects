@@ -25,7 +25,7 @@ export function footerLines(c: ExtensionContext, branch: string | null, statuses
   // Parens only when the model can reason; "(off)" when it can but thinking is off.
   const model = (c.model?.id ?? "no-model") + (c.model?.reasoning ? ` (${c.thinkingLevel || "off"})` : "");
   const pad = " ".repeat(Math.max(0, width - model.length - 1 - visibleWidth(left)));
-  const lines = [truncateToWidth(fg("dim", pwd), width, fg("dim", "...")), truncateToWidth(pad + fg("dim", model + " ") + left, width, "")];
+  const lines = [truncateToWidth(" ".repeat(Math.max(0, width - visibleWidth(pwd))) + fg("dim", pwd), width, fg("dim", "...")), truncateToWidth(pad + fg("dim", model + " ") + left, width, "")];
   const extra = [...statuses].sort(([a], [b]) => a.localeCompare(b)).map(([, t]) => t.replace(/\s+/g, " ").trim());
   if (extra.length) lines.push(truncateToWidth(extra.join(" "), width, fg("dim", "...")));
   return lines;

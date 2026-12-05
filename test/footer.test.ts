@@ -26,3 +26,9 @@ test("footerLines line 2: right-aligned model, effort and usage; parens only for
   assert.equal(line2({ id: "gpt-x", reasoning: false }, "off", 80), row("gpt-x ", "warning", "80.0%/1M"));
   assert.equal(line2(undefined, "off", null), row("no-model ", "dim", "?/1M"));
 });
+
+test("footerLines line 1: path and branch right-aligned, dim", { timeout: 5000 }, () => {
+  const c = { cwd: "/x", getContextUsage: () => undefined } as unknown as ExtensionContext;
+  const l = footerLines(c, "main", new Map(), (_col, t) => `\x1b[2m${t}\x1b[0m`, 20)[0]!;
+  assert.equal(l, " ".repeat(11) + "\x1b[2m/x (main)\x1b[0m");
+});
