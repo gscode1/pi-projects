@@ -100,9 +100,11 @@ export default function (pi: ExtensionAPI): void {
 
   async function tick(): Promise<void> {
     if (!home || !ctx || ticking || compacting) return;
+    const c = ctx;
     ticking = true;
     try {
       await sweepLost(home);
+      if (ctx !== c) return; // the session shut down or restarted during the await
       report(claimNew(home));
       if (retry.failed && open.size && Date.now() >= retry.next && retry.count < MAX_RETRIES && ctx.isIdle()) {
         retry.count++;
@@ -111,7 +113,7 @@ export default function (pi: ExtensionAPI): void {
       }
       updateStatus();
     } catch (err) {
-      ctx.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
+      ctx?.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
     } finally {
       ticking = false;
     }
