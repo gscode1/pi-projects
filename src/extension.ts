@@ -115,7 +115,7 @@ export default function (pi: ExtensionAPI): void {
           const list = await listPrs(repo);
           for (const t of threads) {
             const prs = matchAll(list, await worktreeBranches(t.meta.worktree ?? repo, t.meta.branch!));
-            if (prs.length) found.set(t.meta.id, prs.map((p) => ({ text: `#${p.number}${p.state === "MERGED" ? " merged" : p.state === "CLOSED" ? " closed" : p.isDraft ? " draft" : ""}`, mark: p.state === "OPEN" ? mark(p.statusCheckRollup) : "" })));
+            if (prs.length) found.set(t.meta.id, prs.map((p) => ({ text: `#${p.number}${p.state === "MERGED" ? " merged" : p.state === "CLOSED" ? " closed" : ""}`, mark: p.state === "OPEN" ? mark(p.statusCheckRollup) : "" })));
           }
         }
         if (ctx !== c) return;

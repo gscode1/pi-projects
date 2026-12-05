@@ -17,7 +17,7 @@ test("mark: failed beats pending beats passed; no checks, no dot", { timeout: 50
 });
 
 test("matchAll: every PR from the branches, oldest first", { timeout: 5000 }, () => {
-  const pr = (number: number, headRefName: string): Pr => ({ number, headRefName, state: "OPEN", isDraft: false });
+  const pr = (number: number, headRefName: string): Pr => ({ number, headRefName, state: "OPEN" });
   assert.deepEqual(matchAll([pr(9, "c"), pr(8, "x"), pr(7, "b")], ["b", "c"]).map((p) => p.number), [7, 9]);
   assert.deepEqual(matchAll([pr(9, "a")], ["x"]), []);
 });
