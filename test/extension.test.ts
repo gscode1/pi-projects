@@ -142,7 +142,7 @@ test("empty thinking label, working marker from submit to agent_end, per-thread 
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
   assert.deepEqual(pi.labels, [""]);
-  assert.deepEqual(pi.rows(), ["t1 running 3 min"]);
+  assert.deepEqual(pi.rows(), ["a running 3 min"]);
   assert.equal(pi.status.at(-1), "pp: quiet");
   await pi.emit("input", { text: "hi", source: "interactive" }, home);
   assert.equal(pi.status.at(-1), "pp: working…");
