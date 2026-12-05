@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stands in for `pi` and `claude` (tests put it on PATH under both names).
+// Stands in for `pi`, `claude` and `agy` (tests put it on PATH under both names).
 // FAKE_FIXTURE: a jsonl file to print; FAKE_SLEEP_MS: stay alive that long;
 // FAKE_ESCAPE: write the pid of a child in its own process group that ignores
 // SIGTERM (like an agent's Bash tool command); FAKE_EXIT: exit code;

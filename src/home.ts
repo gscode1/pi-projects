@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isSameProcess, processStart } from "./proc.ts";
 
-export type AgentName = "pi" | "claude";
+export type AgentName = "pi" | "claude" | "agy";
 
 export interface Config {
   repo: string;
@@ -16,7 +16,7 @@ export interface Config {
   coordinatorExtensions: string[]; // each passed to the coordinator's pi as -e; everything else is off
 }
 
-export const THINKING = ["low", "medium", "high"] as const; // valid for both pi --thinking and claude --effort
+export const THINKING = ["low", "medium", "high"] as const; // valid for pi --thinking, claude --effort and agy --effort
 export type Thinking = (typeof THINKING)[number];
 
 export interface ThreadMeta {
