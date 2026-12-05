@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.1.0]
+
+First public release.
+
+- `pi-projects init` and `pi-projects chat`: a project home of plain files and one long-running pi coordinator chat.
+- The `pp` pi extension: `pp_thread_new`, `pp_send`, `pp_status`, `pp_read`, `pp_stop`, `pp_thread_close` and `pp_wake`, with a poller that wakes the coordinator when a worker turn finishes or a wake is due.
+- Workers: pi, Claude Code and agy, each in its own git worktree. opencode is not supported yet.
