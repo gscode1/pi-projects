@@ -82,22 +82,29 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   const status = threadStatus(ref);
   if (status.state === "running") throw new Error(`${meta.id} already has a running turn (${status.turn}); wait for its report or pp_stop it`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
+  // spawn rejects a NUL in argv, which would kill the wrapper and show as "lost" 30 s later.
+  if (message.includes("\0")) throw new Error("the message contains a NUL byte; remove it");
   const n = status.turn + 1;
   if (n > 1) message = `${message}\n\n${REPORT_REMINDER}`;
   const dir = paths.turn(ref.dir, n);
   ensureDir(paths.turns(ref.dir));
   mkdirSync(dir); // atomic: the one-turn lock
-  writeFileSync(paths.prompt(dir), message);
-  const spec: RunSpec = {
-    agent: meta.agent,
-    argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree }),
-    cwd: meta.worktree ?? ref.dir,
-    sessionId: meta.sessionId,
-    deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
-    ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
-  };
-  writeJson(paths.run(dir), spec);
-  spawnWrapper(dir);
+  try { // a turn dir without run.json would count as running for the start grace
+    writeFileSync(paths.prompt(dir), message);
+    const spec: RunSpec = {
+      agent: meta.agent,
+      argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree }),
+      cwd: meta.worktree ?? ref.dir,
+      sessionId: meta.sessionId,
+      deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
+      ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
+    };
+    writeJson(paths.run(dir), spec);
+    spawnWrapper(dir);
+  } catch (err) {
+    rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
   return n;
 }
 

@@ -188,6 +188,16 @@ test("a thread whose first turn cannot start leaves no dir, worktree or branch",
   assert.equal(execFileSync("git", ["worktree", "list"], { cwd: cfg.repo, encoding: "utf8" }).trim().split("\n").length, 1);
 });
 
+test("startTurn refuses a NUL byte and leaves no turn dir behind when it fails", async () => {
+  const { home, cfg } = project();
+  const { ref } = await newThread(home, cfg, { title: "x", agent: "pi", brief: "b", worktree: false });
+  await result(ref, 1);
+  assert.throws(() => startTurn(home, cfg, ref, "a\0b"), /NUL byte/);
+  assert.throws(() => startTurn(home, { ...cfg, agentArgs: undefined } as unknown as Config, ref, "again")); // fails after mkdir
+  assert.deepEqual(readdirSync(paths.turns(ref.dir)), ["1"]);
+  assert.equal(threadStatus(ref).state, "done");
+});
+
 test("a bad turn dir does not stop the sweep of the others and is reported", async () => {
   const { home, cfg } = project();
   const bad = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "bad", agent: "pi", brief: "b", worktree: false }));

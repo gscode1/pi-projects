@@ -61,7 +61,7 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
   mkdirSync(resolve(dir, "memory"), { recursive: true });
   writeFileSync(paths.config(dir), JSON.stringify({ repo: resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {}, coordinatorExtensions: CONFIG_DEFAULTS.coordinatorExtensions }, null, 2) + "\n");
-  for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nwakes/\n"]] as const) {
+  for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nthreads/*/setup-done\nthreads/.ids/\nwakes/\ncoordinator.lock*\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
   // Project settings apply only to the coordinator (cwd = home); workers run in their own worktrees.
@@ -110,7 +110,8 @@ function main(argv: string[]): void {
     init(dir, repo, at("--base"));
     console.log(`project home created at ${dir}; start it with: pi-projects chat${dirArg ? ` ${dir}` : " (from the repo)"}`);
   } else if (cmd === "chat") {
-    const dir = findHome(process.cwd(), rest[0] && !rest[0].startsWith("-") ? rest.shift() : undefined);
+    // The first argument is the home only if it is one; otherwise it is a pi argument (a message, @file).
+    const dir = findHome(process.cwd(), rest[0] && isHome(resolve(rest[0])) ? rest.shift() : undefined);
     checkHome(dir);
     const other = lockHolder(dir);
     if (other) throw new Error(`a coordinator (pid ${other}) already runs ${dir}`);

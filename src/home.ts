@@ -219,22 +219,38 @@ export function listWakes(home: string, claimed = false): WakeRef[] {
 // Single coordinator per home (design §4.7): the lock holds the pi pid and its start time.
 // Returns the pid of another live coordinator, or null when this process holds the lock.
 // A dead or pid-reused holder is stale and taken over; our own pid (/new, /reload) is kept.
+// Removing a stale lock is exclusive (a `.taking` file): otherwise two starters that both
+// read it stale could each remove the other's fresh lock and both think they hold it.
 export function takeLock(home: string): number | null {
+  const lock = paths.lock(home);
+  const taking = `${lock}.taking`;
   const mine = { pid: process.pid, start: processStart(process.pid) };
-  for (let i = 0; i < 2; i++) {
-    const other = lockHolder(home);
-    if (other && other !== process.pid) return other;
-    if (other || writeOnce(paths.lock(home), mine)) return null;
-    rmSync(paths.lock(home), { force: true });
+  for (let i = 0; i < 3; i++) {
+    const other = holder(lock);
+    if (other) return other === process.pid ? null : other;
+    if (writeOnce(lock, mine)) return null;
+    if (writeOnce(taking, mine)) {
+      try {
+        if (!holder(lock)) rmSync(lock, { force: true });
+      } finally {
+        rmSync(taking, { force: true });
+      }
+    } else {
+      const taker = holder(taking);
+      if (taker) return taker; // about to hold the lock
+      rmSync(taking, { force: true }); // its owner died mid-takeover
+    }
   }
   return null;
 }
 
-// The live holder's pid, or null if there is no lock or it is stale.
-export function lockHolder(home: string): number | null {
-  const l = readJson<{ pid: number; start: string | null }>(paths.lock(home));
+// The live holder's pid, or null if there is no such file or it is stale.
+const holder = (file: string): number | null => {
+  const l = readJson<{ pid: number; start: string | null }>(file);
   return l && isSameProcess(l.pid, l.start) ? l.pid : null;
-}
+};
+
+export const lockHolder = (home: string): number | null => holder(paths.lock(home));
 
 export function releaseLock(home: string): void {
   if (lockHolder(home) === process.pid) rmSync(paths.lock(home), { force: true });
