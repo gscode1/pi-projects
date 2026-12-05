@@ -228,3 +228,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 12. Source budget raised from about 1,500 to about 1,600 lines; tests stay at about 800 (operator, 2026-12-05). The source grew from bug fixes.
 13. agy added as a third worker; its conversation id comes from the `init` event so a killed first turn keeps it. Research threads (no worktree) are refused for agy, which cannot ignore context files. Source budget raised from about 1,600 to about 1,650 lines; tests stay at about 800 (operator, 2026-12-05).
 14. PR/CI status in the footer is built in with `gh`, held in memory only (no files, not in `renderState` or reports, so §4 item 6 is unchanged); errors clear it silently and retry after 10 min. Source budget raised to about 1,700 lines and tests to about 825 (operator, 2026-12-05).
+<!-- test PR A -->
