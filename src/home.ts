@@ -1,0 +1,169 @@
+// The project home: plain files, no database (design §3.4).
+import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+
+export type AgentName = "pi" | "claude";
+
+export interface Config {
+  repo: string;
+  base: string;
+  setup?: string;
+  cap: number;
+  timeout: number; // minutes per turn
+  agentArgs: Partial<Record<AgentName, string[]>>;
+}
+
+export interface ThreadMeta {
+  id: string;
+  title: string;
+  agent: AgentName;
+  model?: string;
+  repo?: string;
+  worktree?: string;
+  branch?: string;
+  sessionId: string;
+  state: "open" | "closed";
+  created: string;
+}
+
+// What pp-run needs to start one turn; written by the extension before spawning it.
+export interface RunSpec {
+  agent: AgentName;
+  argv: string[];
+  cwd: string;
+  deadline: number; // epoch ms
+}
+
+// Written next to out.jsonl once the agent is running.
+export interface PidFile {
+  wrapper: number;
+  wrapperStart: string | null;
+  agent?: number;
+  agentStart?: string | null;
+}
+
+export interface Usage {
+  input: number;
+  output: number;
+  cost?: number;
+}
+
+export interface Result {
+  exit: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  lost: boolean;
+  final: string;
+  error: string | null;
+  sessionId: string;
+  usage: Usage | null;
+  startedAt: string;
+  endedAt: string;
+}
+
+export interface Wake {
+  at: string; // ISO time
+  note: string;
+  thread?: string;
+}
+
+export const CONFIG_DEFAULTS = { base: "origin/main", cap: 3, timeout: 60 };
+
+export const paths = {
+  config: (home: string) => join(home, "pp.json"),
+  threads: (home: string) => join(home, "threads"),
+  wakes: (home: string) => join(home, "wakes"),
+  now: (home: string) => join(home, "NOW.md"),
+  meta: (threadDir: string) => join(threadDir, "meta.json"),
+  brief: (threadDir: string) => join(threadDir, "brief.md"),
+  turns: (threadDir: string) => join(threadDir, "turns"),
+  turn: (threadDir: string, n: number) => join(threadDir, "turns", String(n)),
+};
+
+export function isHome(dir: string): boolean {
+  return existsSync(paths.config(dir));
+}
+
+export function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+// Atomic replace, for files that are rewritten (meta.json).
+export function writeJson(file: string, value: unknown): void {
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
+  renameSync(tmp, file);
+}
+
+// First writer wins (design §4.2): link() fails if the target exists, so the
+// wrapper and the poller's lost-turn writer can race safely.
+export function writeOnce(file: string, value: unknown): boolean {
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
+  try {
+    linkSync(tmp, file);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw err;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+// Creates an empty marker file; false if it already existed (claim semantics).
+export function mark(file: string): boolean {
+  try {
+    closeSync(openSync(file, "wx"));
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw err;
+  }
+}
+
+export function loadConfig(home: string): Config {
+  const raw = readJson<Partial<Config>>(paths.config(home));
+  if (!raw || typeof raw.repo !== "string") throw new Error(`${paths.config(home)}: missing or without "repo"`);
+  return { ...CONFIG_DEFAULTS, agentArgs: {}, ...raw } as Config;
+}
+
+export interface ThreadRef {
+  dir: string;
+  meta: ThreadMeta;
+}
+
+export function listThreads(home: string): ThreadRef[] {
+  const root = paths.threads(home);
+  if (!existsSync(root)) return [];
+  const out: ThreadRef[] = [];
+  for (const name of readdirSync(root)) {
+    const dir = join(root, name);
+    const meta = readJson<ThreadMeta>(paths.meta(dir));
+    if (meta) out.push({ dir, meta });
+  }
+  return out.sort((a, b) => idNumber(a.meta.id) - idNumber(b.meta.id));
+}
+
+export function findThread(home: string, id: string): ThreadRef | null {
+  return listThreads(home).find((t) => t.meta.id === id) ?? null;
+}
+
+export function idNumber(id: string): number {
+  return Number(id.replace(/^t/, "")) || 0;
+}
+
+export function listTurns(threadDir: string): number[] {
+  const root = paths.turns(threadDir);
+  if (!existsSync(root)) return [];
+  return readdirSync(root).map(Number).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+}
+
+export function ensureDir(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+}
