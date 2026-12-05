@@ -64,7 +64,9 @@ test("project state: NOW.md age, open threads only, size cap", () => {
   wake(home, "1.json", "2999-01-01T00:00:00Z", "ask about release", "t1");
   const s = renderState(home);
   assert.match(s.pp_now, /^NOW\.md, updated <1 min ago:\nGoal: ship v1\./);
-  assert.match(s.pp_now, /… cut: 1500 of 3015 chars shown; prune NOW\.md$/);
+  assert.match(s.pp_now, /… NOW\.md is 3015 chars \(limit 600\), 1300 shown: rewrite it now, actionable lines only; delete done, status and history\.$/);
+  writeFileSync(paths.now(home), "z".repeat(700));
+  assert.match(renderState(home).pp_now, /… NOW\.md is 700 chars \(limit 600\): rewrite it now/);
   assert.ok(s.pp_now.length + s.pp_threads.length <= 2000, `${s.pp_now.length + s.pp_threads.length}`);
   assert.match(s.pp_threads, /- t1: waiting: wake at 2999/);
   assert.doesNotMatch(s.pp_threads, /- t2:/);

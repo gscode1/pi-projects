@@ -6,7 +6,7 @@ import { listThreads, listTurns, listWakes, paths, type ThreadRef, type WakeRef 
 import { threadStatus } from "./threads.ts";
 
 const MAX_CHARS = 2000;
-const NOW_CHARS = 1500;
+const NOW_CHARS = 1300, NOW_SOFT = 600; // 1300 shown + notice stays within 1,500
 const COMPACT_ABOVE = 15;
 
 export function ago(ms: number): string {
@@ -77,7 +77,7 @@ export function nowSection(home: string, now = Date.now()): string {
   const file = paths.now(home);
   if (!existsSync(file)) return "NOW.md does not exist yet. Create it when the operator gives a goal.";
   const text = readFileSync(file, "utf8").trim();
-  const cut = text.length > NOW_CHARS ? `\n… cut: ${NOW_CHARS} of ${text.length} chars shown; prune NOW.md` : "";
+  const cut = text.length > NOW_SOFT ? `\n… NOW.md is ${text.length} chars (limit ${NOW_SOFT})${text.length > NOW_CHARS ? `, ${NOW_CHARS} shown` : ""}: rewrite it now, actionable lines only; delete done, status and history.` : "";
   return `NOW.md, updated ${ago(now - statSync(file).mtimeMs)} ago:\n${text.slice(0, NOW_CHARS)}${cut}`;
 }
 
