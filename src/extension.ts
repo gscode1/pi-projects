@@ -63,7 +63,6 @@ export default function (pi: ExtensionAPI): void {
   let timer: NodeJS.Timeout | undefined;
   let ticking = false;
   let compacting = false;
-  let busy = false;
   let toolsRegistered = false;
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
@@ -134,12 +133,11 @@ export default function (pi: ExtensionAPI): void {
     })();
   }
 
-  // Footer: one status line plus one widget row per thread.
-  // One footer line: a busy marker (set the moment the operator submits, before pi shows its
-  // own loader), open threads with their state, due wakes. No model call.
+  // Footer: one widget row per open thread; the status line only shows exceptions (due or
+  // unreported wakes, bad turns, poll errors) and is cleared when there are none. No model call.
   function updateStatus(): void {
     if (!home || !ctx?.hasUI) return;
-    const parts: string[] = busy ? ["working…"] : [];
+    const parts: string[] = [];
     const rows: string[] = [];
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
@@ -162,7 +160,7 @@ export default function (pi: ExtensionAPI): void {
     if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
     // Status text is flattened to one line by pi, so thread rows go in a widget below the editor.
     ctx.ui.setWidget("pp", rows.length ? [...rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? [`+${rows.length - MAX_ROWS} more`] : [])] : undefined, { placement: "belowEditor" });
-    ctx.ui.setStatus("pp", `pp: ${parts.length ? parts.join(" · ") : "quiet"}`);
+    ctx.ui.setStatus("pp", parts.length ? `pp: ${parts.join(" · ")}` : undefined);
   }
 
   async function tick(): Promise<void> {
@@ -179,7 +177,6 @@ export default function (pi: ExtensionAPI): void {
         retry.next = Date.now() + RETRY_MS;
         send("pp-retry", "The last run failed before it handled the reports above. Handle them now.");
       }
-      if (busy && ctx.isIdle()) busy = false; // an input that never started a run must not stick
       updateStatus();
       pollPrs();
     } catch (err) {
@@ -343,7 +340,6 @@ export default function (pi: ExtensionAPI): void {
     }
     home = c.cwd;
     ctx = c;
-    busy = false;
     // hideThinkingBlock leaves a "Thinking..." label per block; an empty label renders nothing, not even a blank line.
     if (c.hasUI) c.ui.setHiddenThinkingLabel("");
     registerTools();
@@ -355,24 +351,6 @@ export default function (pi: ExtensionAPI): void {
     report(unhandled(home));
     timer = setInterval(() => void tick(), POLL_MS);
     timer.unref(); // pi keeps itself alive; a leaked timer must not
-    updateStatus();
-  });
-
-  // The status line shows "working…" from submit to agent_end, so the operator sees an
-  // acknowledgement without waiting for the model (and without a chat message).
-  pi.on("input", async (e) => {
-    if (home && e.source === "interactive") {
-      busy = true;
-      updateStatus();
-    }
-    return { action: "continue" as const };
-  });
-  pi.on("agent_start", async () => {
-    busy = true;
-    updateStatus();
-  });
-  pi.on("agent_end", async () => {
-    busy = false;
     updateStatus();
   });
 
