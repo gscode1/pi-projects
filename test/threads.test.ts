@@ -116,11 +116,11 @@ test("the sweep writes a lost result, and kills an orphaned agent at its deadlin
   await waitFor(() => !isPidAlive(Number(orphan)));
 });
 
-test("a thread id claimed by another pi instance is skipped", () => {
+test("a thread id claimed by another pi instance is skipped", async () => {
   const { home, cfg } = project();
   // Another instance has claimed t1 but not yet written its thread dir.
   mkdirSync(join(home, "threads", ".ids"), { recursive: true });
   writeFileSync(join(home, "threads", ".ids", "1"), "");
-  const { ref } = withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", worktree: false }));
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", worktree: false }));
   assert.equal(ref.meta.id, "t2");
 });
