@@ -28,9 +28,9 @@ test("init in a repo makes a tracked <repo>/.pp home that chat finds from anywhe
   assert.doesNotMatch(readFileSync(join(repo, ".pp", "AGENTS.md"), "utf8"), new RegExp(repo)); // tracked: no machine path
   mkdirSync(join(repo, ".pp", "threads", "t1-a", "turns", "1"), { recursive: true });
   mkdirSync(join(repo, ".pp", "wakes"));
-  for (const f of ["threads/t1-a/meta.json", "threads/t1-a/turns/1/result.json", "wakes/1.json", "coordinator.lock", "coordinator.lock.taking"]) writeFileSync(join(repo, ".pp", f), "{}");
+  for (const f of ["threads/t1-a/meta.json", "threads/t1-a/turns/1/result.json", "wakes/1.json", "coordinator.lock", "coordinator.lock.taking", "NOW.md", "memory/x.md", "mcp-workers.json"]) writeFileSync(join(repo, ".pp", f), "{}");
   git(repo, "add", "-A");
-  assert.deepEqual(git(repo, "ls-files", ".pp").split("\n").filter(Boolean).sort(), [".pp/.gitignore", ".pp/.pi/settings.json", ".pp/AGENTS.md", ".pp/MEMORY.md", ".pp/pp.json"]);
+  assert.deepEqual(git(repo, "ls-files", ".pp").split("\n").filter(Boolean).sort(), [".pp/.gitignore", ".pp/.pi/settings.json", ".pp/AGENTS.md", ".pp/pp.json"]); // allow-list: NOW.md, MEMORY.md, memory/ and unknown files stay local
   mkdirSync(join(repo, "src"));
   assert.equal(findHome(join(repo, "src")), join(repo, ".pp"));
   assert.equal(findHome(join(repo, ".pp")), join(repo, ".pp"));

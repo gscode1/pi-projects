@@ -124,7 +124,7 @@ const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-
 export function briefPrompt(meta: ThreadMeta, brief: string): string {
   const where = meta.worktree
     ? `You work in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. Commit your work on this branch; push or open a PR only if the brief says so; push with \`git push -u origin HEAD\`. A \`.pp\` folder in it is a stale copy of the coordinator's project home: do not edit or commit it.`
-    : "You work in a scratch folder, not a code repository.";
+    : "You work in a scratch folder, not a code repository. Git commands here would act on the operator's main checkout: never run commit -a, stash, reset --hard, checkout or clean.";
   return [
     `You are the agent on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
     where,

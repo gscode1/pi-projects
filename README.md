@@ -43,7 +43,7 @@ pi-projects chat --model <provider>/<model>       # the coordinator; extra argum
 
 Then tell the coordinator what you want, for example "add a --verbose flag and open a PR". It starts a thread, an agent in a new worktree on branch `pp/t<n>-<slug>`, and reports back when the turn ends. You can run `pi-projects chat` from anywhere in the repo.
 
-Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the coordinator reads it at every start. `.pp` is a plain folder in your repo, not a repo of its own: commit it with your code (`init` git-ignores the per-machine parts: threads, wakes, the lock). On a fresh clone, `pi-projects chat` asks you to trust the home first, because `pp.json` can run a setup command.
+Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the coordinator reads it at every start. `.pp` is a plain folder in your repo. Commit it: git picks up only your rules and config (`AGENTS.md`, `pp.json`, `.pi/settings.json`). The coordinator's notes (`NOW.md`, `MEMORY.md`, `memory/`) and the threads stay on your machine; `.pp/.gitignore` says how to commit memory too, or put a single `*` in it to keep the whole folder private. Local files have no backup: never run `git clean -x` in the main checkout without `-e .pp`, and add `.pp` to `.dockerignore`. On a fresh clone, `pi-projects chat` asks you to trust the home first, because `pp.json` can run a setup command.
 
 Watch a thread live: press Ctrl+Q or type `/pp` in the coordinator chat and pick one (a single open thread opens directly). `/pp thread` and `/pp threads` do the same; `/pp thread t3` opens one by id, and typing `/pp ` lists the open threads' ids with their titles as completions. It shows the running turn (or the last one) as text, tool calls and errors, updated every second; Tab moves to the next open thread and Esc closes it. Nothing reaches the coordinator's conversation. The raw stream is `.pp/threads/<thread>/turns/<n>/out.jsonl`.
 
@@ -75,7 +75,7 @@ The coordinator runs with every other pi extension off, MCP servers included. To
 ## Limits and known gaps
 
 - Agents run unattended with no sandbox. Claude may only edit inside its worktree. pi and agy are told to stay there but are not confined, and agy runs with `--dangerously-skip-permissions`. Run it on a machine and repos where that is acceptable.
-- `pp.json` can run commands (`setup`), so `chat` refuses a home that `init` did not create on this machine, for instance one that came with a clone. It prints the command that trusts the home once you have read its `pp.json`.
+- `pp.json` can run commands (`setup`), so `chat` refuses a home that `init` did not create on this machine, for instance one that came with a clone. It prints the command that trusts the home once you have read its `pp.json`. Trust is asked once per home: review later changes to `.pp/` in pull requests as you would review code.
 - One coordinator per project home.
 - Nothing polls while the coordinator's pi is not running. Finished turns wait on disk and are reported when you start `pi-projects chat` again.
 - No notifications: you follow the coordinator in its terminal.
