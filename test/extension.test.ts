@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension, { parseAt } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
+import { holdBack } from "../src/view.ts";
 import { tempDir, trust } from "./helpers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
@@ -32,7 +33,7 @@ function fakePi() {
   const status: (string | undefined)[] = [];
   let widget: string[] = [];
   const labels: string[] = [];
-  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
   return { emit, tools, sent, shortcuts, command: () => command, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
@@ -166,20 +167,22 @@ test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to t
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
   const heads: string[] = [];
-  let closed = 0;
+  let [closed, lastRender] = [0, 0];
   type View = { render(w: number): string[]; handleInput(d: string): void; dispose(): void };
   const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: () => void) => View) => {
-    const view: View = make({ requestRender() {}, terminal: { rows: 20 } }, { fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, () => void (closed++, view.dispose()));
+    const view: View = make({ requestRender() {}, terminal: { rows: 20 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, () => void (closed++, view.dispose()));
     assert.deepEqual(pi.rows(), []); // the thread rows would push the header off the screen
+    lastRender = view.render(80).length;
     for (const key of ["x", "tui.input.tab", "tui.select.up", "tui.select.pageDown", "tui.select.cancel"]) {
-      heads.push(view.render(80).filter((_l, i, a) => i < 2 || i > a.length - 3).join("|"));
+      heads.push(view.render(80).map((l) => l.trim()).filter(Boolean).filter((_l, i, a) => i < 2 || i > a.length - 3).join("|"));
       view.handleInput(key);
     }
   };
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { select: async (_title: string, rows: string[]) => rows[1], custom } });
   const hint = "↑↓ scroll · Tab next thread · Esc or Ctrl+Q closes";
   const t3 = `t3 turn 0 none · pi · title t3|${hint}`;
-  assert.deepEqual(heads, [t3, t3, `t1 turn 1 failed: deadline reached · pi · title t1|line 15|line 29|${hint}`, `t1 turn 1 failed: deadline reached · pi · title t1|line 14|line 28|↓ 1 more · ${hint}`, `t1 turn 1 failed: deadline reached · pi · title t1|line 15|line 29|${hint}`]);
+  assert.equal(lastRender, 20); // the overlay fills the screen
+  assert.deepEqual(heads, [t3, t3, `t1 turn 1 failed: deadline reached · pi · title t1|line 12|line 29|${hint}`, `t1 turn 1 failed: deadline reached · pi · title t1|line 11|line 28|↓ 1 more · ${hint}`, `t1 turn 1 failed: deadline reached · pi · title t1|line 12|line 29|${hint}`]);
   assert.deepEqual([closed, pi.rows().length], [1, 2]);
   const pp = pi.command();
   assert.deepEqual(pp.getArgumentCompletions("thread t"), [{ value: "thread t1", label: "t1", description: "title t1" }, { value: "thread t3", label: "t3", description: "title t3" }]);
@@ -191,6 +194,14 @@ test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to t
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { notify: (m: string) => void notes.push(m) } });
   assert.deepEqual(notes, ["pp: no open threads"]);
   await pi.emit("session_shutdown", {}, home);
+});
+
+test("holdBack: pinned at the end, held while scrolled up, clamped", () => {
+  assert.equal(holdBack(0, 50, 60, 10), 0);
+  assert.equal(holdBack(3, 50, 60, 10), 13);
+  assert.equal(holdBack(3, undefined, 60, 10), 3);
+  assert.equal(holdBack(99, 50, 60, 10), 50);
+  assert.equal(holdBack(2, 50, 5, 10), 0);
 });
 
 test("one coordinator per home: second is blocked, stale lock taken over, shutdown releases", async () => {
