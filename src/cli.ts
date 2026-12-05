@@ -2,6 +2,7 @@
 // pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...]
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,27 +66,29 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
     mkdirSync(dirname(settings), { recursive: true });
     writeFileSync(settings, JSON.stringify({ hideThinkingBlock: true, defaultTools: COORDINATOR_TOOLS }, null, 2) + "\n");
   }
-  const list = trustList(dir)!;
-  appendFileSync(list, `${realpathSync(dir)}\n`);
+  appendFileSync(trustList(dir)!, `${trustLine(dir)}\n`);
 }
 
 // pp.json can run commands (setup), and a clone brings a tracked .pp. So `chat` uses only a home that
 // `init` listed on this machine, in the code repo's git dir (a clone can never contain it). The list holds
-// the home's own path, so the copy of .pp in every thread worktree is not a home.
+// the home's own path, so the copy of .pp in every thread worktree is not a home, and a hash of its
+// pp.json, so a pp.json changed later (a pull, a merged PR) must be trusted again. Old path-only lines never match.
 export const trustList = (dir: string): string | null => {
   const repo = readJson<Partial<Config>>(paths.config(dir))?.repo;
   const common = typeof repo === "string" ? gitCommonDir(resolve(dir, repo)) : null;
   return common && join(common, "pp-homes");
 };
 
+export const trustLine = (dir: string): string => `${createHash("sha256").update(readFileSync(paths.config(dir))).digest("hex")} ${realpathSync(dir)}`;
+
 export function isTrustedHome(dir: string): boolean {
   const list = trustList(dir);
-  return isHome(dir) && !!list && existsSync(list) && readFileSync(list, "utf8").split("\n").includes(realpathSync(dir));
+  return isHome(dir) && !!list && existsSync(list) && readFileSync(list, "utf8").split("\n").includes(trustLine(dir));
 }
 
 export function checkHome(dir: string): void {
   if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
-  if (!isTrustedHome(dir)) throw new Error(`${dir} was not created by pi-projects init on this machine; check its pp.json, then trust it: echo ${realpathSync(dir)} >> ${trustList(dir) ?? "<repo>/.git/pp-homes"}`);
+  if (!isTrustedHome(dir)) throw new Error(`${dir} was not created by pi-projects init on this machine, or its pp.json changed since; check its pp.json, then trust it: echo '${trustLine(dir)}' >> '${trustList(dir) ?? "<repo>/.git/pp-homes"}'`);
 }
 
 // The home to chat in: the given dir, the cwd (or a folder of it) if that is a trusted home, else <repo>/.pp.
