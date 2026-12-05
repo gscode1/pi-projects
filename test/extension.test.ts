@@ -26,10 +26,10 @@ function fakePi() {
     sendMessage: (m: (typeof sent)[number]) => void sent.push(m),
   };
   extension(api as unknown as ExtensionAPI);
-  const status: string[] = [];
+  const status: (string | undefined)[] = [];
   let widget: string[] = [];
   const labels: string[] = [];
-  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t: string) => void status.push(t), setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
   return { emit, tools, sent, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
@@ -126,7 +126,7 @@ test("parseAt takes relative times and ISO dates only", () => {
   for (const bad of ["5", "12", "10:00", "1.5h", "tomorrow"]) assert.throws(() => parseAt(bad, now), /cannot read time/, bad);
 });
 
-test("empty thinking label, working marker from submit to agent_end, per-thread status", async () => {
+test("empty thinking label, per-thread row, no routine status line", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home, base: "main", cap: 3, timeout: 60, agentArgs: {}, coordinatorExtensions: [] });
   mkdirSync(dirname(trustMarker(home)), { recursive: true });
@@ -143,11 +143,7 @@ test("empty thinking label, working marker from submit to agent_end, per-thread 
   await pi.emit("session_start", { reason: "startup" }, home);
   assert.deepEqual(pi.labels, [""]);
   assert.deepEqual(pi.rows(), ["a · running · 3 min"]);
-  assert.equal(pi.status.at(-1), "pp: quiet");
-  await pi.emit("input", { text: "hi", source: "interactive" }, home);
-  assert.equal(pi.status.at(-1), "pp: working…");
-  await pi.emit("agent_end", {}, home);
-  assert.equal(pi.status.at(-1), "pp: quiet");
+  assert.equal(pi.status.at(-1), undefined);
   await pi.emit("session_shutdown", {}, home);
 });
 
