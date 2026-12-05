@@ -139,7 +139,13 @@ export function mark(file: string): boolean {
 export function loadConfig(home: string): Config {
   const raw = readJson<Partial<Config>>(paths.config(home));
   if (!raw || typeof raw.repo !== "string") throw new Error(`${paths.config(home)}: missing or without "repo"`);
-  return { ...CONFIG_DEFAULTS, agentArgs: {}, ...raw } as Config;
+  const cfg = { ...CONFIG_DEFAULTS, agentArgs: {}, ...raw } as Config;
+  // A bad value would otherwise surface as a NaN deadline that kills every agent at once.
+  const bad = (k: string, why: string) => new Error(`${paths.config(home)}: "${k}" must be ${why}`);
+  if (!Number.isFinite(cfg.timeout) || cfg.timeout <= 0) throw bad("timeout", "a positive number of minutes");
+  if (!Number.isInteger(cfg.cap) || cfg.cap < 0) throw bad("cap", "a non-negative integer");
+  if (typeof cfg.agentArgs !== "object" || cfg.agentArgs === null || Array.isArray(cfg.agentArgs)) throw bad("agentArgs", "an object");
+  return cfg;
 }
 
 export interface ThreadRef {
