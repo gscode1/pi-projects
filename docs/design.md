@@ -78,12 +78,14 @@ Non-goals for v1:
 ### 3.3 Worker turns (`pp-run`)
 
 - **Detached:** each turn is started with Node `spawn(..., { detached: true })` plus `unref()`; macOS has no `setsid`.
-  - The wrapper runs the agent in its own process group under `caffeinate -i`, so it survives the coordinator's pane, the Rex server and pi restarts, and keeps the laptop awake while working. `caffeinate -i cmd` keeps the spawned pid for the agent.
-  - It stops it with SIGTERM, then SIGKILL, sent to every process group in the agent's descendant tree, the agent's own last. pi and claude run each Bash tool command in its own process group: on SIGTERM they kill it themselves, but a SIGKILL to the agent's group alone orphans it (spike, issue #1).
+  - The wrapper runs the agent in its own process group under `caffeinate -i`, so it survives the coordinator's pane, the Rex server and pi restarts, and keeps the laptop awake while working.
+  - It stops it with SIGTERM, then SIGKILL, sent to every process group in the agent's descendant tree, the agent's own last. pi and claude run each Bash tool command in its own process group, so a SIGKILL to the agent's group alone orphans it (spike, issue #1).
+  - The groups are listed before SIGTERM: once the agent dies, its children belong to pid 1 and can't be found. The agent pid is in `turns/<n>/pid`, so the poller can kill a turn whose wrapper died. A process that daemonizes itself still escapes.
 - **Turn allocation:** `mkdir turns/<n>` is atomic and is the lock. The concurrency cap is guarded by an in-process mutex, because tool calls can run in parallel.
 - **Output:** stdout and stderr go to `turns/<n>/out.jsonl`.
   - On exit the wrapper writes `result.json`: exit code, final message, session id, usage, duration, `timed_out`.
   - The exit code is not enough: pi exits 0 on a model error (last assistant message has `stopReason: "error"`), and claude's `result` line can say `subtype: "success"` with `is_error: true`. A killed run has no terminal event (pi `agent_end`, claude `result`). claude's `total_cost_usd` is cumulative over the session; this turn's cost is the sum of `model_usage_since_last_result[*].costUSD`.
+  - claude can emit several `result` lines in one run: a background task (`run_in_background`) keeps the process alive and adds a model turn when it ends. The final message is the last `result`; the cost is the sum over all of them. The worker brief says not to leave background tasks running; the deadline covers the rest.
   - The write goes to a temp file and is then `link()`ed into place, so the first writer wins over the poller's lost-turn writer.
 - **Timeout:** one project default (`pp.json`), with a per-send override. The deadline is stored and checked against `Date.now()` on an interval, so laptop sleep can't stretch it unnoticed.
 - **Session ids**, written to `meta.json` as soon as known, so a timed-out first turn does not lose the session:
@@ -91,13 +93,14 @@ Non-goals for v1:
   | Agent | First turn | Later turns |
   |---|---|---|
   | pi | `pi -p --mode json --session-id <id>` (creates if missing; looked up per cwd) | same |
-  | claude | `claude -p --session-id <uuid> --output-format stream-json --verbose` | `claude -p --resume <uuid>`, same cwd. Use `--resume` exactly when `~/.claude/projects/<cwd-slug>/<uuid>.jsonl` exists: `--session-id` on an existing session and `--resume` on a missing one both fail |
+  | claude | `claude -p --session-id <uuid> --output-format stream-json --verbose` | `claude -p --resume <uuid>`, same cwd. Use `--resume` exactly when `~/.claude/projects/*/<uuid>.jsonl` exists: `--session-id` on an existing session and `--resume` on a missing one both fail |
   | agy (later) | `agy -p --output-format stream-json`; id from the `init` event | `agy -p --conversation <id>` |
   | opencode (later) | `opencode run --standalone -s <id>` (format unverified) | same |
 
 - **Permissions:** workers run unattended inside their worktree. This is a stated policy, not a sandbox.
   - claude: `--permission-mode dontAsk --allowedTools Bash,Edit,Write`, prompt after `--` (the flag is variadic), stdin closed. Anything else is denied without a prompt and listed in `permission_denials`.
-  - Workers inherit the operator's user settings, pi extensions and MCP servers; none of them confines writes to the worktree.
+  - Workers run without the operator's MCP servers and pi extensions: pi `--no-mcp --no-extensions`, claude `--strict-mcp-config`. An inheriting worker could load a globally installed `pp` extension, writes shared state such as memory unattended, and can stall on MCP logins nobody answers. `agentArgs` in `pp.json` adds per-agent flags to opt back in.
+  - Workers keep claude's user settings (allow list, hooks) and `CLAUDE.md`/`AGENTS.md`. None of this confines writes to the worktree.
   - The env scrub drops `CLAUDECODE`, `CLAUDE_CODE_*` and `PI_CODING_AGENT_*`.
   - opencode needs `--auto --standalone`.
   - The exact flags are recorded per agent in the adapter table.
@@ -114,7 +117,7 @@ Non-goals for v1:
 
 ```
 <project-home>/                    its own git repo, separate from the code repo(s)
-  pp.json                          { repo, base, setup, cap, timeout }
+  pp.json                          { repo, base, setup, cap, timeout, agentArgs }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   MEMORY.md                        one line per fact; details in memory/<topic>.md
   memory/
@@ -173,9 +176,9 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 | Risk | Spike (cheap) |
 |---|---|
-| Headless resume differs per agent (ids, flags, json, permissions) | Matrix for pi and claude first, about 1 h each: start with a chosen id, resume, kill mid-turn, resume again; record the flags. Done for pi and claude (issue #1) |
+| Headless resume differs per agent (ids, flags, json, permissions) | Matrix for pi and claude first, about 1 h each: start with a chosen id, resume, kill mid-turn, resume again; record the flags. Done for pi and claude (issue #1). Still open: two turns resuming one session, a kill mid-write, flags without user settings (`--setting-sources`) |
 | `sendMessage` followUp + triggerTurn racing with the operator typing (the 1.8 fix covers `prompt()`, not explicitly `sendMessage`) | 50-line extension: post a message every 20 s while the operator types and runs turns |
-| Background services escape the group kill (`opencode` without `--standalone`, `claude --bg`, agy's daemon) | Always use standalone or foreground flags; kill every process group in the descendant tree (pi and claude tool commands have their own) |
+| Background services escape the group kill (`opencode` without `--standalone`, `claude --bg`, agy's daemon) | Always use standalone or foreground flags; kill every process group in the descendant tree, listed before SIGTERM (pi and claude tool commands have their own). Self-daemonizing processes still escape |
 | Coordinator context grows over weeks | Use for a week; `/new` plus the startup summary |
 | A worker turn without output looks hung | `tail -f out.jsonl`; the deadline covers real hangs |
 | Subscription terms for headless Claude use | Workers run the real `claude` binary; check the usage page after the first runs |
@@ -188,3 +191,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 4. First agents pi and claude; agy and opencode after the resume matrix; codex when installed.
 5. pi-tick: copy about 250 lines; do not import or extract.
 6. No push notifications in v1; Rex is the only operator channel (decided 2026-12-05).
+7. Workers run without the operator's MCP servers and pi extensions by default; `agentArgs` in `pp.json` opts back in (decided 2026-12-05).
