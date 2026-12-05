@@ -29,6 +29,9 @@ test("isSameProcess detects a different start time", () => {
   const start = processStart(process.pid);
   assert.ok(start);
   assert.equal(isSameProcess(process.pid, start), true);
+  const tz = process.env.TZ; // a time zone change (travel) must not make a live process look new
+  process.env.TZ = "Asia/Tokyo";
+  try { assert.equal(isSameProcess(process.pid, start), true); } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
   assert.equal(isSameProcess(process.pid, "Thu Jan  1 00:00:00 1970"), false);
   assert.equal(isPidAlive(2 ** 22 + 12345), false);
 });

@@ -12,10 +12,10 @@ export function isPidAlive(pid: number): boolean {
   }
 }
 
-// from pi-tick run-registry.mjs: start time as `ps` prints it, to detect pid reuse.
+// from pi-tick run-registry.mjs: start time as `ps` prints it, to detect pid reuse. In UTC: local time changes with the zone.
 export function processStart(pid: number): string | null {
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
   if (r.status !== 0 || !r.stdout) return null;
   return r.stdout.trim().replace(/\s+/g, " ") || null;
 }
