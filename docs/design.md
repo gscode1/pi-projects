@@ -70,14 +70,15 @@ Non-goals for v1:
   - Each poll claims new results and due wakes by creating a `reported` marker with `open(..., "wx")`, so two pi instances in one home don't both report.
   - It sends **one batched message** per poll with `pi.sendMessage(msg, { triggerTurn: true, deliverAs: "followUp" })`. That works whether the session is idle or streaming, and does not disturb the operator's typing.
   - Each result shows thread, turn, exit, duration and the agent's final message, capped at about 2k characters (the summary is usually at the end).
-  - Reporting is at-least-once. Because the startup summary always lists each open thread's latest result, a crash between claiming and delivering loses nothing.
+  - Reporting is at-least-once. At `session_start` the extension re-reports every claimed result and wake without a `handled` marker, so a crash or restart between claiming and handling loses nothing.
+  - It skips a tick while pi is neither idle nor streaming (manual compaction): unlike `prompt()`, `sendMessage` has no guard for it.
   - The poller also detects lost turns (section 4).
   - It never awaits `sendMessage` and catches its errors: an idle `sendMessage` with `triggerTurn` waits for the whole run and can throw without `agent_settled`.
 - **No silent stop** (pi 1.8 `agent_before_settle`):
-  - Each report carries its result ids in `details`. In `agent_before_settle` with `outcome === "completed"`, ids present in the context and not pending are confirmed as handled.
+  - Each report carries its result ids in `details`. In `agent_before_settle` with `outcome === "completed"`, ids present in the context and not pending are confirmed as handled by writing an empty `handled` marker next to `reported`.
   - If a handled result's thread is open with no running turn and no pending wake, the extension appends one hidden message ("t3 has no next step: send, wake, close, or tell the operator what you need") and returns `continue: true`. Once per result id (an in-memory set), so it cannot loop; whatever the coordinator then does is accepted.
   - The handler must check `outcome === "completed"` itself: pi's docs say errored runs are hard exits, but its code does not block a continuation after an error.
-  - **Failed wake turns:** if a run settles with an error while reports are unconfirmed, the poller sends a one-line retry trigger after 1, 5 and 15 minutes, then stops and shows "t3 unreported" in the status line. The report itself is already in the session, so nothing is re-sent.
+  - **Failed wake turns:** pi already retries transient errors (`retry.*`). If a run still settles with an error while reports are unconfirmed, the poller sends a one-line retry trigger every 5 minutes, at most 3 times, then stops and shows "t3 unreported" in the status line. The report itself is already in the session, so nothing is re-sent.
   - **Operator abort (Esc):** no retry; the operator's next message sees the report.
 - **"Waiting for the operator" is derived, not declared:** an open thread with no running turn and no wake is shown as "idle: t3" in the status line. There is no park tool or thread state for it.
 - **UI:** a status line ("2 running, 1 wake due, idle: t3"). Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
@@ -134,7 +135,7 @@ Non-goals for v1:
   threads/<id>-<slug>/
     meta.json                      agent, model, repo, worktree, branch, session id, state
     brief.md                       goal and "done means"
-    turns/<n>/{prompt.md,out.jsonl,result.json,reported,pid}
+    turns/<n>/{prompt.md,out.jsonl,result.json,reported,handled,pid}
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
@@ -149,7 +150,7 @@ Non-goals for v1:
 
 1. One git worktree per thread (when the thread has a worktree). The branch is kept; nothing is force-pushed or deleted automatically, and the worktree is removed only when clean, on close.
 2. Every worker turn ends in exactly one `result.json`, also on timeout kill, crash or loss. It is written by temp file plus `link()`, and the first writer wins. Liveness is pid plus process start time.
-3. No silent stop. Every result and due wake is reported to the coordinator at least once. A report counts as handled only after a run that saw it completed without error; otherwise the turn is re-triggered with backoff (1, 5, 15 min), then flagged in the status line. A handled result whose thread has no next step gets one nudge. Open threads with nothing running or scheduled are shown in the status line. The startup summary is derived from files, and it triggers a turn when anything is unhandled or a wake is due.
+3. No silent stop. Every result and due wake is reported to the coordinator at least once and is `handled` only after a run that saw it completed without error (persisted; re-reported at startup). A failed run gets one retry trigger every 5 minutes, at most 3, then a status-line flag. A handled result whose thread has no next step gets one nudge.
 4. At most one running turn per thread (`mkdir turns/<n>`), and a project-wide cap on running turns (default 3).
 5. A per-turn wall-clock deadline that kills the process group.
 
@@ -178,7 +179,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
   - lost-turn detection;
   - timeout kill;
   - the one-turn-per-thread lock;
-  - the settle check: one nudge per result, no continuation after an error or abort, retry backoff.
+  - the settle check: one nudge per result, no continuation after an error or abort, the retry limit, re-report of unhandled results at startup.
 
   One manual smoke run per real agent.
 
@@ -187,10 +188,10 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 | Risk | Spike (cheap) |
 |---|---|
 | Headless resume differs per agent (ids, flags, json, permissions) | Matrix for pi and claude first, about 1 h each: start with a chosen id, resume, kill mid-turn, resume again; record the flags. Done for pi and claude, including a real worktree, concurrent turns and kills mid-stream (issue #1) |
-| `sendMessage` followUp + triggerTurn racing with the operator typing (the 1.8 fix covers `prompt()`, not explicitly `sendMessage`) | 50-line extension: post a message every 20 s while the operator types and runs turns |
+| `sendMessage` followUp + triggerTurn racing with the operator typing | Checked in pi 1.8.0 code: `isStreaming` is set synchronously at run start and `prompt()` re-checks it. Covered by the smoke run; the poller skips ticks during manual compaction |
 | Background services escape the group kill (`opencode` without `--standalone`, `claude --bg`, agy's daemon) | Always use standalone or foreground flags; kill every process group in the descendant tree, listed before SIGTERM (pi and claude tool commands have their own). Self-daemonizing processes still escape |
-| `agent_before_settle` continuation after an error is not blocked by pi (docs say it is) | The handler checks `outcome === "completed"`; the spike forces a provider error and an Esc, checks that the report stays in the session (also when the first request errors) and that no loop starts |
-| Coordinator pi not running: nothing polls | Accepted for v1. Workers are detached and results are on disk; the startup summary triggers a turn if anything is unhandled |
+| `agent_before_settle` continuation after an error is not blocked by pi (docs say it is) | The handler checks `outcome === "completed"`; the settle PR starts with a smoke run that forces a provider error and an Esc, checks that the report stays in the session (also when the first request errors) and that no loop starts |
+| Coordinator pi not running: nothing polls | Accepted for v1. Workers are detached and results are on disk; unhandled results are re-reported at the next `session_start` |
 | Coordinator context grows over weeks | Use for a week; `/new` plus the startup summary |
 | A worker turn without output looks hung | `tail -f out.jsonl`; the deadline covers real hangs |
 | Subscription terms for headless Claude use | Workers run the real `claude` binary; check the usage page after the first runs |
