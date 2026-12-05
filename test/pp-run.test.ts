@@ -1,0 +1,53 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec } from "../src/home.ts";
+import { isPidAlive } from "../src/proc.ts";
+import { spawnWrapper } from "../src/pp-run.ts";
+import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
+
+fakeAgentsOnPath();
+
+async function turn(agent: AgentName, env: Record<string, string>, spec: Partial<RunSpec> = {}): Promise<{ dir: string; result: Result }> {
+  const dir = join(tempDir(), "turns", "1");
+  mkdirSync(dir, { recursive: true });
+  writeJson(paths.run(dir), { agent, argv: [agent, "-p", "hi"], cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000, graceMs: 300, ...spec });
+  Object.assign(process.env, env);
+  spawnWrapper(dir);
+  for (const k of Object.keys(env)) delete process.env[k];
+  await waitFor(() => existsSync(paths.result(dir)), 20_000);
+  return { dir, result: readJson<Result>(paths.result(dir))! };
+}
+
+test("a finished turn writes one result with the parsed answer", async () => {
+  const { dir, result } = await turn("pi", { FAKE_FIXTURE: fixture("pi-ok") });
+  assert.equal(result.final, "PELICAN-7");
+  assert.equal(result.error, null);
+  assert.equal(result.exit, 0);
+  assert.equal(result.timedOut, false);
+  assert.equal(result.sessionId, "s1");
+  assert.ok(readJson<PidFile>(paths.pid(dir))?.agent);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+});
+
+test("a model error with exit 0 is still an error", async () => {
+  const { result } = await turn("pi", { FAKE_FIXTURE: fixture("pi-model-error") });
+  assert.equal(result.exit, 0);
+  assert.match(result.error ?? "", /not supported/);
+});
+
+test("the deadline kills the whole tree, including a group that ignores SIGTERM", async () => {
+  const escape = join(tempDir(), "escape.pid");
+  const { dir, result } = await turn("claude", { FAKE_SLEEP_MS: "60000", FAKE_ESCAPE: escape }, { deadline: Date.now() - 1 });
+  assert.equal(result.timedOut, true);
+  assert.match(result.error ?? "", /deadline/);
+  const agent = readJson<PidFile>(paths.pid(dir))!.agent!;
+  const child = Number(readFileSync(escape, "utf8"));
+  await waitFor(() => !isPidAlive(agent) && !isPidAlive(child));
+});
+
+test("an agent that cannot start still gets a result", async () => {
+  const { result } = await turn("pi", {}, { argv: ["/nonexistent/agent"] });
+  assert.match(result.error ?? "", /could not start|ended without/);
+});

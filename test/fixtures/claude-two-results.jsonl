@@ -1,0 +1,7 @@
+{"type":"system","subtype":"init","session_id":"dde068ad-b77f-40d2-bb3a-6845617f22de"}
+{"type":"assistant","session_id":"dde068ad-b77f-40d2-bb3a-6845617f22de","message":{"content":[{"type":"tool_use","name":"Bash"}]}}
+{"type":"assistant","session_id":"dde068ad-b77f-40d2-bb3a-6845617f22de","message":{"content":[{"type":"text","text":"started"}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"started","session_id":"dde068ad-b77f-40d2-bb3a-6845617f22de","result_index":0,"total_cost_usd":0.10130180000000001,"usage":{"input_tokens":4,"cache_creation_input_tokens":11441,"cache_read_input_tokens":37589,"output_tokens":112},"model_usage_since_last_result":{"claude-opus-5-5":{"costUSD":0.10130180000000001}},"permission_denials":[]}
+{"type":"system","subtype":"init","session_id":"dde068ad-b77f-40d2-bb3a-6845617f22de"}
+{"type":"assistant","session_id":"dde068ad-b77f-40d2-bb3a-6845617f22de","message":{"content":[{"type":"text","text":"The `sleep 287` background command finished with exit code 0."}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"The `sleep 287` background command finished with exit code 0.","session_id":"dde068ad-b77f-40d2-bb3a-6845617f22de","result_index":1,"total_cost_usd":0.1097612,"usage":{"input_tokens":4,"cache_creation_input_tokens":387,"cache_read_input_tokens":24637,"output_tokens":21},"model_usage_since_last_result":{"claude-opus-5-5":{"costUSD":0.008459399999999999}},"permission_denials":[]}
