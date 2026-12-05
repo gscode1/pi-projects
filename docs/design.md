@@ -81,11 +81,12 @@ Non-goals for v1:
   - **Failed wake turns:** pi already retries transient errors (`retry.*`). If a run still settles with an error while reports are unconfirmed, the poller sends a one-line retry trigger every 5 minutes, at most 3 times, then stops and shows "t3 unreported" in the status line. The report itself is already in the session, so nothing is re-sent.
   - **Operator abort (Esc):** no retry; the operator's next message sees the report.
 - **"Waiting for the operator" is derived, not declared:** an open thread with no running turn and no wake is shown as "idle: t3" in the status line. There is no park tool or thread state for it.
-- **Project state:** `renderState()` builds at most 2k characters from files: `NOW.md`, then one line per open thread (title, done-means, running/waiting/idle/unreported, next wake), then due wakes. Closed threads are omitted; above about 15 open threads, lines shrink to id, state and next step.
+- **Project state:** `renderState()` builds at most 2k characters from files: `NOW.md` with its age ("NOW.md, updated 3 days ago"), then one line per open thread (title, done-means, running/waiting/idle/unreported, next wake), then due wakes. Closed threads are omitted; above about 15 open threads, lines shrink to id, state and next step.
   - It is set in `before_agent_start` as `systemPromptOptions.sections` (`pp_now`, `pp_threads`), so pi patches only what changed. Never `systemPrompt` or `forceSystemPrompt`.
   - It is also appended to every poller report and settle nudge, because pi 1.8 does not fire `before_agent_start` for follow-ups queued while streaming or for settle continuations (both go through `agent.continue()`).
   - It is a snapshot from run start; tool results (`pp_send`, `pp_status`) are newer, and the prompt says so.
 - **Rotation:** a `/pp-rotate` command (`waitForIdle`, then `ctx.newSession`; `newSession` is available to commands only). The extension triggers it with `pi.sendUserMessage("/pp-rotate", { expandPromptTemplates: true })` only when idle, with no unconfirmed report or retry timer, and `ctx.getContextUsage()` above 60%. Nothing is carried over; the new session starts from the state section. In-memory nudge sets and timers are lost, which is why rotation requires nothing unhandled.
+  - **Flush first:** before rotating, the extension sends one hidden turn: "This session will be replaced; anything said here that is not in the files will be lost. Update NOW.md, MEMORY.md and thread briefs now, then reply 'flushed'." Rotation runs only after that turn completes without an error; otherwise it is skipped and tried at the next idle check. Compaction needs no flush: its summary keeps the operator's requests, and the state section is re-added anyway.
 - **UI:** a status line ("2 running, 1 wake due, idle: t3"). Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
 - **Usage (optional):** `pi.appendUsage` for pi and claude turns only, with a synthesised pi-ai `Usage` (claude gives tokens plus `total_cost_usd`). It counts per session, so `/new` resets the footer. If project totals matter, also append to `usage.jsonl`.
 
@@ -159,7 +160,7 @@ Non-goals for v1:
 3. No silent stop. Every result and due wake is reported to the coordinator at least once and is `handled` only after a run that saw it completed without error (persisted; re-reported at startup). A failed run gets one retry trigger every 5 minutes, at most 3, then a status-line flag. A handled result whose thread has no next step gets one nudge.
 4. At most one running turn per thread (`mkdir turns/<n>`), and a project-wide cap on running turns (default 3).
 5. A per-turn wall-clock deadline that kills the process group.
-6. Every coordinator run started by the operator or by a wake, and every report and nudge, carries the current project state derived from files. Rotation never happens while a report is unhandled.
+6. Every coordinator run started by the operator or by a wake, and every report and nudge, carries the current project state derived from files. Rotation never happens while a report is unhandled, and only after a completed flush turn.
 
 Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition: when to delegate, how to brief ("done means"), update `NOW.md` first when the operator gives or changes a goal, never read diffs or logs itself (ask a worker), asking the operator with options, PR ownership, memory hygiene. Wording is borrowed from Orca's bot and worker preambles.
 
@@ -188,7 +189,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
   - the one-turn-per-thread lock;
   - the settle check: one nudge per result, no continuation after an error or abort, the retry limit, re-report of unhandled results at startup;
   - `renderState`: the size cap, closed threads omitted, the same block in section, report and nudge;
-  - rotation: refused while a report is unconfirmed or a run is active.
+  - rotation: refused while a report is unconfirmed or a run is active; skipped when the flush turn errors.
 
   One manual smoke run per real agent, and a manual amnesia test: a fresh session on a project mid-work is asked "what's next?" and must name every open thread's next step.
 
@@ -203,7 +204,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 | Coordinator pi not running: nothing polls | Accepted for v1. Workers are detached and results are on disk; unhandled results are re-reported at the next `session_start` |
 | Coordinator context grows over weeks | State section plus rotation at 60%; amnesia smoke test |
 | State section changes cost cache or context (the full section is re-sent per change; folded into the head on models without `supportsMidConvoSystemMessages`) | Spike: check the flag for the coordinator model, measure cache hits over 20 runs; keep the section at most 2k |
-| `NOW.md` goes stale (guidance only) | Shown to the model every run; the operator sees it in the home repo |
+| `NOW.md` goes stale (guidance only) | Shown with its age to the model every run; flushed before every rotation; the operator sees it in the home repo |
 | A worker turn without output looks hung | `tail -f out.jsonl`; the deadline covers real hangs |
 | Subscription terms for headless Claude use | Workers run the real `claude` binary; check the usage page after the first runs |
 
