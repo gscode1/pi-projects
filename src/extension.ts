@@ -1,7 +1,7 @@
 // The pp pi extension (design §3.2): tools, poller, settle check, project state.
 // Loaded only with `pi -e`, and inert unless the cwd is a project home.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -55,6 +55,7 @@ export default function (pi: ExtensionAPI): void {
   let compacting = false;
   let toolsRegistered = false;
   const open = new Map<string, Report>(); // claimed, not yet handled
+  const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
   const nudged = new Set<string>();
   const retry = { failed: false, count: 0, next: 0 };
 
@@ -95,6 +96,7 @@ export default function (pi: ExtensionAPI): void {
     const idle = listThreads(home).filter((t) => t.meta.state === "open" && !hasNextStep(t.meta.id)).map((t) => t.meta.id);
     if (idle.length) parts.push(`idle: ${idle.join(" ")}`);
     if (retry.failed && retry.count >= MAX_RETRIES) parts.push(`unreported: ${[...new Set([...open.values()].map((r) => r.thread ?? "wake"))].join(" ")}`);
+    if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
     ctx.ui.setStatus("pp", parts.length ? `pp: ${parts.join(", ")}` : "pp: quiet");
   }
 
@@ -103,7 +105,8 @@ export default function (pi: ExtensionAPI): void {
     const c = ctx;
     ticking = true;
     try {
-      await sweepLost(home);
+      sweepErrors.clear();
+      await sweepLost(home, Date.now(), (dir, err) => sweepErrors.set(dir, err.message));
       if (ctx !== c) return; // the session shut down or restarted during the await
       report(claimNew(home));
       if (retry.failed && open.size && Date.now() >= retry.next && retry.count < MAX_RETRIES && ctx.isIdle()) {

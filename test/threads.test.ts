@@ -168,3 +168,21 @@ test("a thread whose first turn cannot start leaves no dir, worktree or branch",
   assert.equal(execFileSync("git", ["branch", "--list", "pp/*"], { cwd: cfg.repo, encoding: "utf8" }).trim(), "");
   assert.equal(execFileSync("git", ["worktree", "list"], { cwd: cfg.repo, encoding: "utf8" }).trim().split("\n").length, 1);
 });
+
+test("a bad turn dir does not stop the sweep of the others and is reported", async () => {
+  const { home, cfg } = project();
+  const bad = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "bad", agent: "pi", brief: "b", worktree: false }));
+  await result(bad.ref, 1);
+  const badDir = paths.turn(bad.ref.dir, 2);
+  mkdirSync(badDir);
+  writeJson(paths.run(badDir), { agent: "bogus", argv: [], cwd: badDir, sessionId: "x", deadline: 0 });
+  utimesSync(badDir, 1, 1);
+  const good = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "good", agent: "pi", brief: "b", worktree: false }));
+  await result(good.ref, 1);
+  const goodDir = paths.turn(good.ref.dir, 2);
+  mkdirSync(goodDir);
+  utimesSync(goodDir, 1, 1);
+  const errors: string[] = [];
+  assert.deepEqual(await sweepLost(home, Date.now(), (dir) => errors.push(dir)), [goodDir]);
+  assert.deepEqual(errors, [badDir]);
+});
