@@ -2,7 +2,7 @@
 // rebuilt from files so the session can be fresh at any time.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { listThreads, listTurns, listWakes, paths, type ThreadRef, type WakeRef } from "./home.ts";
+import { listThreads, listTurns, listWakes, paths, readJson, type Config, type ThreadRef, type WakeRef } from "./home.ts";
 import { agentLabel } from "./footer.ts";
 import { threadStatus } from "./threads.ts";
 
@@ -35,7 +35,7 @@ function unreported(ref: ThreadRef): boolean {
   });
 }
 
-export function threadLine(ref: ThreadRef, wakes: WakeRef[], now: number, compact = false): string {
+export function threadLine(ref: ThreadRef, wakes: WakeRef[], now: number, compact = false, extra: string[] = []): string {
   const { turn, state, result } = threadStatus(ref);
   const wake = wakes.find((w) => w.wake.thread === ref.meta.id);
   let step: string;
@@ -51,14 +51,15 @@ export function threadLine(ref: ThreadRef, wakes: WakeRef[], now: number, compac
   if (unreported(ref)) step += "; report not handled yet";
   if (compact) return `- ${ref.meta.id}: ${step}`;
   const done = doneMeans(ref);
-  return `- ${ref.meta.id} "${clip(ref.meta.title, 60)}" (${agentLabel(ref.meta)}): ${step}${done ? `\n  ${done}` : ""}`;
+  return `- ${ref.meta.id} "${clip(ref.meta.title, 60)}" (${agentLabel(ref.meta, extra)}): ${step}${done ? `\n  ${done}` : ""}`;
 }
 
 // The thread lines and the wakes that belong to no thread.
 export function threadLines(home: string, now = Date.now(), budget = MAX_CHARS): string {
   const wakes = listWakes(home);
+  const args = readJson<Partial<Config>>(paths.config(home))?.agentArgs ?? {};
   const open = listThreads(home).filter((t) => t.meta.state === "open");
-  const lines = open.map((t) => threadLine(t, wakes, now, open.length > COMPACT_ABOVE));
+  const lines = open.map((t) => threadLine(t, wakes, now, open.length > COMPACT_ABOVE, args[t.meta.agent]));
   for (const w of wakes.filter((w) => !w.wake.thread)) {
     lines.push(`- wake ${Date.parse(w.wake.at) <= now ? "due" : `at ${w.wake.at}`}: "${clip(w.wake.note, 80)}"`);
   }
