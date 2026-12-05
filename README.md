@@ -8,6 +8,10 @@ One entry point: you don't open a new session per feature or bug fix. Everything
 - Each worker turn is one detached headless run that resumes the agent's own session and exits.
 - Works in any terminal. A multiplexer such as tmux keeps the chat reachable from your phone.
 
+![Architecture: the coordinator chat delegates to worker threads, each with its own git worktree](https://raw.githubusercontent.com/gscode1/pi-projects/main/docs/architecture.svg)
+
+*How it fits together: one coordinator chat, many worker threads.*
+
 Status: v0.1, early. Design: [docs/design.md](https://github.com/gscode1/pi-projects/blob/main/docs/design.md).
 
 ## Requirements
