@@ -1,7 +1,7 @@
 // The pp pi extension (design §3.2): tools, poller, settle check, project state.
 // Loaded only with `pi -e`, and inert unless the cwd is a project home.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -240,6 +240,7 @@ export default function (pi: ExtensionAPI): void {
     // At-least-once: whatever was claimed but never confirmed is reported again.
     report(unhandled(home));
     timer = setInterval(() => void tick(), POLL_MS);
+    timer.unref(); // pi keeps itself alive; a leaked timer must not
     updateStatus();
   });
 
@@ -261,7 +262,12 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("before_agent_start", async (event) => {
     if (!home) return;
-    Object.assign(event.systemPromptOptions.sections, { pp_guide: GUIDE, ...renderState(home) });
+    const o = event.systemPromptOptions;
+    // pi also loads AGENTS.md from folders above the home, such as the code repo's,
+    // which is written for workers; .pp/AGENTS.md points to it instead (design §3.1).
+    const above = (file: string) => !`${dirname(file)}${sep}`.startsWith(`${home}${sep}`) && `${home}${sep}`.startsWith(`${dirname(file)}${sep}`);
+    if (o.contextFiles) o.contextFiles = o.contextFiles.filter((f) => !above(f.path));
+    Object.assign(o.sections, { pp_guide: GUIDE, ...renderState(home) });
   });
 
   pi.on("agent_before_settle", async (event) => {
