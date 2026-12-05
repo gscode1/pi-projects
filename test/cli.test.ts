@@ -11,6 +11,7 @@ test("init in a repo makes an excluded <repo>/.pp home that chat finds from anyw
   const repo = realpathSync(tempDir()); // git reports /private/var on macOS
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
   init(join(repo, ".pp"), repo);
+  assert.deepEqual(JSON.parse(readFileSync(join(repo, ".pp", ".pi", "settings.json"), "utf8")), { hideThinkingBlock: true });
   init(join(tempDir(), "elsewhere"), repo); // an explicit home outside the repo is not excluded
   assert.equal(loadConfig(join(repo, ".pp")).repo, repo);
   assert.equal(readFileSync(join(repo, ".git", "info", "exclude"), "utf8").match(/^\/\.pp\/$/gm)?.length, 1);

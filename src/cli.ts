@@ -53,6 +53,9 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
   for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nwakes/\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
+  // Project settings apply only to the coordinator (cwd = home); workers run in their own worktrees.
+  mkdirSync(resolve(dir, ".pi"), { recursive: true });
+  writeFileSync(resolve(dir, ".pi", "settings.json"), JSON.stringify({ hideThinkingBlock: true }, null, 2) + "\n");
   exclude(resolve(repo), resolve(dir));
   if (!existsSync(resolve(dir, ".git"))) spawnSync("git", ["init", "-q"], { cwd: dir });
   writeFileSync(trustMarker(dir), "created by pi-projects init\n");
