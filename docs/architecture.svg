@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">pi-projects architecture</title>
+  <desc id="d">The operator chats with a pi coordinator session running the pp extension. The coordinator starts worker turns on threads, each an agent in its own git worktree. Results and wakes come back through the project home files.</desc>
+  <style>
+    .s { stroke: #6e7781; stroke-width: 1.5; fill: none }
+    .a { stroke: #6e7781; stroke-width: 1.5; fill: none; marker-end: url(#h); marker-start: url(#hs) }
+    .one { marker-start: none }
+    .dash { stroke-dasharray: 5 4 }
+    .h { font-size: 15px; font-weight: 600; fill: #24292f }
+    .t { font-size: 13px; fill: #57606a }
+    .m { font-size: 12.5px; fill: #57606a; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+    .l { font-size: 12px; fill: #57606a }
+    .k { fill: #6e7781 }
+    .fill { fill: #0969da; fill-opacity: .08; stroke: #0969da }
+    @media (prefers-color-scheme: dark) {
+      .h { fill: #e6edf3 } .t, .m, .l { fill: #9da7b3 }
+      .fill { fill: #58a6ff; fill-opacity: .12; stroke: #58a6ff }
+    }
+  </style>
+  <defs>
+    <marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9z" class="k"/></marker>
+    <marker id="hs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" class="k"/></marker>
+  </defs>
+
+  <!-- operator -->
+  <rect class="s" x="30" y="50" width="170" height="80" rx="8"/>
+  <text class="h" x="115" y="84" text-anchor="middle">Operator</text>
+  <text class="t" x="115" y="106" text-anchor="middle">Rex pane, phone</text>
+
+  <!-- coordinator -->
+  <rect class="s fill" x="280" y="40" width="320" height="100" rx="8"/>
+  <text class="h" x="440" y="72" text-anchor="middle">Coordinator</text>
+  <text class="t" x="440" y="94" text-anchor="middle">pi session + pp extension</text>
+  <text class="t" x="440" y="116" text-anchor="middle">tools · poller · project state</text>
+
+  <path class="a" d="M200 90H280"/>
+  <text class="l" x="240" y="80" text-anchor="middle">chat</text>
+
+  <!-- coordinator <-> home -->
+  <path class="a one" d="M380 140V290"/>
+  <text class="l" x="372" y="205" text-anchor="end">tools write</text>
+  <text class="l" x="372" y="221" text-anchor="end">brief, wakes, NOW.md</text>
+  <path class="a one" d="M500 290V140"/>
+  <text class="l" x="508" y="205">poller reads results</text>
+  <text class="l" x="508" y="221">and due wakes</text>
+
+  <!-- project home -->
+  <rect class="s" x="30" y="290" width="570" height="190" rx="8"/>
+  <text class="h" x="50" y="320">Project home</text>
+  <text class="t" x="168" y="320">.pp, its own git repo</text>
+  <g class="m">
+    <text x="50" y="356">pp.json</text>
+    <text x="50" y="380">AGENTS.md</text>
+    <text x="50" y="404">MEMORY.md + memory/</text>
+    <text x="50" y="428">NOW.md</text>
+    <text x="50" y="452">wakes/&lt;ts&gt;.json</text>
+    <text x="300" y="356">threads/&lt;t&gt;/</text>
+    <text x="318" y="380">meta.json</text>
+    <text x="318" y="404">brief.md</text>
+    <text x="318" y="428">turns/&lt;n&gt;/</text>
+    <text x="336" y="452">out.jsonl, result.json</text>
+  </g>
+
+  <!-- thread -->
+  <rect class="s dash" x="680" y="40" width="250" height="300" rx="8"/>
+  <text class="h" x="700" y="68">Thread</text>
+  <text class="t" x="760" y="68">one per goal</text>
+
+  <rect class="s" x="700" y="86" width="210" height="64" rx="6"/>
+  <text class="h" x="805" y="113" text-anchor="middle">pp-run turn</text>
+  <text class="t" x="805" y="134" text-anchor="middle">detached, one headless run</text>
+
+  <rect class="s" x="700" y="178" width="210" height="64" rx="6"/>
+  <text class="h" x="805" y="205" text-anchor="middle">Worker agent</text>
+  <text class="t" x="805" y="226" text-anchor="middle">pi · claude · agy</text>
+
+  <rect class="s" x="700" y="270" width="210" height="52" rx="6"/>
+  <text class="h" x="805" y="293" text-anchor="middle">Git worktree</text>
+  <text class="m" x="805" y="311" text-anchor="middle">branch pp/t&lt;n&gt;-slug</text>
+
+  <path class="a one" d="M805 150V178"/>
+  <path class="a one" d="M805 242V270"/>
+
+  <!-- coordinator -> turn -->
+  <path class="a one" d="M600 90H680"/>
+  <text class="l" x="640" y="80" text-anchor="middle">pp_send</text>
+
+  <!-- turn writes result into home -->
+  <path class="a one dash" d="M680 140H646V420H600"/>
+  <text class="l" x="664" y="392" text-anchor="middle" transform="rotate(-90 664 392)">result.json</text>
+
+  <!-- worktree -> repo -->
+  <path class="a one" d="M805 340V400"/>
+  <text class="l" x="815" y="376">push, PR</text>
+  <rect class="s" x="680" y="400" width="250" height="80" rx="8"/>
+  <text class="h" x="805" y="436" text-anchor="middle">Code repo</text>
+  <text class="t" x="805" y="458" text-anchor="middle">GitHub PRs and CI</text>
+</svg>
