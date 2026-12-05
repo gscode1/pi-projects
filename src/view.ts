@@ -1,0 +1,58 @@
+// Readable lines from a turn's out.jsonl for `/pp thread` (design §3.2): text, tool calls, errors.
+import type { AgentName } from "./home.ts";
+
+type Json = Record<string, unknown>;
+
+// Model and tool text: escape bytes would reach the terminal.
+const clean = (s: unknown) => String(s ?? "").replace(/\t/g, "  ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, " ");
+const short = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+// The first string argument is the useful one for most tools (command, path, pattern).
+const tool = (name: unknown, args: unknown) => {
+  const first = Object.values((args ?? {}) as Json).find((v) => typeof v === "string") as string | undefined;
+  return `→ ${clean(name)} ${short(clean(first ?? JSON.stringify(args ?? {})).replace(/\n/g, " "))}`;
+};
+const failed = (s: unknown) => `✗ ${short(clean(s).replace(/\n/g, " "))}`;
+const texts = (content: unknown, key = "text") => ((Array.isArray(content) ? content : []) as Json[]).filter((c) => c.type === "text").map((c) => String(c[key]));
+
+export function viewLines(agent: AgentName, out: string): string[] {
+  const items: string[] = [];
+  const agySteps = new Map<unknown, number>(); // agy step index → its entry in items
+  for (const line of out.split("\n")) {
+    if (!line.trim()) continue;
+    let e: Json;
+    try {
+      e = JSON.parse(line) as Json;
+    } catch {
+      if (!line.startsWith("{")) items.push(line); // stderr; a cut "{..." line is still being written
+      continue;
+    }
+    if (agent === "pi") {
+      const m = (e.message ?? {}) as Json;
+      if (e.type === "message_end" && m.role === "assistant") {
+        items.push(...texts(m.content).filter(Boolean));
+        if (m.stopReason === "error") items.push(failed(m.errorMessage ?? "model error"));
+      }
+      if (e.type === "tool_execution_start") items.push(tool(e.toolName, e.args));
+      if (e.type === "tool_execution_end" && e.isError) items.push(failed(texts((e.result as Json | undefined)?.content).join(" ")));
+    } else if (agent === "claude") {
+      for (const c of ((e.message as Json | undefined)?.content ?? []) as Json[]) {
+        if (e.type === "assistant" && c.type === "text") items.push(String(c.text));
+        if (e.type === "assistant" && c.type === "tool_use") items.push(tool(c.name, c.input));
+        if (c.type === "tool_result" && c.is_error) items.push(failed(Array.isArray(c.content) ? texts(c.content).join(" ") : c.content));
+      }
+      if (e.type === "result" && e.is_error) items.push(failed(`${e.subtype}: ${e.result ?? ""}`));
+    } else {
+      const s = e.step_update as Json | undefined;
+      // agy streams a response in deltas and repeats a tool step per state change.
+      const at = agySteps.get(s?.step_index);
+      if (s?.step_type === "agent_response" && s.text_delta) {
+        if (at === undefined) agySteps.set(s.step_index, items.push(String(s.text_delta)) - 1);
+        else items[at] += String(s.text_delta);
+      }
+      if (s?.step_type === "tool" && at === undefined) agySteps.set(s.step_index, items.push(tool(s.tool_name, (s.tool_info as Json | undefined)?.parameters)) - 1);
+      const r = e.result as Json | undefined;
+      if (r?.status === "ERROR") items.push(failed(r.error ?? "agy error"));
+    }
+  }
+  return items.flatMap((t) => clean(t).split("\n"));
+}
