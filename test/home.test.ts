@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig, mark, readJson, writeOnce } from "../src/home.ts";
+import { loadConfig, lockHolder, mark, paths, readJson, takeLock, writeOnce } from "../src/home.ts";
+import { processStart } from "../src/proc.ts";
 import { tempDir } from "./helpers.ts";
 
 test("writeOnce: the first writer wins, also when racing", async () => {
@@ -35,4 +36,20 @@ test("loadConfig rejects values that would break turns", () => {
   }
   writeFileSync(join(dir, "pp.json"), JSON.stringify({ repo: "/r", cap: 0 }));
   assert.equal(loadConfig(dir).cap, 0);
+});
+
+test("takeLock takes over a stale lock but not a live one, and a stale takeover file does not block", () => {
+  const home = tempDir();
+  const lock = paths.lock(home);
+  const live = { pid: process.ppid, start: processStart(process.ppid) };
+  writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 1, start: null })); // no such process
+  writeFileSync(`${lock}.taking`, JSON.stringify({ pid: 2 ** 22 + 2, start: null }));
+  assert.equal(takeLock(home), null);
+  assert.equal(lockHolder(home), process.pid);
+  assert.equal(takeLock(home), null); // our own pid (/reload) is kept
+  writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 1, start: null }));
+  writeFileSync(`${lock}.taking`, JSON.stringify(live)); // another live starter is mid-takeover
+  assert.equal(takeLock(home), process.ppid);
+  writeFileSync(lock, JSON.stringify(live));
+  assert.equal(takeLock(home), process.ppid);
 });
