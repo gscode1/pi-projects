@@ -39,10 +39,13 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], de
 
 export function parseAt(at: string, now = Date.now()): Date {
   const rel = /^(\d+)\s*(m|min|h|d)$/.exec(at.trim());
-  if (rel) return new Date(now + Number(rel[1]) * { m: 60_000, min: 60_000, h: 3_600_000, d: 86_400_000 }[rel[2] as "m"]);
   // new Date() reads "5" as a year-2001 date, so only a leading ISO date is accepted.
-  const d = /^\d{4}-\d\d-\d\d/.test(at.trim()) ? new Date(at) : new Date(NaN);
-  if (Number.isNaN(d.getTime())) throw new Error(`cannot read time ${JSON.stringify(at)}; use e.g. "30m", "2h" or an ISO time`);
+  const iso = /^\d{4}-\d\d-\d\d/.test(at.trim());
+  const d = rel ? new Date(now + Number(rel[1]) * { m: 60_000, min: 60_000, h: 3_600_000, d: 86_400_000 }[rel[2] as "m"]) : iso ? new Date(at) : new Date(NaN);
+  // A rolled-over day ("2026-02-31" is 3 March) is not the date that was asked for.
+  const [y, m, day] = at.trim().slice(0, 10).split("-").map(Number);
+  const rolled = iso && new Date(Date.UTC(y!, m! - 1, day)).getUTCDate() !== day;
+  if (Number.isNaN(d.getTime()) || rolled || d.getTime() <= now) throw new Error(`cannot read time ${JSON.stringify(at)}; use e.g. "30m", "2h" or a future ISO time`);
   return d;
 }
 
