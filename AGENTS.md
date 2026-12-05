@@ -10,7 +10,7 @@ The previous attempt is `gscode1/pi-projects-old`. It is a reference for ideas a
 
 ## Keep it small
 
-- Size budget: about 1,725 lines of source and about 825 lines of tests (`docs/design.md` §6). Exceeding it needs an explicit operator decision.
+- Size budget: about 1,725 lines of source and about 875 lines of tests (`docs/design.md` §6). Exceeding it needs an explicit operator decision.
 - Only the guarantees in `docs/design.md` §4 are enforced in code. Everything else is prompt guidance in the coordinator's `AGENTS.md` and the extension's system-prompt addition. Before adding a code-enforced rule, a state, a file format or a tool, ask whether a sentence of guidance would do.
 - One design page and a short decision list at its end (§8). No separate decision log, no multi-round adversarial reviews.
 - No abstraction with only one implementation. Agent adapters are a plain table, one entry per agent.

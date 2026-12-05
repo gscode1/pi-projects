@@ -39,6 +39,24 @@ const result = async (ref: ThreadRef, turn: number): Promise<Result> => {
   return readJson<Result>(file)!;
 };
 
+test("a thread's model and thinking are stored and reach the worker's argv on every turn", async () => {
+  const { home, cfg } = project();
+  const argvLog = join(tempDir(), "argv");
+  const env = { FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog };
+  const { ref, turn } = await withEnv(env, () => newThread(home, cfg, { title: "t", agent: "pi", brief: "b", model: "m1", thinking: "high", worktree: false }));
+  await result(ref, turn);
+  assert.equal(ref.meta.thinking, "high");
+  assert.equal(readJson<{ thinking?: string }>(paths.meta(ref.dir))?.thinking, "high");
+  await withEnv(env, () => startTurn(home, cfg, findThread(home, ref.meta.id)!, "next"));
+  await result(ref, 2);
+  const runs = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
+  assert.equal(runs.length, 2);
+  for (const argv of runs) {
+    assert.equal(argv[argv.indexOf("--thinking") + 1], "high");
+    assert.equal(argv[argv.indexOf("--model") + 1], "m1");
+  }
+});
+
 test("a new thread gets a worktree, runs setup there and resumes its session", async () => {
   const { home, cfg } = project();
   const argvLog = join(tempDir(), "argv");
