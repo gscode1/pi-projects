@@ -36,8 +36,8 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   let error = partial.error ?? parsed.error;
   if (existsSync(paths.stopped(turnDir)) && !parsed.completed) error = "stopped by the coordinator";
   if (!error && spec.setup && !existsSync(setupDone(turnDir))) error = "setup failed or timed out; the agent never started (see out.jsonl)";
-  if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && timedOut) error = "deadline reached; the turn was killed";
+  if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})`;
   writeOnce(paths.result(turnDir), {
     exit: partial.exit ?? null,

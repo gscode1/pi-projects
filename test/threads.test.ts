@@ -114,6 +114,7 @@ test("the sweep writes a lost result, and kills an orphaned agent at its deadlin
   assert.match(lost.error ?? "", /^lost/);
   assert.deepEqual(await sweepLost(home, Date.now() + 120_000), [orphanDir]);
   assert.equal(readJson<Result>(paths.result(orphanDir))!.timedOut, true);
+  assert.match(readJson<Result>(paths.result(orphanDir))!.error ?? "", /^deadline reached/);
   await waitFor(() => !isPidAlive(Number(orphan)));
 });
 
