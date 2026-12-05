@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
-import { spawnWrapper } from "../src/pp-run.ts";
+import { finish, runTurn, spawnWrapper } from "../src/pp-run.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -58,4 +58,20 @@ test("a stop marker does not override a turn that completed", async () => {
   const { result } = await turn("pi", { FAKE_FIXTURE: fixture("pi-ok") }, {}, true);
   assert.equal(result.error, null);
   assert.equal(result.final, "PELICAN-7");
+});
+
+test("a turn the sweep already settled as lost does not start its agent", async () => {
+  const dir = tempDir();
+  writeJson(paths.run(dir), { agent: "pi", argv: ["pi", "-p", "hi"], cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000 });
+  writeFileSync(paths.result(dir), "{}");
+  await runTurn(dir);
+  assert.equal(existsSync(paths.pid(dir)), false);
+});
+
+test("output the adapter cannot parse still ends in a result", () => {
+  const dir = tempDir();
+  const spec: RunSpec = { agent: "claude", argv: [], cwd: dir, sessionId: "s1", deadline: 0 };
+  writeFileSync(paths.out(dir), JSON.stringify({ type: "result", subtype: "success", result: "ok", permission_denials: [null] }) + "\n");
+  finish(dir, spec, new Date().toISOString(), { exit: 0 });
+  assert.match(readJson<Result>(paths.result(dir))?.error ?? "", /could not parse/);
 });

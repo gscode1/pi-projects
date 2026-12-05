@@ -105,6 +105,12 @@ test("close removes only a clean worktree and keeps the branch", async () => {
   execFileSync("git", ["rev-parse", "--verify", "pp/t1-clean"], { cwd: cfg.repo, stdio: "ignore" });
   assert.equal(findThread(home, "t1")?.meta.state, "closed");
   assert.throws(() => startTurn(home, cfg, findThread(home, "t1")!, "x"), /closed/);
+  // A pp_send in parallel with the close must not start a turn in a worktree being removed.
+  const c = await withEnv(env, () => newThread(home, cfg, { title: "race", agent: "pi", brief: "b" }));
+  await result(c.ref, 1);
+  const closing = closeThread(findThread(home, "t3")!);
+  assert.throws(() => startTurn(home, cfg, findThread(home, "t3")!, "x"), /closed/);
+  assert.match(await closing, /removed/);
 });
 
 test("the sweep writes a lost result, and kills an orphaned agent at its deadline", async () => {
