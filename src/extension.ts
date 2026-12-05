@@ -13,7 +13,7 @@ import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, M
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
-import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
+import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
 import { holdBack, viewLines } from "./view.ts";
 
 const POLL_MS = 4000;
@@ -270,7 +270,7 @@ export default function (pi: ExtensionAPI): void {
         const r = readJson<Result>(paths.result(dir));
         if (r) return text(`${p.thread} turn ${n}${r.error ? ` failed: ${r.error}` : ""}\n${tail(r.final, READ_CHARS) || "(no final message)"}`);
         const out = existsSync(paths.out(dir)) ? readFileSync(paths.out(dir), "utf8") : "";
-        return text(`${p.thread} turn ${n} is running; output tail:\n${tail(viewLines(ref.meta.agent, out).join("\n"), READ_CHARS)}`);
+        return text(`${p.thread} turn ${n} is ${turnState(dir)}; output tail:\n${tail(viewLines(ref.meta.agent, out).join("\n"), READ_CHARS)}`);
       },
     });
 
