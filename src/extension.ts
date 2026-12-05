@@ -156,6 +156,7 @@ export default function (pi: ExtensionAPI): void {
         timeout: Type.Optional(Type.Number({ description: "Minutes; defaults to pp.json timeout" })),
       }),
       async execute(_id, p) {
+        if (p.timeout !== undefined && !(p.timeout > 0)) throw new Error("timeout must be a positive number of minutes");
         const n = startTurn(home!, cfg(), thread(p.thread), p.message, p.timeout ? { timeout: p.timeout } : {});
         return done(`${p.thread} turn ${n} running. Its report will arrive by itself.`);
       },

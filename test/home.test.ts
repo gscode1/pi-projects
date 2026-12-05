@@ -26,3 +26,13 @@ test("loadConfig fills defaults and requires repo", () => {
   writeFileSync(join(dir, "pp.json"), JSON.stringify({ repo: "/r", cap: 2 }));
   assert.deepEqual(loadConfig(dir), { repo: "/r", base: "origin/main", cap: 2, timeout: 60, agentArgs: {} });
 });
+
+test("loadConfig rejects values that would break turns", () => {
+  const dir = tempDir();
+  for (const bad of [{ timeout: null }, { timeout: -1 }, { timeout: "5" }, { cap: 1.5 }, { agentArgs: null }]) {
+    writeFileSync(join(dir, "pp.json"), JSON.stringify({ repo: "/r", ...bad }));
+    assert.throws(() => loadConfig(dir), /must be/, JSON.stringify(bad));
+  }
+  writeFileSync(join(dir, "pp.json"), JSON.stringify({ repo: "/r", cap: 0 }));
+  assert.equal(loadConfig(dir).cap, 0);
+});
