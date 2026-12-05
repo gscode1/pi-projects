@@ -10,7 +10,7 @@ import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
-import { listPrs, mark, matchAll, worktreeBranches } from "./pr.ts";
+import { listPrs, mark, type Mark, matchAll, worktreeBranches } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
 
@@ -68,7 +68,7 @@ export default function (pi: ExtensionAPI): void {
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
   const nudged = new Set<string>();
-  const prMarks = new Map<string, { text: string; mark: string }[]>();
+  const prMarks = new Map<string, { text: string; mark: Mark }[]>();
   const prPoll = { inFlight: false, next: 0, stopped: false };
   const retry = { failed: false, count: 0, next: 0 };
 
@@ -109,13 +109,13 @@ export default function (pi: ExtensionAPI): void {
     prPoll.inFlight = true;
     prPoll.next = Date.now() + PR_MS;
     void (async () => {
-      const found = new Map<string, { text: string; mark: string }[]>();
+      const found = new Map<string, { text: string; mark: Mark }[]>();
       try {
         for (const [repo, threads] of byRepo) {
           const list = await listPrs(repo);
           for (const t of threads) {
             const prs = matchAll(list, await worktreeBranches(t.meta.worktree ?? repo, t.meta.branch!));
-            if (prs.length) found.set(t.meta.id, prs.map((p) => ({ text: `#${p.number}${p.state === "MERGED" ? " merged" : p.state === "CLOSED" ? " closed" : ""}`, mark: p.state === "OPEN" ? mark(p.statusCheckRollup) : "" })));
+            if (prs.length) found.set(t.meta.id, prs.map((p) => ({ text: `#${p.number}`, mark: p.state === "MERGED" ? "merged" : p.state === "CLOSED" ? "closed" : mark(p.statusCheckRollup) })));
           }
         }
         if (ctx !== c) return;
@@ -145,7 +145,7 @@ export default function (pi: ExtensionAPI): void {
       const s = threadStatus(t);
       const prs = prMarks.get(id) ?? [];
       const th = ctx.ui.theme;
-      const shown = prs.slice(-3).map((pr) => th.fg("muted", pr.text) + (pr.mark ? " " + th.fg({ red: "error", yellow: "warning", green: "success" }[pr.mark] as "error", "●") : ""));
+      const shown = prs.slice(-3).map((pr) => th.fg("muted", pr.text) + (pr.mark ? " " + th.fg({ red: "error", yellow: "warning", green: "success", merged: "accent", closed: "dim" }[pr.mark] as "error", "●") : ""));
       const sep = th.fg("dim", " · ");
       const prText = shown.length ? sep + (prs.length > 3 ? th.fg("dim", `+${prs.length - 3} `) : "") + shown.join(" ") : "";
       const row = (state: string, color: "accent" | "muted" | "error" | "warning", extra = "") => rows.push(th.bold(th.fg("accent", name)) + sep + th.fg(color, state) + (extra ? sep + th.fg("dim", extra) : "") + prText);
