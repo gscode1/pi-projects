@@ -10,7 +10,7 @@ import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
-import { listPrs, mark, type Mark, matchAll, worktreeBranches } from "./pr.ts";
+import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
 
@@ -68,7 +68,7 @@ export default function (pi: ExtensionAPI): void {
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
   const nudged = new Set<string>();
-  const prMarks = new Map<string, { text: string; mark: Mark }[]>();
+  const prMarks = new Map<string, PrDot[]>();
   const prPoll = { inFlight: false, next: 0, stopped: false };
   const retry = { failed: false, count: 0, next: 0 };
 
@@ -103,28 +103,18 @@ export default function (pi: ExtensionAPI): void {
   function pollPrs(): void {
     if (!home || !ctx || prPoll.inFlight || prPoll.stopped || Date.now() < prPoll.next) return;
     const c = ctx;
-    const byRepo = new Map<string, ThreadRef[]>();
-    for (const t of listThreads(home)) if (t.meta.state === "open" && t.meta.repo && t.meta.branch) (byRepo.get(t.meta.repo) ?? byRepo.set(t.meta.repo, []).get(t.meta.repo)!).push(t);
-    if (!byRepo.size) return;
+    const todo = listThreads(home).filter((t) => t.meta.state === "open" && t.meta.repo && t.meta.branch).map((t) => ({ id: t.meta.id, repo: t.meta.repo!, worktree: t.meta.worktree ?? t.meta.repo!, branch: t.meta.branch! }));
+    if (!todo.length) return;
     prPoll.inFlight = true;
     prPoll.next = Date.now() + PR_MS;
     void (async () => {
-      const found = new Map<string, { text: string; mark: Mark }[]>();
       try {
-        for (const [repo, threads] of byRepo) {
-          const list = await listPrs(repo);
-          for (const t of threads) {
-            const prs = matchAll(list, await worktreeBranches(t.meta.worktree ?? repo, t.meta.branch!));
-            if (prs.length) found.set(t.meta.id, prs.map((p) => ({ text: `#${p.number}`, mark: p.state === "MERGED" ? "merged" : p.state === "CLOSED" ? "closed" : mark(p.statusCheckRollup) })));
-          }
-        }
+        const r = await findPrs(todo);
         if (ctx !== c) return;
         prMarks.clear();
-        for (const [b, v] of found) prMarks.set(b, v);
-      } catch (err) {
-        prMarks.clear();
-        prPoll.next = Date.now() + PR_RETRY_MS;
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") prPoll.stopped = true;
+        for (const [b, v] of r.found) prMarks.set(b, v);
+        if (r.failed) prPoll.next = Date.now() + PR_RETRY_MS;
+        if (r.stop) prPoll.stopped = true;
       } finally {
         prPoll.inFlight = false;
         if (ctx === c) updateStatus();
@@ -141,7 +131,9 @@ export default function (pi: ExtensionAPI): void {
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
       const id = t.meta.id;
-      const name = t.meta.title ? (t.meta.title.length > 24 ? t.meta.title.slice(0, 23) + "…" : t.meta.title) : id;
+      // Titles are model text: newlines or escape bytes would break the row or reach the terminal.
+      const title = t.meta.title?.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+      const name = title ? (title.length > 24 ? title.slice(0, 23) + "…" : title) : id;
       const s = threadStatus(t);
       const prs = prMarks.get(id) ?? [];
       const th = ctx.ui.theme;

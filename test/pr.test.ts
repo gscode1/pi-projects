@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mark, matchAll, worktreeBranches, type Pr } from "../src/pr.ts";
+import { ghMissing, mark, matchAll, pollPrs, worktreeBranches, type Pr } from "../src/pr.ts";
 import { tempDir } from "./helpers.ts";
 
 test("mark: failed beats pending beats passed; no checks, no dot", { timeout: 5000 }, () => {
@@ -14,6 +14,7 @@ test("mark: failed beats pending beats passed; no checks, no dot", { timeout: 50
   assert.equal(mark([{ state: "PENDING" }, ok]), "yellow");
   assert.equal(mark([{ status: "IN_PROGRESS" }, { status: "COMPLETED", conclusion: "TIMED_OUT" }]), "red");
   assert.equal(mark([{ state: "ERROR" }]), "red");
+  assert.equal(mark([{ status: "COMPLETED", conclusion: "STARTUP_FAILURE" }]), "red");
 });
 
 test("matchAll: every PR from the branches, oldest first", { timeout: 5000 }, () => {
@@ -30,4 +31,24 @@ test("worktreeBranches: branches checked out in the worktree plus the fallback",
   git("checkout", "-q", "-b", "c2");
   assert.deepEqual((await worktreeBranches(dir, "pp/t1")).sort(), ["c1", "c2", "pp/t1"]);
   assert.deepEqual(await worktreeBranches(join(dir, "missing"), "pp/t1"), ["pp/t1"]);
+});
+
+test("pollPrs: a failing repo only loses its own threads; a missing gh stops polling", { timeout: 10000 }, async () => {
+  const th = (id: string, repo: string) => ({ id, repo, worktree: join(repo, "none"), branch: `pp/${id}` });
+  const pr: Pr = { number: 5, headRefName: "pp/t1", state: "MERGED" };
+  const seen: string[] = [];
+  const list = async (repo: string, branch: string) => {
+    seen.push(`${repo}:${branch}`);
+    if (repo === "bad") throw new Error("no git remotes found");
+    return branch === "pp/t1" ? [pr] : [];
+  };
+  const r = await pollPrs([th("t1", "good"), th("t2", "bad"), th("t3", "good")], list);
+  assert.deepEqual([...r.found], [["t1", [{ text: "#5", mark: "merged" }]]]);
+  assert.deepEqual([r.failed, r.stop], [true, false]);
+  assert.equal(seen.length, 3);
+  const enoent = (path: string) => Object.assign(new Error("spawn"), { code: "ENOENT", path });
+  assert.equal(ghMissing(enoent("gh")), true);
+  assert.equal(ghMissing(enoent("/missing/dir")), false); // missing cwd
+  assert.equal((await pollPrs([th("t1", "gone"), th("t3", "good")], async (repo) => { if (repo === "gone") throw enoent("/gone"); return []; })).stop, false);
+  assert.equal((await pollPrs([th("t1", "good")], async () => { throw enoent("gh"); })).stop, true);
 });
