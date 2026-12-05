@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { agentLabel, footerLines } from "./footer.ts";
 import { hiddenRenderers } from "./compact.ts";
@@ -70,6 +70,7 @@ export default function (pi: ExtensionAPI): void {
   let timer: NodeJS.Timeout | undefined;
   let ticking = false;
   let compacting = false;
+  let watching = false; // the viewer is open: no thread rows below it
   let toolsRegistered = false;
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
@@ -130,12 +131,13 @@ export default function (pi: ExtensionAPI): void {
 
   // Footer: one widget row per open thread; the status line only shows exceptions (due or
   // unreported wakes, bad turns, poll errors) and is cleared when there are none. No model call.
+  const openThreads = () => listThreads(home!).filter((t) => t.meta.state === "open");
   function updateStatus(): void {
     if (!home || !ctx?.hasUI) return;
     const parts: string[] = [];
     const rows: string[] = [];
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
-    for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
+    for (const t of openThreads()) {
       const id = t.meta.id;
       const title = oneLine(t.meta.title);
       const name = title ? (title.length > 24 ? title.slice(0, 23) + "…" : title) : id;
@@ -155,7 +157,7 @@ export default function (pi: ExtensionAPI): void {
     if (unreported.has("wake")) parts.push("wake unreported");
     if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
     // Status text is flattened to one line by pi, so thread rows go in a widget below the editor.
-    ctx.ui.setWidget("pp", rows.length ? [...rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? [`+${rows.length - MAX_ROWS} more`] : [])] : undefined, { placement: "belowEditor" });
+    ctx.ui.setWidget("pp", rows.length && !watching ? [...rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? [`+${rows.length - MAX_ROWS} more`] : [])] : undefined, { placement: "belowEditor" });
     ctx.ui.setStatus("pp", parts.length ? `pp: ${parts.join(" · ")}` : undefined);
   }
 
@@ -267,7 +269,7 @@ export default function (pi: ExtensionAPI): void {
         const r = readJson<Result>(paths.result(dir));
         if (r) return text(`${p.thread} turn ${n}${r.error ? ` failed: ${r.error}` : ""}\n${tail(r.final, READ_CHARS) || "(no final message)"}`);
         const out = existsSync(paths.out(dir)) ? readFileSync(paths.out(dir), "utf8") : "";
-        return text(`${p.thread} turn ${n} is running; output tail:\n${tail(out, READ_CHARS)}`);
+        return text(`${p.thread} turn ${n} is running; output tail:\n${tail(viewLines(ref.meta.agent, out).join("\n"), READ_CHARS)}`);
       },
     });
 
@@ -324,38 +326,47 @@ export default function (pi: ExtensionAPI): void {
   async function watch(c: ExtensionContext, args = ""): Promise<void> {
     const id = args.trim().replace(/^threads?(\s+|$)/, "") || undefined; // the operator rarely knows ids: `thread` is optional, `threads` works too
     if (!home || c.mode !== "tui") return c.ui.notify("pp: not active in this session", "warning");
-    const threads = listThreads(home).filter((t) => t.meta.state === "open");
+    const threads = openThreads();
     if (!id && !threads.length) return c.ui.notify("pp: no open threads", "warning");
     const pick = id ?? (threads.length === 1 ? threads[0]!.meta.id : (await c.ui.select("Watch thread", threads.map((t) => `${t.meta.id} · ${oneLine(t.meta.title)} · ${t.meta.agent} · ${threadStatus(t).state}`)))?.split(" ")[0]);
-    const first = pick ? threads.find((t) => t.meta.id === pick) ?? findThread(home, pick) : null;
+    const first = pick ? findThread(home, pick) : null;
     if (!first) return void (pick && c.ui.notify(`no thread ${pick}`, "warning"));
     let ref = first;
     await c.ui.custom<void>((tui, theme, keys, done) => {
-      let seen = "";
+      let [seen, head, back] = ["", "", 0]; // back: rows scrolled up from the end
       let lines: string[] = [];
-      const timer = setInterval(() => tui.requestRender(), 1000).unref();
+      const rows = () => Math.max(1, tui.terminal.rows - 5); // header, hint and up to 3 footer lines; the thread rows are hidden while watching
+      const load = () => { // file reads and `ps` happen here, once a second and per key, never in render()
+        const s = threadStatus(ref);
+        const out = paths.out(paths.turn(ref.dir, s.turn));
+        const st = s.turn ? statSync(out, { throwIfNoEntry: false }) : undefined;
+        if (`${ref.meta.id}:${s.turn}:${st?.size}` !== seen) [seen, lines] = [`${ref.meta.id}:${s.turn}:${st?.size}`, viewLines(ref.meta.agent, st?.size ? readFileSync(out, "utf8") : "")];
+        const state = s.result?.error ? `failed: ${oneLine(s.result.error)}` : s.state === "running" && st ? `running, quiet ${ago(Date.now() - st.mtimeMs)}` : s.state;
+        head = theme.bold(theme.fg(s.result?.error ? "error" : "accent", `${ref.meta.id} turn ${s.turn} ${state} · ${ref.meta.agent} · ${oneLine(ref.meta.title)}`));
+        tui.requestRender();
+      };
+      const timer = setInterval(load, 1000).unref();
+      watching = true;
+      updateStatus();
+      load();
       return {
         render(w) {
-          const s = threadStatus(ref);
-          const out = paths.out(paths.turn(ref.dir, s.turn));
-          const size = (s.turn && statSync(out, { throwIfNoEntry: false })?.size) || 0;
-          if (`${s.turn}:${size}` !== seen) [seen, lines] = [`${s.turn}:${size}`, viewLines(ref.meta.agent, size ? readFileSync(out, "utf8") : "")];
-          const head = theme.bold(theme.fg("accent", `${ref.meta.id} · ${oneLine(ref.meta.title)} · ${ref.meta.agent} · turn ${s.turn} ${s.state}`));
-          const rows = Math.max(1, tui.terminal.rows - 8);
-          const body = lines.slice(-rows).flatMap((l) => wrapTextWithAnsi(l, w)).slice(-rows);
-          return [head, ...body, theme.fg("dim", "Tab next thread · Esc closes")].map((l) => truncateToWidth(l, w));
+          const all = lines.flatMap((l) => (l.startsWith("→ ") ? [theme.fg("dim", truncateToWidth(l, w))] : wrapTextWithAnsi(l, w)));
+          back = Math.max(0, Math.min(back, all.length - rows()));
+          return [head, ...all.slice(Math.max(0, all.length - rows() - back), all.length - back), theme.fg("dim", `${back ? `↓ ${back} more · ` : ""}↑↓ scroll · Tab next thread · Esc or Ctrl+Q closes`)].map((l) => truncateToWidth(l, w));
         },
         handleInput(d) {
-          if (keys.matches(d, "tui.input.tab")) [ref, seen] = [threads[(threads.indexOf(ref) + 1) % threads.length] ?? ref, ""];
-          if (!keys.matches(d, "tui.select.cancel")) return tui.requestRender();
-          clearInterval(timer);
-          done();
+          if (keys.matches(d, "tui.select.cancel") || matchesKey(d, "ctrl+q")) return done();
+          if (keys.matches(d, "tui.input.tab")) [ref, back] = [openThreads().find((_t, i, a) => a[i - 1]?.meta.id === ref.meta.id) ?? openThreads()[0] ?? ref, 0];
+          back += keys.matches(d, "tui.select.up") ? 1 : keys.matches(d, "tui.select.down") ? -1 : keys.matches(d, "tui.select.pageUp") ? rows() : keys.matches(d, "tui.select.pageDown") ? -rows() : 0;
+          load();
         },
+        dispose: () => void (clearInterval(timer), (watching = false), updateStatus()), // pi also disposes without done(): /reload, session switch
         invalidate() {},
       };
     });
   }
-  const ids = (prefix: string) => (home ? listThreads(home).filter((t) => t.meta.state === "open").map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) })).filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix)) : null);
+  const ids = (prefix: string) => (home ? openThreads().map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) })).filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix)) : null);
   pi.registerCommand("pp", { description: "[thread [id]]: pick an open thread and watch its current or last turn (Tab next thread, Esc closes)", getArgumentCompletions: ids, handler: (args, c) => watch(c, args) });
   pi.registerShortcut("ctrl+q", { description: "Watch a thread (/pp)", handler: (c) => watch(c) });
 
@@ -375,9 +386,8 @@ export default function (pi: ExtensionAPI): void {
     }
     home = c.cwd;
     ctx = c;
-    // hideThinkingBlock leaves a "Thinking..." label per block; an empty label renders nothing, not even a blank line.
-    if (c.hasUI) c.ui.setHiddenThinkingLabel("");
-    if (c.hasUI) {
+    if (c.hasUI) { // hideThinkingBlock leaves a "Thinking..." label per block; an empty label renders nothing, not even a blank line.
+      c.ui.setHiddenThinkingLabel("");
       c.ui.setFooter((tui, theme, data) => ({
         dispose: data.onBranchChange(() => tui.requestRender()),
         invalidate() {},
@@ -403,15 +413,9 @@ export default function (pi: ExtensionAPI): void {
     ctx = null;
   });
 
-  pi.on("session_before_compact", async () => {
-    compacting = true;
-  });
-  pi.on("session_compact", async () => {
-    compacting = false;
-  });
-  pi.on("session_compact_failed", async () => {
-    compacting = false;
-  });
+  pi.on("session_before_compact", async () => void (compacting = true));
+  pi.on("session_compact", async () => void (compacting = false));
+  pi.on("session_compact_failed", async () => void (compacting = false));
 
   pi.on("before_agent_start", async (event) => {
     if (!home) return;

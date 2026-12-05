@@ -158,26 +158,34 @@ test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to t
     mkdirSync(dir, { recursive: true });
     writeJson(paths.meta(dir), { id, title: `title ${id}`, agent: "pi", sessionId: "s", state: id === "t2" ? "closed" : "open", created: "" });
   }
+  const turn = paths.turn(`${paths.threads(home)}/t1-a`, 1);
+  mkdirSync(turn, { recursive: true });
+  const said = (n: number) => JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: `line ${n}` }] } }) + "\n";
+  writeFileSync(paths.out(turn), Array.from({ length: 30 }, (_, n) => said(n)).join(""));
+  writeJson(paths.result(turn), { error: "deadline reached" });
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
   const heads: string[] = [];
   let closed = 0;
-  type View = { render(w: number): string[]; handleInput(d: string): void };
+  type View = { render(w: number): string[]; handleInput(d: string): void; dispose(): void };
   const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: () => void) => View) => {
-    const view = make({ requestRender() {}, terminal: { rows: 20 } }, { fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, () => void closed++);
-    for (const key of ["x", "tui.input.tab", "tui.input.tab", "tui.select.cancel"]) {
-      heads.push(view.render(80)[0]!);
+    const view: View = make({ requestRender() {}, terminal: { rows: 20 } }, { fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, () => void (closed++, view.dispose()));
+    assert.deepEqual(pi.rows(), []); // the thread rows would push the header off the screen
+    for (const key of ["x", "tui.input.tab", "tui.select.up", "tui.select.pageDown", "tui.select.cancel"]) {
+      heads.push(view.render(80).filter((_l, i, a) => i < 2 || i > a.length - 3).join("|"));
       view.handleInput(key);
     }
   };
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { select: async (_title: string, rows: string[]) => rows[1], custom } });
-  assert.deepEqual(heads, ["t3 · title t3 · pi · turn 0 none", "t3 · title t3 · pi · turn 0 none", "t1 · title t1 · pi · turn 0 none", "t3 · title t3 · pi · turn 0 none"]);
-  assert.equal(closed, 1);
+  const hint = "↑↓ scroll · Tab next thread · Esc or Ctrl+Q closes";
+  const t3 = `t3 turn 0 none · pi · title t3|${hint}`;
+  assert.deepEqual(heads, [t3, t3, `t1 turn 1 failed: deadline reached · pi · title t1|line 15|line 29|${hint}`, `t1 turn 1 failed: deadline reached · pi · title t1|line 14|line 28|↓ 1 more · ${hint}`, `t1 turn 1 failed: deadline reached · pi · title t1|line 15|line 29|${hint}`]);
+  assert.deepEqual([closed, pi.rows().length], [1, 2]);
   const pp = pi.command();
   assert.deepEqual(pp.getArgumentCompletions("thread t"), [{ value: "thread t1", label: "t1", description: "title t1" }, { value: "thread t3", label: "t3", description: "title t3" }]);
   assert.deepEqual(pp.getArgumentCompletions("t3"), [{ value: "thread t3", label: "t3", description: "title t3" }]);
   for (const args of ["", "threads", "thread t1", "t1"]) await pp.handler(args, { mode: "tui", ui: { select: async (_title: string, rows: string[]) => rows[0], custom: async () => void heads.push(args) } });
-  assert.deepEqual(heads.slice(4), ["", "threads", "thread t1", "t1"]);
+  assert.deepEqual(heads.slice(5), ["", "threads", "thread t1", "t1"]);
   for (const id of ["t1", "t3"]) writeJson(paths.meta(`${paths.threads(home)}/${id}-a`), { id, title: "", agent: "pi", sessionId: "s", state: "closed", created: "" });
   const notes: string[] = [];
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { notify: (m: string) => void notes.push(m) } });
