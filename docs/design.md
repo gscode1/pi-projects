@@ -82,7 +82,7 @@ Non-goals for v1:
   - **Failed wake turns:** pi already retries transient errors (`retry.*`). If a run still settles with an error while reports are unconfirmed, the poller sends a one-line retry trigger every 5 minutes, at most 3 times, then stops and shows "t3 unreported" in the status line. The report itself is already in the session, so nothing is re-sent.
   - **Operator abort (Esc):** no retry; the operator's next message sees the report.
 - **"Waiting for the operator" is derived, not declared:** an open thread with no running turn and no wake is shown as "t3 idle" in the status line. There is no park tool or thread state for it.
-- **Project state:** `renderState()` builds at most 2k characters from files: `NOW.md` with its age ("NOW.md, updated 3 days ago"; cut at 1,500 characters with a visible "… cut: N of M chars shown" notice), then one line per open thread (title, done-means, running/waiting/idle/unreported, next wake), then due wakes. Closed threads are omitted; above about 15 open threads, lines shrink to id, state and next step.
+- **Project state:** `renderState()` builds at most 2k characters from files: `NOW.md` with its age ("NOW.md, updated 3 days ago"; clipped to 1,300 characters plus notice (1,500 hard cap); over 600 a notice says "NOW.md is N chars (limit 600): rewrite it now…" and, when clipped, how many are shown), then one line per open thread (title, done-means, running/waiting/idle/unreported, next wake), then due wakes. Closed threads are omitted; above about 15 open threads, lines shrink to id, state and next step.
   - It is set in `before_agent_start` as `systemPromptOptions.sections` (`pp_now`, `pp_threads`), so pi patches only what changed. Never `systemPrompt` or `forceSystemPrompt`.
   - Its thread lines (not `NOW.md`, which is already in the section) are also appended to every poller report and settle nudge, because pi 1.8 does not fire `before_agent_start` for follow-ups queued while streaming or for settle continuations (both go through `agent.continue()`).
   - Reports and nudges are sent with `display: false`: the operator sees only the coordinator's replies; the model still gets the content and the turn still starts (pi `sendCustomMessage`/`convertToLlm` ignore `display`).
@@ -138,7 +138,7 @@ Non-goals for v1:
   pp.json                          { repo, base, setup, cap, timeout, agentArgs, coordinatorExtensions }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   MEMORY.md                        one line per fact; details in memory/<topic>.md
-  NOW.md                           coordinator-owned: only actionable lines: goals in progress, asks not yet threads, what waits on the operator (at most 1.5k chars)
+  NOW.md                           coordinator-owned: only actionable lines: goals in progress, asks not yet threads, what waits on the operator (at most 600 chars; 1,500 hard cap including notice)
   memory/
   wakes/<ts>.json                  pending wakes (claimed with a reported marker)
   threads/<id>-<slug>/
