@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
@@ -114,6 +114,28 @@ test("the sweep writes a lost result, and kills an orphaned agent at its deadlin
   assert.deepEqual(await sweepLost(home, Date.now() + 120_000), [orphanDir]);
   assert.equal(readJson<Result>(paths.result(orphanDir))!.timedOut, true);
   await waitFor(() => !isPidAlive(Number(orphan)));
+});
+
+test("the sweep also covers an older lost turn under a newer one, and a turn with no run.json", async () => {
+  const { home, cfg } = project();
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "a", agent: "pi", brief: "b", worktree: false }));
+  await result(ref, 1);
+  const dead = spawnSync(process.execPath, ["-e", "console.log(process.pid)"], { encoding: "utf8" }).stdout.trim();
+  const turn2 = paths.turn(ref.dir, 2);
+  mkdirSync(turn2);
+  writeJson(paths.run(turn2), { agent: "pi", argv: [], cwd: turn2, sessionId: ref.meta.sessionId, deadline: Date.now() + 60_000 });
+  writeJson(paths.pid(turn2), { wrapper: Number(dead), wrapperStart: null, agent: null, agentStart: null });
+  const turn3 = paths.turn(ref.dir, 3); // never got a run.json
+  mkdirSync(turn3);
+  utimesSync(turn3, 1, 1);
+  // pi restarts; the coordinator sends before the first sweep.
+  const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => startTurn(home, cfg, ref, "again"));
+  assert.equal(n, 4);
+  await result(ref, 4);
+  const swept = await sweepLost(home, Date.now() + 60_000);
+  assert.deepEqual(swept.sort(), [turn2, turn3]);
+  assert.equal(readJson<Result>(paths.result(turn2))!.lost, true);
+  assert.equal(readJson<Result>(paths.result(turn3))!.lost, true);
 });
 
 test("a thread id claimed by another pi instance is skipped", async () => {
