@@ -11,7 +11,7 @@ import {
   type AgentName, type Config, type PidFile, type Result, type RunSpec, type ThreadMeta, type ThreadRef,
 } from "./home.ts";
 import { isSameProcess, killTree, workerEnv } from "./proc.ts";
-import { finish, spawnWrapper } from "./pp-run.ts";
+import { finish, setupDone, spawnWrapper } from "./pp-run.ts";
 
 export type TurnState = "running" | "done" | "lost";
 
@@ -52,7 +52,7 @@ export function runningCount(home: string): number {
   return listThreads(home).filter((t) => threadStatus(t).state === "running").length;
 }
 
-export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: string, opts: { timeout?: number; setup?: string } = {}): number {
+export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: string, opts: { timeout?: number } = {}): number {
   const { meta } = ref;
   if (meta.state === "closed") throw new Error(`${meta.id} is closed`);
   const status = threadStatus(ref);
@@ -69,7 +69,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
     cwd: meta.worktree ?? ref.dir,
     sessionId: meta.sessionId,
     deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
-    ...(opts.setup ? { setup: opts.setup } : {}),
+    ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
   };
   writeJson(paths.run(dir), spec);
   spawnWrapper(dir);
@@ -144,7 +144,7 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   writeJson(paths.meta(dir), meta);
   writeFileSync(paths.brief(dir), o.brief);
   const ref = { dir, meta };
-  const turn = startTurn(home, cfg, ref, workerPrompt(meta, o.brief), { ...(meta.worktree && cfg.setup ? { setup: cfg.setup } : {}) });
+  const turn = startTurn(home, cfg, ref, workerPrompt(meta, o.brief), {});
   return { ref, turn };
 }
 

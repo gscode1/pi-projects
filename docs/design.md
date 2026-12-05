@@ -59,7 +59,7 @@ Non-goals for v1:
 ### 3.2 The `pp` pi extension (the only "app")
 
 - **Tools:**
-  - `pp_thread_new(title, agent, brief, model?, repo?, base?, worktree=true)`: creates the thread folder `threads/t<n>-<slug>/` and the worktree `<repo parent>/worktrees/<repo>-t<n>-<slug>` on branch `pp/t<n>-<slug>` (or none, for research threads), and starts turn 1. Turn 1's wrapper runs the project `setup` command in the worktree before the agent, so the coordinator never waits for it and the deadline covers it.
+  - `pp_thread_new(title, agent, brief, model?, repo?, base?, worktree=true)`: creates the thread folder `threads/t<n>-<slug>/` and the worktree `<repo parent>/worktrees/<repo>-t<n>-<slug>` on branch `pp/t<n>-<slug>` (or none, for research threads), and starts turn 1. Turn 1's wrapper runs the project `setup` command in the worktree before the agent, so the coordinator never waits for it and the deadline covers it. A successful setup writes `setup-done` in the thread folder; until it exists every turn reruns setup, and a turn whose setup fails ends with the error "setup failed".
   - `pp_send(thread, message, timeout?)`: starts the next turn, resuming the session. It **refuses if the thread already has a running turn** or the concurrency cap is reached.
   - `pp_status([thread])`, `pp_read(thread, turn?)` (the last 4k characters), `pp_stop(thread)` (writes a `stopped` marker, then kills the turn's tree; its result says it was stopped).
   - `pp_thread_close(thread)`: marks the thread closed, drops its pending wakes, removes the worktree only if it is clean, and keeps the branch.
