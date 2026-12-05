@@ -11,13 +11,17 @@ test("agentLabel: agent, short model and effort; unset parts omitted", { timeout
   assert.equal(agentLabel({ agent: "agy" }), "agy");
 });
 
-test("footerLines line 2: model (effort) then usage on the left; parens only for reasoning models", { timeout: 5000 }, () => {
+test("footerLines line 2: right-aligned model, effort and usage; parens only for reasoning models", { timeout: 5000 }, () => {
+  // Real escapes, so the width maths ignores colours as it does in pi.
+  const codes = { dim: 2, warning: 33, error: 31 };
+  const sgr = (col: keyof typeof codes, t: string) => `\x1b[${codes[col]}m${t}\x1b[0m`;
   const line2 = (model: object | undefined, thinkingLevel: string, percent: number | null) => {
     const c = { cwd: "/x", model, thinkingLevel, getContextUsage: () => ({ percent, contextWindow: 1e6 }) } as unknown as ExtensionContext;
-    return footerLines(c, null, new Map(), (col, t) => `<${col}>${t}</${col}>`, 80)[1]!;
+    return footerLines(c, null, new Map(), sgr, 80)[1]!;
   };
-  assert.equal(line2({ id: "claude-opus-5-5", reasoning: true }, "medium", 6.5), "<dim>claude-opus-5-5 (medium) </dim><dim>6.5%/1M</dim>");
-  assert.equal(line2({ id: "claude-opus-5-5", reasoning: true }, "off", 95), "<dim>claude-opus-5-5 (off) </dim><error>95.0%/1M</error>");
-  assert.equal(line2({ id: "gpt-x", reasoning: false }, "off", 80), "<dim>gpt-x </dim><warning>80.0%/1M</warning>");
-  assert.equal(line2(undefined, "off", null), "<dim>no-model </dim><dim>?/1M</dim>");
+  const row = (head: string, col: keyof typeof codes, usage: string) => " ".repeat(80 - head.length - usage.length) + sgr("dim", head) + sgr(col, usage);
+  assert.equal(line2({ id: "claude-opus-5-5", reasoning: true }, "medium", 6.5), row("claude-opus-5-5 (medium) ", "dim", "6.5%/1M"));
+  assert.equal(line2({ id: "claude-opus-5-5", reasoning: true }, "off", 95), row("claude-opus-5-5 (off) ", "error", "95.0%/1M"));
+  assert.equal(line2({ id: "gpt-x", reasoning: false }, "off", 80), row("gpt-x ", "warning", "80.0%/1M"));
+  assert.equal(line2(undefined, "off", null), row("no-model ", "dim", "?/1M"));
 });

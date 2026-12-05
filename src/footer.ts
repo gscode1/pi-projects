@@ -1,7 +1,7 @@
 // Coordinator footer: pi's built-in one minus token and cost stats (pi has no setting for that).
 import { homedir } from "node:os";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 type Fg = (color: "dim" | "warning" | "error", text: string) => string;
 const k = (n: number) => (n < 1000 ? `${n}` : n < 1e4 ? `${+(n / 1e3).toFixed(1)}k` : n < 1e6 ? `${Math.round(n / 1e3)}k` : `${+(n / 1e6).toFixed(1)}M`);
@@ -22,7 +22,8 @@ export function footerLines(c: ExtensionContext, branch: string | null, statuses
   const left = pct !== null && pct > 90 ? fg("error", size) : pct !== null && pct > 70 ? fg("warning", size) : fg("dim", size);
   // Parens only when the model can reason; "(off)" when it can but thinking is off.
   const model = (c.model?.id ?? "no-model") + (c.model?.reasoning ? ` (${c.thinkingLevel || "off"})` : "");
-  const lines = [truncateToWidth(fg("dim", pwd), width, fg("dim", "...")), truncateToWidth(fg("dim", model + " ") + left, width, "")];
+  const pad = " ".repeat(Math.max(0, width - model.length - 1 - visibleWidth(left)));
+  const lines = [truncateToWidth(fg("dim", pwd), width, fg("dim", "...")), truncateToWidth(pad + fg("dim", model + " ") + left, width, "")];
   const extra = [...statuses].sort(([a], [b]) => a.localeCompare(b)).map(([, t]) => t.replace(/\s+/g, " ").trim());
   if (extra.length) lines.push(truncateToWidth(extra.join(" "), width, fg("dim", "...")));
   return lines;
