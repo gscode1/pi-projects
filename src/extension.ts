@@ -320,41 +320,44 @@ export default function (pi: ExtensionAPI): void {
   // Registered at load; inert (default rendering) until session_start finds a project home.
   pi.registerToolRenderer((_name, next) => (home ? hiddenRenderers() : next()));
 
-  // `/pp thread [id]` shows a thread's current or last turn, live and read-only: nothing reaches the conversation.
-  pi.registerCommand("pp", {
-    description: "thread [id]: watch a thread's current or last turn (Esc closes)",
-    handler: async (args, c) => {
-      const [sub, id] = args.trim().split(/\s+/);
-      if (!home || c.mode !== "tui" || sub !== "thread") return c.ui.notify(home ? "usage: /pp thread [id]" : "pp: not active in this session", "warning");
-      const threads = listThreads(home).filter((t) => t.meta.state === "open");
-      const pick = id ?? (await c.ui.select("Watch thread", threads.map((t) => `${t.meta.id} · ${oneLine(t.meta.title)} · ${t.meta.agent} · ${threadStatus(t).state}`)))?.split(" ")[0];
-      const ref = pick ? findThread(home, pick) : null;
-      if (!ref) return void (pick && c.ui.notify(`no thread ${pick}`, "warning"));
-      await c.ui.custom<void>((tui, theme, keys, done) => {
-        let seen = "";
-        let lines: string[] = [];
-        const timer = setInterval(() => tui.requestRender(), 1000).unref();
-        return {
-          render(w) {
-            const s = threadStatus(ref);
-            const out = paths.out(paths.turn(ref.dir, s.turn));
-            const size = (s.turn && statSync(out, { throwIfNoEntry: false })?.size) || 0;
-            if (`${s.turn}:${size}` !== seen) [seen, lines] = [`${s.turn}:${size}`, viewLines(ref.meta.agent, size ? readFileSync(out, "utf8") : "")];
-            const head = theme.bold(theme.fg("accent", `${ref.meta.id} · ${ref.meta.agent} · turn ${s.turn} ${s.state}`));
-            const rows = Math.max(1, tui.terminal.rows - 8);
-            const body = lines.slice(-rows).flatMap((l) => wrapTextWithAnsi(l, w)).slice(-rows);
-            return [head, ...body, theme.fg("dim", "Esc closes")].map((l) => truncateToWidth(l, w));
-          },
-          handleInput(d) {
-            if (!keys.matches(d, "tui.select.cancel")) return;
-            clearInterval(timer);
-            done();
-          },
-          invalidate() {},
-        };
-      });
-    },
-  });
+  // `/pp [thread [id]]` or ctrl+q shows a thread's current or last turn, live and read-only: nothing reaches the conversation.
+  async function watch(c: ExtensionContext, args = ""): Promise<void> {
+    const id = args.trim().replace(/^threads?(\s+|$)/, "") || undefined; // the operator rarely knows ids: `thread` is optional, `threads` works too
+    if (!home || c.mode !== "tui") return c.ui.notify("pp: not active in this session", "warning");
+    const threads = listThreads(home).filter((t) => t.meta.state === "open");
+    if (!id && !threads.length) return c.ui.notify("pp: no open threads", "warning");
+    const pick = id ?? (threads.length === 1 ? threads[0]!.meta.id : (await c.ui.select("Watch thread", threads.map((t) => `${t.meta.id} · ${oneLine(t.meta.title)} · ${t.meta.agent} · ${threadStatus(t).state}`)))?.split(" ")[0]);
+    const first = pick ? threads.find((t) => t.meta.id === pick) ?? findThread(home, pick) : null;
+    if (!first) return void (pick && c.ui.notify(`no thread ${pick}`, "warning"));
+    let ref = first;
+    await c.ui.custom<void>((tui, theme, keys, done) => {
+      let seen = "";
+      let lines: string[] = [];
+      const timer = setInterval(() => tui.requestRender(), 1000).unref();
+      return {
+        render(w) {
+          const s = threadStatus(ref);
+          const out = paths.out(paths.turn(ref.dir, s.turn));
+          const size = (s.turn && statSync(out, { throwIfNoEntry: false })?.size) || 0;
+          if (`${s.turn}:${size}` !== seen) [seen, lines] = [`${s.turn}:${size}`, viewLines(ref.meta.agent, size ? readFileSync(out, "utf8") : "")];
+          const head = theme.bold(theme.fg("accent", `${ref.meta.id} · ${oneLine(ref.meta.title)} · ${ref.meta.agent} · turn ${s.turn} ${s.state}`));
+          const rows = Math.max(1, tui.terminal.rows - 8);
+          const body = lines.slice(-rows).flatMap((l) => wrapTextWithAnsi(l, w)).slice(-rows);
+          return [head, ...body, theme.fg("dim", "Tab next thread · Esc closes")].map((l) => truncateToWidth(l, w));
+        },
+        handleInput(d) {
+          if (keys.matches(d, "tui.input.tab")) [ref, seen] = [threads[(threads.indexOf(ref) + 1) % threads.length] ?? ref, ""];
+          if (!keys.matches(d, "tui.select.cancel")) return tui.requestRender();
+          clearInterval(timer);
+          done();
+        },
+        invalidate() {},
+      };
+    });
+  }
+  const ids = (prefix: string) => (home ? listThreads(home).filter((t) => t.meta.state === "open").map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) })).filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix)) : null);
+  pi.registerCommand("pp", { description: "[thread [id]]: pick an open thread and watch its current or last turn (Tab next thread, Esc closes)", getArgumentCompletions: ids, handler: (args, c) => watch(c, args) });
+  pi.registerShortcut("ctrl+q", { description: "Watch a thread (/pp)", handler: (c) => watch(c) });
 
   pi.on("session_start", async (_e, c) => {
     clearInterval(timer);
