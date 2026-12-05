@@ -163,6 +163,7 @@ Non-goals for v1:
 4. At most one running turn per thread (`mkdir turns/<n>`), and a project-wide cap on running turns (default 3).
 5. A per-turn wall-clock deadline that kills the process group.
 6. Every coordinator run started by the operator or by a wake, and every report and nudge, carries the current project state derived from files.
+7. One coordinator per project home. The extension takes `coordinator.lock` (pid plus process start time) at session start and releases it at shutdown; a dead or pid-reused holder is taken over, and `/new` and `/reload` keep it. A session that finds a live holder stays inert (no polling, no reports) and shows its pid in the status line; `pi-projects chat` refuses to start.
 
 Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition (`pp_guide`): do only quick tasks (status, a lookup of one or two tool calls, NOW.md, a short draft) and delegate the rest, very concise replies, when to delegate, how to brief ("done means"), update `NOW.md` first when the operator gives or changes a goal, never read diffs or logs itself (ask a worker), asking the operator with options, PR ownership, memory hygiene. Worker prompts ask for a short final report (at most 15 lines; long detail goes in a file) because reports and `pp_read` cut at 4k characters. Wording is borrowed from Orca's bot and worker preambles.
 
@@ -220,3 +221,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 7. Workers run without the operator's MCP servers and pi extensions by default, and claude workers without the operator's user settings; `agentArgs` in `pp.json` opts back in (decided 2026-12-05; user settings added from the spike).
 8. No automatic session rotation in v1: the state section plus the operator's `/new` cover it (Fable review, 2026-12-05).
 9. The CLI is `pi-projects` (`init`, `chat`), not `pp`, which clashes with existing binaries; `pp-run` is started as `node <absolute path>`, never through PATH (2026-12-05).
+10. One coordinator per home, enforced by `coordinator.lock` in the extension (a second pi on the same home claimed t18's report and the operator never saw it) (2026-12-05).

@@ -2,6 +2,7 @@
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { isSameProcess, processStart } from "./proc.ts";
 
 export type AgentName = "pi" | "claude";
 
@@ -79,6 +80,7 @@ export const paths = {
   threads: (home: string) => join(home, "threads"),
   wakes: (home: string) => join(home, "wakes"),
   now: (home: string) => join(home, "NOW.md"),
+  lock: (home: string) => join(home, "coordinator.lock"),
   meta: (threadDir: string) => join(threadDir, "meta.json"),
   brief: (threadDir: string) => join(threadDir, "brief.md"),
   turns: (threadDir: string) => join(threadDir, "turns"),
@@ -205,4 +207,28 @@ export function listWakes(home: string, claimed = false): WakeRef[] {
     if (wake) out.push({ id: `wakes/${name}`, wake });
   }
   return out.sort((a, b) => Date.parse(a.wake.at) - Date.parse(b.wake.at));
+}
+
+// Single coordinator per home (design §4.7): the lock holds the pi pid and its start time.
+// Returns the pid of another live coordinator, or null when this process holds the lock.
+// A dead or pid-reused holder is stale and taken over; our own pid (/new, /reload) is kept.
+export function takeLock(home: string): number | null {
+  const mine = { pid: process.pid, start: processStart(process.pid) };
+  for (let i = 0; i < 2; i++) {
+    const other = lockHolder(home);
+    if (other && other !== process.pid) return other;
+    if (other || writeOnce(paths.lock(home), mine)) return null;
+    rmSync(paths.lock(home), { force: true });
+  }
+  return null;
+}
+
+// The live holder's pid, or null if there is no lock or it is stale.
+export function lockHolder(home: string): number | null {
+  const l = readJson<{ pid: number; start: string | null }>(paths.lock(home));
+  return l && isSameProcess(l.pid, l.start) ? l.pid : null;
+}
+
+export function releaseLock(home: string): void {
+  if (lockHolder(home) === process.pid) rmSync(paths.lock(home), { force: true });
 }

@@ -7,7 +7,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
-import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, paths, readJson, type AgentName, type Result, type ThreadRef } from "./home.ts";
+import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
@@ -274,6 +274,13 @@ export default function (pi: ExtensionAPI): void {
       ctx = null;
       return;
     }
+    const other = takeLock(c.cwd);
+    if (other) { // two coordinators would both claim reports; the other one keeps the home
+      home = null;
+      ctx = null;
+      if (c.hasUI) c.ui.setStatus("pp", `pp: not active, coordinator pid ${other} already runs this home`);
+      return;
+    }
     home = c.cwd;
     ctx = c;
     busy = false;
@@ -309,6 +316,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", async () => {
     clearInterval(timer);
+    if (home) releaseLock(home);
     timer = undefined;
     ctx = null;
   });
