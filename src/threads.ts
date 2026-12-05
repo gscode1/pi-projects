@@ -184,6 +184,7 @@ export async function stopThread(ref: ThreadRef): Promise<string> {
   const pid = readJson<PidFile>(paths.pid(dir));
   if (!pid?.agent) return `${ref.meta.id} turn ${turn} is still starting; try again in a few seconds`;
   writeFileSync(paths.stopped(dir), "");
+  if (!isSameProcess(pid.agent, pid.agentStart)) return `${ref.meta.id} turn ${turn} is ending; its report follows`;
   await killTree(pid.agent, readJson<RunSpec>(paths.run(dir))?.graceMs);
   return `${ref.meta.id} turn ${turn} stopped; its report follows`;
 }

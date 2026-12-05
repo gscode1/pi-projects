@@ -146,6 +146,9 @@ export function loadConfig(home: string): Config {
   if (!Number.isFinite(cfg.timeout) || cfg.timeout <= 0) throw bad("timeout", "a positive number of minutes");
   if (!Number.isInteger(cfg.cap) || cfg.cap < 0) throw bad("cap", "a non-negative integer");
   if (typeof cfg.agentArgs !== "object" || cfg.agentArgs === null || Array.isArray(cfg.agentArgs)) throw bad("agentArgs", "an object");
+  for (const [agent, args] of Object.entries(cfg.agentArgs)) {
+    if (!Array.isArray(args) || !args.every((a) => typeof a === "string")) throw bad(`agentArgs.${agent}`, "an array of strings");
+  }
   if (!Array.isArray(cfg.coordinatorExtensions) || !cfg.coordinatorExtensions.every((e) => typeof e === "string")) throw bad("coordinatorExtensions", "an array of strings");
   return cfg;
 }

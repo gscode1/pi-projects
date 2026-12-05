@@ -18,6 +18,7 @@ const WRAPPER = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./pp-ru
 // Starts the wrapper detached so it outlives the coordinator, its pane and pi.
 export function spawnWrapper(turnDir: string): number {
   const child = spawn(process.execPath, [WRAPPER, turnDir], { detached: true, stdio: "ignore", cwd: turnDir, env: workerEnv() });
+  child.on("error", () => {}); // a spawn failure leaves the turn without a pid; the sweep reports it lost
   child.unref();
   return child.pid ?? 0;
 }
