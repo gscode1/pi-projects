@@ -53,9 +53,9 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 export const CLAUDE_TOOLS_DENIED = "Task,Agent,Monitor,CronCreate,CronDelete,ScheduleWakeup,RemoteTrigger";
 
 // claude's --session-id fails on an existing session and --resume on a missing
-// one, so look for the session file under any project folder.
-export function claudeSessionExists(sessionId: string, home = homedir()): boolean {
-  const root = join(home, ".claude", "projects");
+// one, so look for the session file under any project folder (in CLAUDE_CONFIG_DIR when set, as claude does).
+export function claudeSessionExists(sessionId: string, home = homedir(), configDir = process.env.CLAUDE_CONFIG_DIR): boolean {
+  const root = join(configDir || join(home, ".claude"), "projects");
   if (!existsSync(root)) return false;
   return readdirSync(root).some((dir) => existsSync(join(root, dir, `${sessionId}.jsonl`)));
 }
