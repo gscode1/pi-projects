@@ -81,12 +81,12 @@ Non-goals for v1:
   - The handler must check `outcome === "completed"` itself: pi's docs say errored runs are hard exits, but its code does not block a continuation after an error.
   - **Failed wake turns:** pi already retries transient errors (`retry.*`). If a run still settles with an error while reports are unconfirmed, the poller sends a one-line retry trigger every 5 minutes, at most 3 times, then stops and shows "t3 unreported" in the status line. The report itself is already in the session, so nothing is re-sent.
   - **Operator abort (Esc):** no retry; the operator's next message sees the report.
-- **"Waiting for the operator" is derived, not declared:** an open thread with no running turn and no wake is shown as "idle: t3" in the status line. There is no park tool or thread state for it.
+- **"Waiting for the operator" is derived, not declared:** an open thread with no running turn and no wake is shown as "t3 idle" in the status line. There is no park tool or thread state for it.
 - **Project state:** `renderState()` builds at most 2k characters from files: `NOW.md` with its age ("NOW.md, updated 3 days ago"), then one line per open thread (title, done-means, running/waiting/idle/unreported, next wake), then due wakes. Closed threads are omitted; above about 15 open threads, lines shrink to id, state and next step.
   - It is set in `before_agent_start` as `systemPromptOptions.sections` (`pp_now`, `pp_threads`), so pi patches only what changed. Never `systemPrompt` or `forceSystemPrompt`.
   - Its thread lines (not `NOW.md`, which is already in the section) are also appended to every poller report and settle nudge, because pi 1.8 does not fire `before_agent_start` for follow-ups queued while streaming or for settle continuations (both go through `agent.continue()`).
   - It is a snapshot from run start; tool results (`pp_send`, `pp_status`) are newer, and the prompt says so.
-- **UI:** a status line ("2 running, 1 wake due, idle: t3"). Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
+- **UI:** one status line, refreshed by the poller with no model call: open threads with state and turn age, then due wakes ("pp: t14 running 3m · t15 idle · 1 wake due"). It starts with "working…" from the moment the operator submits (`input` event) until `agent_end`, so there is an acknowledgement before pi's own loader appears and no chat message per turn. `hideThinkingBlock` leaves a permanent "Thinking..." label in chat; the extension sets the label to "" (`ui.setHiddenThinkingLabel`), which pi 1.8.0 renders as nothing, not even a blank line. Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
 - **Usage:** deferred. The turn's tokens and cost are in `result.json`; `pi.appendUsage` and project totals come later if wanted.
 
 ### 3.3 Worker turns (`pp-run`)
