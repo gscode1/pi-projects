@@ -1,0 +1,120 @@
+// Reports to the coordinator and the no-silent-stop check (design §3.2, §4 item 3).
+// A report id is the turn dir or wake file relative to the home. `reported`
+// claims it (one pi instance reports it); `handled` confirms a completed run saw it.
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { listThreads, listTurns, listWakes, mark, paths, readJson, type Result } from "./home.ts";
+import { ago } from "./state.ts";
+
+export interface Report {
+  id: string;
+  thread?: string;
+  text: string;
+}
+
+const FINAL_CHARS = 2000;
+
+const marker = (home: string, id: string, kind: "reported" | "handled"): string =>
+  id.endsWith(".json") ? join(home, `${id}.${kind}`) : join(home, id, kind);
+
+function resultReport(home: string, threadId: string, id: string): Report | null {
+  const r = readJson<Result>(join(home, id, "result.json"));
+  if (!r) return null;
+  const turn = id.split("/").at(-1);
+  const took = ago(Date.parse(r.endedAt) - Date.parse(r.startedAt));
+  const cost = r.usage?.cost ? `, $${r.usage.cost.toFixed(2)}` : "";
+  const how = r.error ? `failed: ${r.error}` : "finished";
+  // The summary is usually at the end of the final message.
+  const final = r.final.length > FINAL_CHARS ? `…${r.final.slice(-FINAL_CHARS)}` : r.final;
+  return { id, thread: threadId, text: `${threadId} turn ${turn} ${how} (${took}${cost}).\n${final || "(no final message)"}` };
+}
+
+function wakeReport(home: string, id: string): Report | null {
+  const w = readJson<{ at: string; note: string; thread?: string }>(join(home, id));
+  if (!w) return null;
+  return { id, ...(w.thread ? { thread: w.thread } : {}), text: `Wake${w.thread ? ` for ${w.thread}` : ""} (set for ${w.at}): ${w.note}` };
+}
+
+function candidates(home: string, now: number): { id: string; thread?: string; due: boolean }[] {
+  const out: { id: string; thread?: string; due: boolean }[] = [];
+  for (const t of listThreads(home)) {
+    const rel = t.dir.slice(home.length + 1);
+    for (const n of listTurns(t.dir)) {
+      const id = `${rel}/turns/${n}`;
+      out.push({ id, thread: t.meta.id, due: existsSync(paths.result(join(home, id))) });
+    }
+  }
+  for (const w of listWakes(home)) out.push({ id: w.id, due: Date.parse(w.wake.at) <= now });
+  return out;
+}
+
+function build(home: string, c: { id: string; thread?: string }): Report | null {
+  return c.id.endsWith(".json") ? wakeReport(home, c.id) : resultReport(home, c.thread ?? "", c.id);
+}
+
+// New finished turns and due wakes, each claimed by exactly one caller.
+export function claimNew(home: string, now = Date.now()): Report[] {
+  const out: Report[] = [];
+  for (const c of candidates(home, now)) {
+    if (!c.due || existsSync(marker(home, c.id, "reported"))) continue;
+    const r = build(home, c);
+    if (r && mark(marker(home, c.id, "reported"))) out.push(r);
+  }
+  return out;
+}
+
+// Claimed but never confirmed: re-reported at session start.
+export function unhandled(home: string): Report[] {
+  return candidates(home, Infinity)
+    .filter((c) => existsSync(marker(home, c.id, "reported")) && !existsSync(marker(home, c.id, "handled")))
+    .map((c) => build(home, c))
+    .filter((r): r is Report => r !== null);
+}
+
+export function markHandled(home: string, ids: string[]): void {
+  for (const id of ids) {
+    if (!id.endsWith(".json")) {
+      mark(marker(home, id, "handled"));
+      continue;
+    }
+    // A handled wake is done; deleting it keeps wakes/ the list of pending ones.
+    for (const f of [join(home, id), marker(home, id, "reported")]) rmSync(f, { force: true });
+  }
+}
+
+export function formatBatch(reports: Report[], threadLines: string): string {
+  const body = reports.map((r) => r.text).join("\n\n---\n\n");
+  return `${body}\n\n${threadLines}\n\nDecide each thread's next step: pp_send, pp_wake, pp_thread_close, or tell the operator what you need.`;
+}
+
+export interface SettleInput {
+  outcome: "completed" | "aborted" | "error";
+  seen: string[]; // report ids in the run's context, not still queued
+  open: Map<string, Report>; // claimed, not yet handled
+  nudged: Set<string>; // report ids already nudged, kept in memory
+  hasNextStep: (thread: string) => boolean;
+}
+
+// Pure: which reports count as handled, and the one nudge for threads left without a next step.
+export function decideSettle(i: SettleInput): { handled: string[]; nudge: string | null } {
+  if (i.outcome !== "completed") return { handled: [], nudge: null };
+  const handled = i.seen.filter((id) => i.open.has(id));
+  const stuck = new Set<string>();
+  for (const id of handled) {
+    const thread = i.open.get(id)?.thread;
+    if (!thread || i.nudged.has(id)) continue;
+    i.nudged.add(id);
+    if (!i.hasNextStep(thread)) stuck.add(thread);
+  }
+  const list = [...stuck];
+  const nudge = list.length
+    ? `${list.join(", ")} ${list.length > 1 ? "have" : "has"} no next step: pp_send, pp_wake, pp_thread_close, or tell the operator what you need.`
+    : null;
+  return { handled, nudge };
+}
+
+// The ids a run saw: report messages in its context.
+export function reportIds(details: unknown): string[] {
+  const ids = (details as { ids?: unknown } | undefined)?.ids;
+  return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
+}

@@ -55,6 +55,7 @@ test("a new thread gets a worktree, runs setup there and resumes its session", a
   assert.equal(runs.length, 2);
   for (const argv of runs) assert.equal(argv[argv.indexOf("--session-id") + 1], ref.meta.sessionId);
   assert.match(runs[0]!.at(-1)!, /thread t1[\s\S]*Done means: tests pass\./);
+  assert.throws(() => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", base: "--upload-pack=touch /tmp/x" }), /not a plain ref name/);
 });
 
 test("one running turn per thread, the cap, and stop", async () => {

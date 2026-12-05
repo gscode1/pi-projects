@@ -1,0 +1,74 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { paths, writeJson, type Result, type ThreadMeta } from "../src/home.ts";
+import { claimNew, decideSettle, formatBatch, markHandled, unhandled, type Report } from "../src/reports.ts";
+import { renderState, threadLines } from "../src/state.ts";
+import { tempDir } from "./helpers.ts";
+
+// A thread with finished turns, written directly: no agent runs here.
+function thread(home: string, n: number, opts: { turns?: number; state?: "open" | "closed"; final?: string; title?: string } = {}): string {
+  const dir = join(paths.threads(home), `t${n}-x`);
+  mkdirSync(dir, { recursive: true });
+  const meta: ThreadMeta = { id: `t${n}`, title: opts.title ?? `thread ${n}`, agent: "pi", sessionId: "s", state: opts.state ?? "open", created: "" };
+  writeJson(paths.meta(dir), meta);
+  writeFileSync(paths.brief(dir), "Fix it.\nDone means: CI is green.\n");
+  for (let t = 1; t <= (opts.turns ?? 1); t++) {
+    const turn = paths.turn(dir, t);
+    mkdirSync(turn, { recursive: true });
+    writeJson(paths.run(turn), { agent: "pi", argv: [], cwd: dir, sessionId: "s", deadline: 0 });
+    const r: Result = { exit: 0, signal: null, timedOut: false, lost: false, final: opts.final ?? `answer ${n}.${t}`, error: null, sessionId: "s", usage: { input: 1, output: 1, cost: 0.5 }, startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:04:00Z" };
+    writeJson(paths.result(turn), r);
+  }
+  return dir;
+}
+
+const wake = (home: string, name: string, at: string, note: string, thread?: string) => {
+  mkdirSync(paths.wakes(home), { recursive: true });
+  writeJson(join(paths.wakes(home), name), { at, note, ...(thread ? { thread } : {}) });
+};
+
+test("claims each result and due wake once, re-reports until handled", () => {
+  const home = tempDir();
+  thread(home, 1, { turns: 2, final: "x".repeat(5000) });
+  wake(home, "1.json", "2000-01-01T00:00:00Z", "check CI", "t1");
+  wake(home, "2.json", "2999-01-01T00:00:00Z", "later");
+  const first = claimNew(home);
+  assert.deepEqual(first.map((r) => r.id), ["threads/t1-x/turns/1", "threads/t1-x/turns/2", "wakes/1.json"]);
+  assert.match(first[0]!.text, /^t1 turn 1 finished \(4 min, \$0\.50\)\.\n…x{2000}$/);
+  assert.deepEqual(claimNew(home), [], "a second poller claims nothing");
+  assert.equal(unhandled(home).length, 3);
+  markHandled(home, ["threads/t1-x/turns/1", "wakes/1.json"]);
+  assert.deepEqual(unhandled(home).map((r) => r.id), ["threads/t1-x/turns/2"]);
+  assert.match(formatBatch(first, threadLines(home)), /---[\s\S]*Open threads[\s\S]*next step/);
+});
+
+test("settle: handles seen reports, nudges once per result, nothing after an error", () => {
+  const open = new Map<string, Report>([["a", { id: "a", thread: "t1", text: "" }], ["b", { id: "b", thread: "t2", text: "" }], ["w", { id: "w", text: "" }]]);
+  const nudged = new Set<string>();
+  const hasNextStep = (t: string) => t === "t2";
+  assert.deepEqual(decideSettle({ outcome: "error", seen: ["a"], open, nudged, hasNextStep }), { handled: [], nudge: null });
+  assert.deepEqual(decideSettle({ outcome: "aborted", seen: ["a"], open, nudged, hasNextStep }), { handled: [], nudge: null });
+  const r = decideSettle({ outcome: "completed", seen: ["a", "b", "w", "unknown"], open, nudged, hasNextStep });
+  assert.deepEqual(r.handled, ["a", "b", "w"]);
+  assert.match(r.nudge ?? "", /^t1 has no next step/);
+  assert.equal(decideSettle({ outcome: "completed", seen: ["a"], open, nudged, hasNextStep }).nudge, null, "only once");
+});
+
+test("project state: NOW.md age, open threads only, size cap", () => {
+  const home = tempDir();
+  assert.match(renderState(home).pp_now, /does not exist/);
+  writeFileSync(paths.now(home), "Goal: ship v1.\n" + "y".repeat(3000));
+  for (let n = 1; n <= 40; n++) thread(home, n, { state: n === 2 ? "closed" : "open", title: "a fairly long thread title ".repeat(3) });
+  wake(home, "1.json", "2999-01-01T00:00:00Z", "ask about release", "t1");
+  const s = renderState(home);
+  assert.match(s.pp_now, /^NOW\.md, updated <1 min ago:\nGoal: ship v1\./);
+  assert.ok(s.pp_now.length + s.pp_threads.length <= 2000, `${s.pp_now.length + s.pp_threads.length}`);
+  assert.match(s.pp_threads, /- t1: waiting: wake at 2999/);
+  assert.doesNotMatch(s.pp_threads, /- t2:/);
+  assert.match(s.pp_threads, /more; see pp_status/);
+  const few = tempDir();
+  thread(few, 1);
+  assert.match(threadLines(few), /- t1 "thread 1" \(pi\): idle after turn 1 \(ok\): needs a next step\n  Done means: CI is green\./);
+});

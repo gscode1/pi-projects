@@ -176,3 +176,20 @@ export function listTurns(threadDir: string): number[] {
 export function ensureDir(dir: string): void {
   mkdirSync(dir, { recursive: true });
 }
+
+export interface WakeRef {
+  id: string; // relative to the home, also the report id
+  wake: Wake;
+}
+
+// Wakes not yet handled, earliest first; handled ones are deleted.
+export function listWakes(home: string): WakeRef[] {
+  const root = paths.wakes(home);
+  if (!existsSync(root)) return [];
+  const out: WakeRef[] = [];
+  for (const name of readdirSync(root).filter((f) => f.endsWith(".json"))) {
+    const wake = readJson<Wake>(join(root, name));
+    if (wake) out.push({ id: `wakes/${name}`, wake });
+  }
+  return out.sort((a, b) => Date.parse(a.wake.at) - Date.parse(b.wake.at));
+}
