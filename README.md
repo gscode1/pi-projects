@@ -2,6 +2,8 @@
 
 Projects for coding agents, in a terminal. You get one long-running [pi](https://pi.dev) chat per project, the *coordinator*. It hands goals to *worker* coding agents (pi, Claude Code or agy), each in its own git worktree, and tells you when they finish.
 
+One entry point: you don't open a new session per feature or bug fix. Everything for the project goes through that single coordinator chat, one ongoing conversation. You say what you want; the coordinator starts a *thread* per goal, tracks its *turns*, and reports back in the same chat.
+
 - No daemon and no database: a pi extension plus plain files in a *project home*.
 - Each worker turn is one detached headless run that resumes the agent's own session and exits.
 - Works in any terminal. A multiplexer such as tmux keeps the chat reachable from your phone.
