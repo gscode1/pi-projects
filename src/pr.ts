@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 
 export type Mark = "red" | "yellow" | "green" | "";
-export interface Pr { number: number; state: string; isDraft: boolean; headRefName: string; statusCheckRollup?: Check[] | null }
+export interface Pr { number: number; state: string; headRefName: string; statusCheckRollup?: Check[] | null }
 interface Check { status?: string; conclusion?: string; state?: string }
 
 const BAD = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"];
@@ -32,7 +32,7 @@ export function worktreeBranches(worktree: string, fallback: string): Promise<st
 
 export function listPrs(repo: string): Promise<Pr[]> {
   if (process.env.PP_NO_GH) return Promise.reject(new Error("gh disabled")); // tests must not reach the network
-  const args = ["pr", "list", "--state", "all", "--limit", "50", "--json", "number,headRefName,state,isDraft,statusCheckRollup"];
+  const args = ["pr", "list", "--state", "all", "--limit", "50", "--json", "number,headRefName,state,statusCheckRollup"];
   return new Promise((resolve, reject) => {
     execFile("gh", args, { cwd: repo, timeout: 15_000, maxBuffer: 16 << 20, env: { ...process.env, GH_PROMPT_DISABLED: "1" } }, (err, out) => {
       if (err) return reject(err);
