@@ -50,9 +50,9 @@ Non-goals for v1:
 
 ### 3.1 Coordinator
 
-- An ordinary interactive `pi` 1.8.0 session in the project home, inside a Rex pane. `pi-projects chat` runs `pi -e <extension>` there; `pi-projects init` creates a project home. There is no `pp` binary: `/opt/homebrew/bin/pp` and `/usr/bin/pp` already exist.
+- An ordinary interactive `pi` 1.8.0 session in the project home, inside a Rex pane. `pi-projects chat` runs `pi -e <extension>` there; `pi-projects init` creates a project home: by default `<repo>/.pp` when run inside a repo, or any folder given explicitly (multi-repo and non-code projects). `pi-projects chat` from anywhere in the repo finds `<repo>/.pp`. There is no `pp` binary: `/opt/homebrew/bin/pp` and `/usr/bin/pp` already exist.
 - The extension is loaded only through `-e` and is **inert unless the cwd has `pp.json`**, so pi workers never get its tools or its poller. `PI_CODING_AGENT_*` variables are scrubbed from the worker environment.
-- pi loads `AGENTS.md` from the project home natively (pi docs `configuration.md`), so the instructions need no injection code.
+- pi loads `AGENTS.md` from the project home natively (pi docs `configuration.md`), so the instructions need no injection code. pi also loads `AGENTS.md` from parent folders, such as the code repo's, which is written for workers; the extension drops those from the coordinator's `contextFiles` in `before_agent_start`, and the home's `AGENTS.md` points to the repo's file to read when briefing or judging (pi's startup list still shows it).
 - The model is the operator's choice; default `openai-codex`, because the coordinator only briefs and summarises. Claude models only with an API key: Anthropic restricts subscription use in third-party harnesses.
 - Context growth: the truth lives in files, not in the session. Every run started by the operator or an idle wake gets a "project state" prompt section rebuilt from files (§3.2); reports and nudges carry its thread lines. pi compaction stays on as the overflow net. The operator can `/new` at any time; automatic rotation is deferred (§8).
 
@@ -131,7 +131,7 @@ Non-goals for v1:
 ### 3.4 Project home (no database)
 
 ```
-<project-home>/                    its own git repo, separate from the code repo(s)
+<project-home>/                    default <repo>/.pp; its own git repo, untracked in the code repo
   pp.json                          { repo, base, setup, cap, timeout, agentArgs }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   MEMORY.md                        one line per fact; details in memory/<topic>.md
@@ -145,7 +145,8 @@ Non-goals for v1:
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
-- A separate home keeps turn logs out of the code repo and allows multi-repo and non-code projects.
+- `<repo>/.pp` is listed in the repo's `info/exclude` (shared by all worktrees), so it needs no commit and never reaches a worker's checkout; being a nested git repo, it survives `git clean -fdx`. Deleting the clone deletes it.
+- An explicit home folder elsewhere still allows multi-repo and non-code projects.
 
 ### 3.5 Operator reach
 
@@ -209,7 +210,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 ## 8. Decisions
 
 1. A new repo named `pi-projects` (public). The previous attempt was renamed to `gscode1/pi-projects-old` and stays active as a reference. npm `pi-projects` belongs to someone else; publish as `@gscode1/pi-projects` (decided 2026-12-05).
-2. The project home is its own folder and git repo; `pp.json` points at the code repo(s).
+2. The project home is its own git repo; `pp.json` points at the code repo(s). Default location `<repo>/.pp`, untracked; the repo's `AGENTS.md` is kept out of the coordinator's prompt and referenced instead (operator and Fable, 2026-12-05).
 3. Coordinator model `openai-codex` by default.
 4. First agents pi and claude; agy and opencode after the resume matrix; codex when installed.
 5. pi-tick: copy about 250 lines; do not import or extract.

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension from "../src/extension.ts";
 import { paths, writeJson } from "../src/home.ts";
@@ -47,8 +48,11 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   assert.equal(pi.sent.length, 1);
   assert.match(pi.sent[0]!.content, /^t1 turn 1 finished[\s\S]*done[\s\S]*t1 "a" \(pi\): idle/);
   const sections: Record<string, string> = {};
-  await pi.emit("before_agent_start", { systemPromptOptions: { sections } }, home);
+  const contextFiles = [`${dirname(home)}/AGENTS.md`, `${home}/AGENTS.md`, "/elsewhere/.pi/agent/AGENTS.md"].map((path) => ({ path, content: "" }));
+  const options = { sections, contextFiles };
+  await pi.emit("before_agent_start", { systemPromptOptions: options }, home);
   assert.deepEqual(Object.keys(sections), ["pp_guide", "pp_now", "pp_threads"]);
+  assert.deepEqual(options.contextFiles.map((f) => f.path), [`${home}/AGENTS.md`, "/elsewhere/.pi/agent/AGENTS.md"], "the repo's AGENTS.md above the home is dropped");
   const msg = { role: "custom", customType: "pp-report", details: pi.sent[0]!.details };
   const settle = (outcome: string) => pi.emit("agent_before_settle", { outcome, entries: [], context: { contextMessages: [msg], pendingMessages: [] } }, home);
   assert.equal(await settle("error"), undefined);
