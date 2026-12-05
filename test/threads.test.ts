@@ -1,0 +1,116 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
+import { isPidAlive } from "../src/proc.ts";
+import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus } from "../src/threads.ts";
+import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
+
+fakeAgentsOnPath();
+
+function project(cap = 3): { home: string; cfg: Config } {
+  const repo = join(tempDir(), "code");
+  mkdirSync(repo);
+  const g = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo });
+  g("init", "-q", "-b", "main");
+  writeFileSync(join(repo, "README.md"), "hi\n");
+  g("add", "-A");
+  g("commit", "-qm", "init");
+  const home = tempDir();
+  const cfg: Config = { repo, base: "main", cap, timeout: 1, agentArgs: {} };
+  writeJson(paths.config(home), cfg);
+  return { home, cfg };
+}
+
+function withEnv<T>(env: Record<string, string>, fn: () => T): T {
+  Object.assign(process.env, env);
+  try {
+    return fn();
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+  }
+}
+
+const result = async (ref: ThreadRef, turn: number): Promise<Result> => {
+  const file = paths.result(paths.turn(ref.dir, turn));
+  await waitFor(() => existsSync(file), 20_000);
+  return readJson<Result>(file)!;
+};
+
+test("a new thread gets a worktree, runs setup there and resumes its session", async () => {
+  const { home, cfg } = project();
+  const argvLog = join(tempDir(), "argv");
+  const { ref, turn } = withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () =>
+    newThread(home, { ...cfg, setup: "echo ready > setup.txt" }, { title: "Fix the Login bug!", agent: "pi", brief: "Done means: tests pass." }));
+  assert.equal(ref.meta.id, "t1");
+  assert.equal(ref.meta.branch, "pp/t1-fix-the-login-bug");
+  assert.equal((await result(ref, turn)).final, "PELICAN-7");
+  assert.equal(readFileSync(join(ref.meta.worktree!, "setup.txt"), "utf8"), "ready\n");
+  const two = withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () => startTurn(home, cfg, ref, "next"));
+  assert.equal(two, 2);
+  await result(ref, 2);
+  const runs = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
+  assert.equal(runs.length, 2);
+  for (const argv of runs) assert.equal(argv[argv.indexOf("--session-id") + 1], ref.meta.sessionId);
+  assert.match(runs[0]!.at(-1)!, /thread t1[\s\S]*Done means: tests pass\./);
+});
+
+test("one running turn per thread, the cap, and stop", async () => {
+  const { home, cfg } = project(1);
+  const { ref } = withEnv({ FAKE_SLEEP_MS: "60000" }, () => newThread(home, cfg, { title: "slow", agent: "claude", brief: "b", worktree: false }));
+  assert.equal(ref.meta.worktree, undefined);
+  assert.throws(() => startTurn(home, cfg, ref, "again"), /already has a running turn/);
+  assert.throws(() => newThread(home, cfg, { title: "other", agent: "pi", brief: "b" }), /cap of 1/);
+  await waitFor(() => existsSync(paths.pid(paths.turn(ref.dir, 1))));
+  await waitFor(() => readJson<PidFile>(paths.pid(paths.turn(ref.dir, 1)))?.agent !== undefined);
+  assert.match(await stopThread(ref), /stopped/);
+  assert.equal((await result(ref, 1)).error, "stopped by the coordinator");
+  assert.equal(threadStatus(ref).state, "done");
+});
+
+test("close removes only a clean worktree and keeps the branch", async () => {
+  const { home, cfg } = project();
+  const env = { FAKE_FIXTURE: fixture("pi-ok") };
+  const a = withEnv(env, () => newThread(home, cfg, { title: "clean", agent: "pi", brief: "b" }));
+  const b = withEnv(env, () => newThread(home, cfg, { title: "dirty", agent: "pi", brief: "b" }));
+  await result(a.ref, 1);
+  await result(b.ref, 1);
+  writeFileSync(join(b.ref.meta.worktree!, "wip.txt"), "x");
+  assert.match(closeThread(a.ref), /removed, branch pp\/t1-clean kept/);
+  assert.match(closeThread(b.ref), /kept, it has uncommitted changes/);
+  assert.equal(existsSync(a.ref.meta.worktree!), false);
+  assert.equal(existsSync(b.ref.meta.worktree!), true);
+  execFileSync("git", ["rev-parse", "--verify", "pp/t1-clean"], { cwd: cfg.repo, stdio: "ignore" });
+  assert.equal(findThread(home, "t1")?.meta.state, "closed");
+  assert.throws(() => startTurn(home, cfg, findThread(home, "t1")!, "x"), /closed/);
+});
+
+test("the sweep writes a lost result, and kills an orphaned agent at its deadline", async () => {
+  const { home, cfg } = project();
+  const { ref } = withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "a", agent: "pi", brief: "b", worktree: false }));
+  await result(ref, 1);
+  const dead = spawnSync(process.execPath, ["-e", "console.log(process.pid)"], { encoding: "utf8" }).stdout.trim();
+  const orphan = spawnSync(process.execPath, ["-e", "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid)"], { encoding: "utf8" }).stdout.trim();
+  // Turn 2: wrapper and agent gone, output on disk. Turn 3 in a second thread: agent outlived its wrapper.
+  const fake = (r: ThreadRef, n: number, agent: number, deadline: number) => {
+    const dir = paths.turn(r.dir, n);
+    mkdirSync(dir, { recursive: true });
+    writeJson(paths.run(dir), { agent: "pi", argv: [], cwd: dir, sessionId: r.meta.sessionId, deadline, graceMs: 200 });
+    writeJson(paths.pid(dir), { wrapper: Number(dead), wrapperStart: null, agent, agentStart: null });
+    return dir;
+  };
+  const lostDir = fake(ref, 2, Number(dead), Date.now() + 60_000);
+  copyFileSync(fixture("pi-killed"), paths.out(lostDir));
+  const other = withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "b", agent: "pi", brief: "b", worktree: false }));
+  await result(other.ref, 1);
+  const orphanDir = fake(other.ref, 2, Number(orphan), Date.now() + 60_000);
+  assert.deepEqual(await sweepLost(home), [lostDir], "an orphan before its deadline still counts as running");
+  const lost = readJson<Result>(paths.result(lostDir))!;
+  assert.equal(lost.lost, true);
+  assert.match(lost.error ?? "", /^lost/);
+  assert.deepEqual(await sweepLost(home, Date.now() + 120_000), [orphanDir]);
+  assert.equal(readJson<Result>(paths.result(orphanDir))!.timedOut, true);
+  await waitFor(() => !isPidAlive(Number(orphan)));
+});

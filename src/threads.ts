@@ -1,0 +1,192 @@
+// Threads and their turns (design §3.2, §3.3, §4 items 1, 2 and 4). Everything
+// here is synchronous, so tool calls that run in parallel cannot interleave
+// between the cap check and `mkdir turns/<n>`.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { agents, newSessionId } from "./agents.ts";
+import {
+  ensureDir, idNumber, listThreads, listTurns, paths, readJson, writeJson,
+  type AgentName, type Config, type PidFile, type Result, type RunSpec, type ThreadMeta, type ThreadRef,
+} from "./home.ts";
+import { isSameProcess, killTree, workerEnv } from "./proc.ts";
+import { finish, spawnWrapper } from "./pp-run.ts";
+
+export type TurnState = "running" | "done" | "lost";
+
+// A just-spawned wrapper has not written its pid file yet.
+const START_GRACE_MS = 30_000;
+
+const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"]; // from pi-tick worktree.mjs
+
+function git(cwd: string, args: string[]): string {
+  return execFileSync("git", [...NO_HOOKS, ...args], { cwd, env: workerEnv(), encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+}
+
+export function turnState(turnDir: string, now = Date.now()): TurnState {
+  if (existsSync(paths.result(turnDir))) return "done";
+  const pid = readJson<PidFile>(paths.pid(turnDir));
+  if (!pid) return now - statSync(turnDir).mtimeMs < START_GRACE_MS ? "running" : "lost";
+  if (isSameProcess(pid.wrapper, pid.wrapperStart)) return "running";
+  // The wrapper died but the agent still works; the sweep enforces its deadline.
+  if (pid.agent && isSameProcess(pid.agent, pid.agentStart)) return "running";
+  return "lost";
+}
+
+export interface ThreadStatus {
+  turn: number; // 0 before the first turn
+  state: TurnState | "none";
+  result: Result | null;
+}
+
+export function threadStatus(ref: ThreadRef): ThreadStatus {
+  const turn = listTurns(ref.dir).at(-1) ?? 0;
+  if (!turn) return { turn, state: "none", result: null };
+  const dir = paths.turn(ref.dir, turn);
+  return { turn, state: turnState(dir), result: readJson<Result>(paths.result(dir)) };
+}
+
+export function runningCount(home: string): number {
+  return listThreads(home).filter((t) => threadStatus(t).state === "running").length;
+}
+
+export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: string, opts: { timeout?: number; setup?: string } = {}): number {
+  const { meta } = ref;
+  if (meta.state === "closed") throw new Error(`${meta.id} is closed`);
+  const status = threadStatus(ref);
+  if (status.state === "running") throw new Error(`${meta.id} already has a running turn (${status.turn}); wait for its report or pp_stop it`);
+  if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
+  const n = status.turn + 1;
+  const dir = paths.turn(ref.dir, n);
+  ensureDir(paths.turns(ref.dir));
+  mkdirSync(dir); // atomic: the one-turn lock
+  writeFileSync(paths.prompt(dir), message);
+  const spec: RunSpec = {
+    agent: meta.agent,
+    argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, extra: cfg.agentArgs[meta.agent] ?? [] }),
+    cwd: meta.worktree ?? ref.dir,
+    sessionId: meta.sessionId,
+    deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
+    ...(opts.setup ? { setup: opts.setup } : {}),
+  };
+  writeJson(paths.run(dir), spec);
+  spawnWrapper(dir);
+  return n;
+}
+
+export interface NewThread {
+  title: string;
+  agent: AgentName;
+  brief: string;
+  model?: string;
+  repo?: string;
+  base?: string;
+  worktree?: boolean;
+}
+
+const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "thread";
+
+export function workerPrompt(meta: ThreadMeta, brief: string): string {
+  const where = meta.worktree
+    ? `You work in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. Commit your work on this branch; push or open a PR only if the brief says so.`
+    : "You work in a scratch folder, not a code repository.";
+  return [
+    `You are a worker on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
+    where,
+    "Do not leave background tasks running when you finish.",
+    "End every turn with a short summary: what you did, what is left, and any question for the coordinator.",
+    "",
+    "Brief:",
+    brief,
+  ].join("\n");
+}
+
+export function newThread(home: string, cfg: Config, o: NewThread): { ref: ThreadRef; turn: number } {
+  if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
+  if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
+  const n = Math.max(0, ...listThreads(home).map((t) => idNumber(t.meta.id))) + 1;
+  const id = `t${n}`;
+  const slug = slugify(o.title);
+  ensureDir(paths.threads(home));
+  const dir = join(paths.threads(home), `${id}-${slug}`);
+  mkdirSync(dir);
+  const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), sessionId: newSessionId(), state: "open", created: new Date().toISOString() };
+  if (o.worktree !== false) {
+    const repo = resolve(home, o.repo ?? cfg.repo);
+    const base = o.base ?? cfg.base;
+    const worktree = join(dirname(repo), "worktrees", `${basename(repo)}-${id}-${slug}`);
+    const branch = `pp/${id}-${slug}`;
+    const remote = /^([^/]+)\//.exec(base)?.[1];
+    try {
+      if (remote) {
+        try {
+          git(repo, ["fetch", "-q", remote]);
+        } catch {
+          // offline: a stale base is better than no thread
+        }
+      }
+      git(repo, ["worktree", "add", "-q", "-b", branch, worktree, base]);
+    } catch (err) {
+      rmSync(dir, { recursive: true, force: true });
+      throw new Error(`git worktree add failed: ${(err as { stderr?: string }).stderr?.trim() || (err as Error).message}`);
+    }
+    Object.assign(meta, { repo, worktree, branch });
+  }
+  writeJson(paths.meta(dir), meta);
+  writeFileSync(paths.brief(dir), o.brief);
+  const ref = { dir, meta };
+  const turn = startTurn(home, cfg, ref, workerPrompt(meta, o.brief), { ...(meta.worktree && cfg.setup ? { setup: cfg.setup } : {}) });
+  return { ref, turn };
+}
+
+export async function stopThread(ref: ThreadRef): Promise<string> {
+  const { turn, state } = threadStatus(ref);
+  if (state !== "running") return `${ref.meta.id} has no running turn`;
+  const dir = paths.turn(ref.dir, turn);
+  const pid = readJson<PidFile>(paths.pid(dir));
+  if (!pid?.agent) return `${ref.meta.id} turn ${turn} is still starting; try again in a few seconds`;
+  writeFileSync(paths.stopped(dir), "");
+  await killTree(pid.agent, readJson<RunSpec>(paths.run(dir))?.graceMs);
+  return `${ref.meta.id} turn ${turn} stopped; its report follows`;
+}
+
+export function closeThread(ref: ThreadRef): string {
+  const { meta } = ref;
+  if (threadStatus(ref).state === "running") throw new Error(`${meta.id} has a running turn; pp_stop it first`);
+  let note = "no worktree";
+  if (meta.worktree && meta.repo && existsSync(meta.worktree)) {
+    if (git(meta.worktree, ["status", "--porcelain"]).trim()) {
+      note = `worktree kept, it has uncommitted changes: ${meta.worktree}`;
+    } else {
+      git(meta.repo, ["worktree", "remove", meta.worktree]);
+      note = `worktree removed, branch ${meta.branch} kept`;
+    }
+  }
+  writeJson(paths.meta(ref.dir), { ...meta, state: "closed" });
+  return `${meta.id} closed; ${note}`;
+}
+
+// Turns whose wrapper died get their result here (design §4 item 2); an agent
+// that outlived its wrapper is killed at its deadline first. Returns the turn dirs written.
+export async function sweepLost(home: string, now = Date.now()): Promise<string[]> {
+  const written: string[] = [];
+  for (const ref of listThreads(home)) {
+    const { turn, state } = threadStatus(ref);
+    if (!turn || state === "done") continue;
+    const dir = paths.turn(ref.dir, turn);
+    const spec = readJson<RunSpec>(paths.run(dir));
+    if (!spec) continue;
+    const pid = readJson<PidFile>(paths.pid(dir));
+    const wrapperGone = pid ? !isSameProcess(pid.wrapper, pid.wrapperStart) : state === "lost";
+    if (!wrapperGone) continue;
+    let timedOut = false;
+    if (state === "running") {
+      if (now < spec.deadline || !pid?.agent) continue;
+      await killTree(pid.agent, spec.graceMs);
+      timedOut = true;
+    }
+    finish(dir, spec, new Date(statSync(dir).mtimeMs).toISOString(), { lost: true, timedOut });
+    written.push(dir);
+  }
+  return written;
+}
