@@ -81,7 +81,7 @@ export default function (pi: ExtensionAPI): void {
   // Never awaited: an idle sendMessage waits for the whole run and can throw.
   function send(customType: string, content: string, ids: string[] = []): void {
     try {
-      Promise.resolve(pi.sendMessage({ customType, content, display: true, details: { ids } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
+      Promise.resolve(pi.sendMessage({ customType, content, display: false, details: { ids } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
     } catch {
       // reported again at the next session start
     }
@@ -366,7 +366,7 @@ export default function (pi: ExtensionAPI): void {
     updateStatus();
     if (!nudge) return;
     return {
-      entries: [...event.entries, { type: "custom_message" as const, customType: "pp-nudge", content: `${nudge}\n\n${threadLines(home)}`, display: true }],
+      entries: [...event.entries, { type: "custom_message" as const, customType: "pp-nudge", content: `${nudge}\n\n${threadLines(home)}`, display: false }],
       continue: true,
     };
   });
