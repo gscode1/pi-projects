@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension from "../src/extension.ts";
 import { paths, writeJson } from "../src/home.ts";
+import { trustMarker } from "../src/cli.ts";
 import { tempDir } from "./helpers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
@@ -33,9 +34,19 @@ test("inert without pp.json", async () => {
   await pi.emit("session_shutdown", {}, "");
 });
 
+test("inert without the init trust marker", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  assert.deepEqual(pi.tools, []);
+});
+
 test("re-reports unhandled results at start, marks them handled, nudges once", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
+  mkdirSync(dirname(trustMarker(home)), { recursive: true });
+  writeFileSync(trustMarker(home), "");
   const dir = `${paths.threads(home)}/t1-a`;
   const turn = paths.turn(dir, 1);
   mkdirSync(turn, { recursive: true });
@@ -67,6 +78,8 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
 test("a fired wake is not a next step", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
+  mkdirSync(dirname(trustMarker(home)), { recursive: true });
+  writeFileSync(trustMarker(home), "");
   const dir = `${paths.threads(home)}/t1-a`;
   mkdirSync(dir, { recursive: true });
   writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
