@@ -29,7 +29,7 @@ function fakePi() {
   const status: string[] = [];
   let widget: string[] = [];
   const labels: string[] = [];
-  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t: string) => void status.push(t), setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t: string) => void status.push(t), setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
   return { emit, tools, sent, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
@@ -142,7 +142,7 @@ test("empty thinking label, working marker from submit to agent_end, per-thread 
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
   assert.deepEqual(pi.labels, [""]);
-  assert.deepEqual(pi.rows(), ["a running 3 min"]);
+  assert.deepEqual(pi.rows(), ["a · running · 3 min"]);
   assert.equal(pi.status.at(-1), "pp: quiet");
   await pi.emit("input", { text: "hi", source: "interactive" }, home);
   assert.equal(pi.status.at(-1), "pp: working…");
