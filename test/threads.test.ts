@@ -24,10 +24,10 @@ function project(cap = 3): { home: string; cfg: Config } {
   return { home, cfg };
 }
 
-function withEnv<T>(env: Record<string, string>, fn: () => T): T {
+async function withEnv<T>(env: Record<string, string>, fn: () => T | Promise<T>): Promise<T> {
   Object.assign(process.env, env);
   try {
-    return fn();
+    return await fn();
   } finally {
     for (const k of Object.keys(env)) delete process.env[k];
   }
@@ -42,28 +42,28 @@ const result = async (ref: ThreadRef, turn: number): Promise<Result> => {
 test("a new thread gets a worktree, runs setup there and resumes its session", async () => {
   const { home, cfg } = project();
   const argvLog = join(tempDir(), "argv");
-  const { ref, turn } = withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () =>
+  const { ref, turn } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () =>
     newThread(home, { ...cfg, setup: "echo ready > setup.txt" }, { title: "Fix the Login bug!", agent: "pi", brief: "Done means: tests pass." }));
   assert.equal(ref.meta.id, "t1");
   assert.equal(ref.meta.branch, "pp/t1-fix-the-login-bug");
   assert.equal((await result(ref, turn)).final, "PELICAN-7");
   assert.equal(readFileSync(join(ref.meta.worktree!, "setup.txt"), "utf8"), "ready\n");
-  const two = withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () => startTurn(home, cfg, ref, "next"));
+  const two = await withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () => startTurn(home, cfg, ref, "next"));
   assert.equal(two, 2);
   await result(ref, 2);
   const runs = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
   assert.equal(runs.length, 2);
   for (const argv of runs) assert.equal(argv[argv.indexOf("--session-id") + 1], ref.meta.sessionId);
   assert.match(runs[0]!.at(-1)!, /thread t1[\s\S]*Done means: tests pass\./);
-  assert.throws(() => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", base: "--upload-pack=touch /tmp/x" }), /not a plain ref name/);
+  await assert.rejects(() => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", base: "--upload-pack=touch /tmp/x" }), /not a plain ref name/);
 });
 
 test("one running turn per thread, the cap, and stop", async () => {
   const { home, cfg } = project(1);
-  const { ref } = withEnv({ FAKE_SLEEP_MS: "60000" }, () => newThread(home, cfg, { title: "slow", agent: "claude", brief: "b", worktree: false }));
+  const { ref } = await withEnv({ FAKE_SLEEP_MS: "60000" }, () => newThread(home, cfg, { title: "slow", agent: "claude", brief: "b", worktree: false }));
   assert.equal(ref.meta.worktree, undefined);
   assert.throws(() => startTurn(home, cfg, ref, "again"), /already has a running turn/);
-  assert.throws(() => newThread(home, cfg, { title: "other", agent: "pi", brief: "b" }), /cap of 1/);
+  await assert.rejects(() => newThread(home, cfg, { title: "other", agent: "pi", brief: "b" }), /cap of 1/);
   await waitFor(() => existsSync(paths.pid(paths.turn(ref.dir, 1))));
   await waitFor(() => readJson<PidFile>(paths.pid(paths.turn(ref.dir, 1)))?.agent !== undefined);
   assert.match(await stopThread(ref), /stopped/);
@@ -74,13 +74,13 @@ test("one running turn per thread, the cap, and stop", async () => {
 test("close removes only a clean worktree and keeps the branch", async () => {
   const { home, cfg } = project();
   const env = { FAKE_FIXTURE: fixture("pi-ok") };
-  const a = withEnv(env, () => newThread(home, cfg, { title: "clean", agent: "pi", brief: "b" }));
-  const b = withEnv(env, () => newThread(home, cfg, { title: "dirty", agent: "pi", brief: "b" }));
+  const a = await withEnv(env, () => newThread(home, cfg, { title: "clean", agent: "pi", brief: "b" }));
+  const b = await withEnv(env, () => newThread(home, cfg, { title: "dirty", agent: "pi", brief: "b" }));
   await result(a.ref, 1);
   await result(b.ref, 1);
   writeFileSync(join(b.ref.meta.worktree!, "wip.txt"), "x");
-  assert.match(closeThread(a.ref), /removed, branch pp\/t1-clean kept/);
-  assert.match(closeThread(b.ref), /kept, it has uncommitted changes/);
+  assert.match(await closeThread(a.ref), /removed, branch pp\/t1-clean kept/);
+  assert.match(await closeThread(b.ref), /kept, it has uncommitted changes/);
   assert.equal(existsSync(a.ref.meta.worktree!), false);
   assert.equal(existsSync(b.ref.meta.worktree!), true);
   execFileSync("git", ["rev-parse", "--verify", "pp/t1-clean"], { cwd: cfg.repo, stdio: "ignore" });
@@ -90,7 +90,7 @@ test("close removes only a clean worktree and keeps the branch", async () => {
 
 test("the sweep writes a lost result, and kills an orphaned agent at its deadline", async () => {
   const { home, cfg } = project();
-  const { ref } = withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "a", agent: "pi", brief: "b", worktree: false }));
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "a", agent: "pi", brief: "b", worktree: false }));
   await result(ref, 1);
   const dead = spawnSync(process.execPath, ["-e", "console.log(process.pid)"], { encoding: "utf8" }).stdout.trim();
   const orphan = spawnSync(process.execPath, ["-e", "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid)"], { encoding: "utf8" }).stdout.trim();
@@ -104,7 +104,7 @@ test("the sweep writes a lost result, and kills an orphaned agent at its deadlin
   };
   const lostDir = fake(ref, 2, Number(dead), Date.now() + 60_000);
   copyFileSync(fixture("pi-killed"), paths.out(lostDir));
-  const other = withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "b", agent: "pi", brief: "b", worktree: false }));
+  const other = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "b", agent: "pi", brief: "b", worktree: false }));
   await result(other.ref, 1);
   const orphanDir = fake(other.ref, 2, Number(orphan), Date.now() + 60_000);
   assert.deepEqual(await sweepLost(home), [lostDir], "an orphan before its deadline still counts as running");

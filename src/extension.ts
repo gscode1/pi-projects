@@ -139,7 +139,7 @@ export default function (pi: ExtensionAPI): void {
         worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo" })),
       }),
       async execute(_id, p) {
-        const { ref, turn } = newThread(home!, cfg(), { ...p, agent: p.agent as AgentName });
+        const { ref, turn } = await newThread(home!, cfg(), { ...p, agent: p.agent as AgentName });
         const where = ref.meta.worktree ? `worktree ${ref.meta.worktree}, branch ${ref.meta.branch}` : "no worktree";
         return done(`${ref.meta.id} created (${where}); turn ${turn} running. Its report will arrive by itself.`);
       },
@@ -210,7 +210,7 @@ export default function (pi: ExtensionAPI): void {
       description: "Mark the thread closed and drop its pending wakes. Its worktree is removed only if clean; the branch is kept.",
       parameters: Type.Object({ thread: Type.String() }),
       async execute(_id, p) {
-        const note = closeThread(thread(p.thread));
+        const note = await closeThread(thread(p.thread));
         // A closed thread has no next step to wake for.
         markHandled(home!, listWakes(home!).filter((w) => w.wake.thread === p.thread).map((w) => w.id));
         return done(note);
