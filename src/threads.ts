@@ -148,7 +148,7 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   const slug = slugify(o.title);
   const dir = join(paths.threads(home), `${id}-${slug}`);
   mkdirSync(dir);
-  const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), sessionId: o.agent === "agy" ? "" : newSessionId(), state: "open", created: new Date().toISOString() };
+  const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), ...(o.thinking ? { thinking: o.thinking as Thinking } : {}), sessionId: o.agent === "agy" ? "" : newSessionId(), state: "open", created: new Date().toISOString() };
   if (o.worktree !== false) {
     const repo = resolve(home, o.repo ?? cfg.repo);
     const worktree = join(dirname(repo), "worktrees", `${basename(repo)}-${id}-${slug}`);
