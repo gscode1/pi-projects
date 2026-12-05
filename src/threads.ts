@@ -52,6 +52,9 @@ export function runningCount(home: string): number {
   return listThreads(home).filter((t) => threadStatus(t).state === "running").length;
 }
 
+// The first prompt carries the full report rule (workerPrompt); follow-ups get this reminder.
+const REPORT_REMINDER = "End with a short report: at most 15 lines, outcome first; put long detail in a file and give its path.";
+
 export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: string, opts: { timeout?: number } = {}): number {
   const { meta } = ref;
   if (meta.state === "closed") throw new Error(`${meta.id} is closed`);
@@ -59,6 +62,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   if (status.state === "running") throw new Error(`${meta.id} already has a running turn (${status.turn}); wait for its report or pp_stop it`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   const n = status.turn + 1;
+  if (n > 1) message = `${message}\n\n${REPORT_REMINDER}`;
   const dir = paths.turn(ref.dir, n);
   ensureDir(paths.turns(ref.dir));
   mkdirSync(dir); // atomic: the one-turn lock
@@ -96,7 +100,7 @@ export function workerPrompt(meta: ThreadMeta, brief: string): string {
     `You are a worker on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
     where,
     "Do not leave background tasks running when you finish.",
-    "End every turn with a short summary: what you did, what is left, and any question for the coordinator.",
+    "End every turn with a short report, at most 15 lines and well under 4000 characters (longer is cut off): the outcome first, then what is not done or not verified, then any question for the coordinator. Put long detail in a file in the worktree and give its path.",
     "",
     "Brief:",
     brief,
