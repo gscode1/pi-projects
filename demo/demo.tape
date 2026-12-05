@@ -1,5 +1,5 @@
 # README demo: one coordinator chat (Opus), two workers (claude and agy) in their own worktrees.
-# Setup: ~/demo/pi-projects is a fresh clone with `pi-projects init` run; its .pp has a short
+# Setup: ~/demo/pi-projects is a fresh clone with `pi-projects init` run; its .pp has demo/pp-AGENTS.md as
 # AGENTS.md (terse replies, tiny demo briefs), .pi/settings.json picks anthropic/claude-opus-5-5
 # for the coordinator, and pp.json agentArgs pick fast worker models. /tmp/ppdemo/bin/pi-projects
 # wraps this build's dist/cli.js. The real path (not /tmp) keeps the footer at ~/demo/....
@@ -50,7 +50,12 @@ Sleep 3s
 
 # Workers finish and report by themselves; CI on the PRs turns green (PR dots poll every minute).
 Hide
+Wait+Screen@20m /of \d met/
+Sleep 5s
+Show
+Sleep 3500ms
+Hide
 Wait+Screen@20m /of \d met[\s\S]*of \d met/
 Sleep 150s
 Show
-Sleep 7s
+Sleep 9s
