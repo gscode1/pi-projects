@@ -320,10 +320,10 @@ export default function (pi: ExtensionAPI): void {
   // Registered at load; inert (default rendering) until session_start finds a project home.
   pi.registerToolRenderer((_name, next) => (home ? hiddenRenderers() : next()));
 
-  // `/pp thread [id]` or ctrl+q shows a thread's current or last turn, live and read-only: nothing reaches the conversation.
-  async function watch(c: ExtensionContext, args = "thread"): Promise<void> {
-    const [sub, id] = args.trim().split(/\s+/);
-    if (!home || c.mode !== "tui" || sub !== "thread") return c.ui.notify(home ? "usage: /pp thread [id]" : "pp: not active in this session", "warning");
+  // `/pp [thread [id]]` or ctrl+q shows a thread's current or last turn, live and read-only: nothing reaches the conversation.
+  async function watch(c: ExtensionContext, args = ""): Promise<void> {
+    const id = args.trim().replace(/^threads?(\s+|$)/, "") || undefined; // the operator rarely knows ids: `thread` is optional, `threads` works too
+    if (!home || c.mode !== "tui") return c.ui.notify("pp: not active in this session", "warning");
     const threads = listThreads(home).filter((t) => t.meta.state === "open");
     if (!id && !threads.length) return c.ui.notify("pp: no open threads", "warning");
     const pick = id ?? (threads.length === 1 ? threads[0]!.meta.id : (await c.ui.select("Watch thread", threads.map((t) => `${t.meta.id} · ${oneLine(t.meta.title)} · ${t.meta.agent} · ${threadStatus(t).state}`)))?.split(" ")[0]);
@@ -355,8 +355,9 @@ export default function (pi: ExtensionAPI): void {
       };
     });
   }
-  pi.registerCommand("pp", { description: "thread [id]: watch a thread's current or last turn (Tab next thread, Esc closes)", handler: (args, c) => watch(c, args) });
-  pi.registerShortcut("ctrl+q", { description: "Watch a thread (/pp thread)", handler: (c) => watch(c) });
+  const ids = (prefix: string) => (home ? listThreads(home).filter((t) => t.meta.state === "open").map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) })).filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix)) : null);
+  pi.registerCommand("pp", { description: "[thread [id]]: pick an open thread and watch its current or last turn (Tab next thread, Esc closes)", getArgumentCompletions: ids, handler: (args, c) => watch(c, args) });
+  pi.registerShortcut("ctrl+q", { description: "Watch a thread (/pp)", handler: (c) => watch(c) });
 
   pi.on("session_start", async (_e, c) => {
     clearInterval(timer);

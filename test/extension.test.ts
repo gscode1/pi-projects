@@ -17,10 +17,11 @@ function fakePi() {
   const run = new Map<string, (id: string, p: unknown) => Promise<{ content: { text: string }[] }>>();
   const sent: { customType: string; content: string; details: { ids: string[] } }[] = [];
   const shortcuts = new Map<string, (ctx: unknown) => Promise<void>>();
+  let command = { getArgumentCompletions: (_prefix: string): { value: string; label: string; description: string }[] | null => null, handler: async (_args: string, _ctx: unknown) => {} };
   const api = {
     on: (name: string, h: Handler) => void handlers.set(name, h),
     registerToolRenderer: () => {},
-    registerCommand: () => {},
+    registerCommand: (_name: string, c: typeof command) => void (command = c),
     registerShortcut: (key: string, s: { handler: (ctx: unknown) => Promise<void> }) => void shortcuts.set(key, s.handler),
     registerTool: (t: { name: string; execute: (id: string, p: unknown) => Promise<{ content: { text: string }[] }> }) => {
       tools.push(t.name);
@@ -34,7 +35,7 @@ function fakePi() {
   const labels: string[] = [];
   const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
-  return { emit, tools, sent, shortcuts, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
+  return { emit, tools, sent, shortcuts, command: () => command, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
 
 test("inert without pp.json", async () => {
@@ -153,7 +154,7 @@ test("empty thinking label, per-thread row, no routine status line", async () =>
   await pi.emit("session_shutdown", {}, home);
 });
 
-test("ctrl+q opens the thread viewer on the picked thread, Tab moves to the next open one, Esc closes", async () => {
+test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to the next open one, Esc closes", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
   mkdirSync(dirname(trustMarker(home)), { recursive: true });
@@ -178,6 +179,11 @@ test("ctrl+q opens the thread viewer on the picked thread, Tab moves to the next
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { select: async (_title: string, rows: string[]) => rows[1], custom } });
   assert.deepEqual(heads, ["t3 · title t3 · pi · turn 0 none", "t3 · title t3 · pi · turn 0 none", "t1 · title t1 · pi · turn 0 none", "t3 · title t3 · pi · turn 0 none"]);
   assert.equal(closed, 1);
+  const pp = pi.command();
+  assert.deepEqual(pp.getArgumentCompletions("thread t"), [{ value: "thread t1", label: "t1", description: "title t1" }, { value: "thread t3", label: "t3", description: "title t3" }]);
+  assert.deepEqual(pp.getArgumentCompletions("t3"), [{ value: "thread t3", label: "t3", description: "title t3" }]);
+  for (const args of ["", "threads", "thread t1", "t1"]) await pp.handler(args, { mode: "tui", ui: { select: async (_title: string, rows: string[]) => rows[0], custom: async () => void heads.push(args) } });
+  assert.deepEqual(heads.slice(4), ["", "threads", "thread t1", "t1"]);
   for (const id of ["t1", "t3"]) writeJson(paths.meta(`${paths.threads(home)}/${id}-a`), { id, title: "", agent: "pi", sessionId: "s", state: "closed", created: "" });
   const notes: string[] = [];
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { notify: (m: string) => void notes.push(m) } });
