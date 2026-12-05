@@ -104,6 +104,9 @@ export function workerPrompt(meta: ThreadMeta, brief: string): string {
 export function newThread(home: string, cfg: Config, o: NewThread): { ref: ThreadRef; turn: number } {
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
+  // base comes from a tool argument: a leading "-" would be read as a git option.
+  const base = o.base ?? cfg.base;
+  if (!/^[\w.][\w./-]*$/.test(base) || base.includes("..")) throw new Error(`base ${JSON.stringify(base)} is not a plain ref name`);
   const n = Math.max(0, ...listThreads(home).map((t) => idNumber(t.meta.id))) + 1;
   const id = `t${n}`;
   const slug = slugify(o.title);
@@ -113,7 +116,6 @@ export function newThread(home: string, cfg: Config, o: NewThread): { ref: Threa
   const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), sessionId: newSessionId(), state: "open", created: new Date().toISOString() };
   if (o.worktree !== false) {
     const repo = resolve(home, o.repo ?? cfg.repo);
-    const base = o.base ?? cfg.base;
     const worktree = join(dirname(repo), "worktrees", `${basename(repo)}-${id}-${slug}`);
     const branch = `pp/${id}-${slug}`;
     const remote = /^([^/]+)\//.exec(base)?.[1];
