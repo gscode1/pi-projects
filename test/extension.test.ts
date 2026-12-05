@@ -16,6 +16,7 @@ function fakePi() {
   const sent: { customType: string; content: string; details: { ids: string[] } }[] = [];
   const api = {
     on: (name: string, h: Handler) => void handlers.set(name, h),
+    registerToolRenderer: () => {},
     registerTool: (t: { name: string }) => void tools.push(t.name),
     sendMessage: (m: (typeof sent)[number]) => void sent.push(m),
   };
