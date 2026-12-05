@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { after } from "node:test";
 
 export function tempDir(): string {
@@ -16,3 +17,14 @@ export async function waitFor(cond: () => boolean, ms = 10000): Promise<void> {
     await new Promise((r) => setTimeout(r, 50));
   }
 }
+
+// A temp bin dir with the fake agent as `pi` and `claude`, put first on PATH.
+export function fakeAgentsOnPath(): string {
+  const bin = tempDir();
+  const fake = fileURLToPath(new URL("./fake-agent.mjs", import.meta.url));
+  for (const name of ["pi", "claude"]) symlinkSync(fake, join(bin, name));
+  process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+  return bin;
+}
+
+export const fixture = (name: string): string => fileURLToPath(new URL(`./fixtures/${name}.jsonl`, import.meta.url));
