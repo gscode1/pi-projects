@@ -61,6 +61,8 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
 export async function runTurn(turnDir: string): Promise<void> {
   const spec = readJson<RunSpec>(paths.run(turnDir));
   if (!spec) throw new Error(`${paths.run(turnDir)} missing`);
+  // A wrapper that started after the start grace was already reported lost; a late agent would fork the session.
+  if (existsSync(paths.result(turnDir))) return;
   const startedAt = new Date().toISOString();
   const out = openSync(paths.out(turnDir), "a");
   // The setup command runs in the same process, which then becomes the agent,
