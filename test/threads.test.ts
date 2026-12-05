@@ -222,6 +222,7 @@ test("a new thread's branch does not track the base, so a plain push targets its
   const out = spawnSync("git", ["config", "--get", `branch.${ref.meta.branch}.merge`], { cwd: cfg.repo, encoding: "utf8" });
   assert.equal(out.stdout, "");
   assert.match(briefPrompt(ref.meta, "b"), /git push -u origin HEAD/);
+  assert.match(briefPrompt(ref.meta, "b"), /do not edit or commit it/);
 });
 
 test("a failed thread creation keeps a branch that already existed", async () => {
