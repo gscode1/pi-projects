@@ -29,11 +29,16 @@ test("isSameProcess detects a different start time", () => {
   const start = processStart(process.pid);
   assert.ok(start);
   assert.equal(isSameProcess(process.pid, start), true);
+  const tz = process.env.TZ; // a time zone change (travel) must not make a live process look new
+  process.env.TZ = "Asia/Tokyo";
+  try { assert.equal(isSameProcess(process.pid, start), true); } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
   assert.equal(isSameProcess(process.pid, "Thu Jan  1 00:00:00 1970"), false);
   assert.equal(isPidAlive(2 ** 22 + 12345), false);
 });
 
-test("agentEnv drops agent nesting and git location variables", () => {
-  const env = agentEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", PI_CODING_AGENT_DIR: "y", GIT_DIR: "z" });
-  assert.deepEqual(env, { PATH: "/bin", GIT_TERMINAL_PROMPT: "0" });
+test("agentEnv drops agent nesting and git location variables, keeps logins and config locations", () => {
+  const kept = { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "t", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", PI_CODING_AGENT_DIR: "d", PI_CODING_AGENT_SESSION_DIR: "s" };
+  const dropped = ["CLAUDECODE", "AI_AGENT", "PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_X_FILE_DESCRIPTOR", "PI_CODING_AGENT_OTHER", "GIT_DIR"];
+  const env = agentEnv({ ...kept, ...Object.fromEntries(dropped.map((k) => [k, "x"])) });
+  assert.deepEqual(env, { ...kept, GIT_TERMINAL_PROMPT: "0" });
 });

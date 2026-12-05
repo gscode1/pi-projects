@@ -48,6 +48,11 @@ test("argv: unattended flags, protected prompt, claude resumes only an existing 
   mkdirSync(join(home, ".claude", "projects", "-some-worktree"), { recursive: true });
   writeFileSync(join(home, ".claude", "projects", "-some-worktree", "abc.jsonl"), "");
   assert.equal(claudeSessionExists("abc", home), true);
+  const config = tempDir(); // CLAUDE_CONFIG_DIR replaces ~/.claude
+  assert.equal(claudeSessionExists("abc", home, config), false);
+  mkdirSync(join(config, "projects", "-w"), { recursive: true });
+  writeFileSync(join(config, "projects", "-w", "abc.jsonl"), "");
+  assert.equal(claudeSessionExists("abc", home, config), true);
 });
 
 test("research threads switch off the AGENTS.md and CLAUDE.md of the home and its parents", () => {
