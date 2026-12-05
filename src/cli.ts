@@ -55,8 +55,8 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
   const inRepo = !relative(resolve(repo), resolve(dir)).startsWith("..");
   mkdirSync(resolve(dir, "memory"), { recursive: true });
   writeFileSync(paths.config(dir), JSON.stringify({ repo: inRepo ? relative(resolve(dir), resolve(repo)) : resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {}, coordinatorExtensions: CONFIG_DEFAULTS.coordinatorExtensions }, null, 2) + "\n");
-  // Tracked with the code, so ignore what is per machine: thread meta (worktree paths, session ids) and turns, wakes, the lock.
-  for (const [name, body] of [["AGENTS.md", agentsMd(inRepo ? "the repo that contains this folder" : resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/\nwakes/\ncoordinator.lock*\n"]] as const) {
+  // An allow-list: git tracks only what the operator writes. What the coordinator writes (NOW.md, memory) and machine state stay local.
+  for (const [name, body] of [["AGENTS.md", agentsMd(inRepo ? "the repo that contains this folder" : resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "# Git tracks only the files listed here; the rest of this folder stays on this machine.\n# To commit memory too, add the lines: !MEMORY.md  !memory/  !memory/**\n# To keep everything private, make `*` the only line.\n*\n!.gitignore\n!pp.json\n!AGENTS.md\n!.pi/\n!.pi/settings.json\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
   // Project settings apply only to the coordinator (cwd = home); thread agents run in their own worktrees.
