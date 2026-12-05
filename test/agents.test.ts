@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { agents, claudeSessionExists } from "../src/agents.ts";
 import { fixture, tempDir } from "./helpers.ts";
 
-const parse = (agent: "pi" | "claude", name: string) => agents[agent].parse(readFileSync(fixture(name), "utf8"));
+const parse = (agent: "pi" | "claude" | "agy", name: string) => agents[agent].parse(readFileSync(fixture(name), "utf8"));
 
 test("pi: final text, usage and a model error despite exit 0", () => {
   const ok = parse("pi", "pi-ok");
@@ -55,4 +55,19 @@ test("research threads switch off the AGENTS.md and CLAUDE.md of the home and it
   assert.ok(agents.pi.argv(o).includes("--no-context-files"));
   assert.deepEqual(agents.claude.argv(o).slice(0, 3), ["env", "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", "claude"]);
   assert.ok(!agents.pi.argv({ ...o, noContext: false }).includes("--no-context-files"));
+});
+
+test("agy: -p last, thread model and effort after agentArgs, --conversation only once the id is known", () => {
+  const first = agents.agy.argv({ sessionId: "", prompt: "-x", model: "m", thinking: "high", extra: ["--effort", "low"] });
+  assert.deepEqual(first.slice(-8), ["--effort", "low", "--model", "m", "--effort", "high", "-p", " -x"]);
+  assert.ok(!first.includes("--conversation") && first.includes("--dangerously-skip-permissions"));
+  assert.deepEqual(agents.agy.argv({ sessionId: "c1", prompt: "p", extra: [] }).slice(-4), ["--conversation", "c1", "-p", "p"]);
+});
+
+test("agy: answer, error and the id of a killed run", () => {
+  const ok = parse("agy", "agy-ok");
+  assert.deepEqual([ok.final, ok.error, ok.completed, ok.sessionId, ok.usage], ["MANGO-3", null, true, "c0ffee-1", { input: 150, output: 15 }]);
+  assert.match(parse("agy", "agy-error").error ?? "", /not found/);
+  const killed = parse("agy", "agy-killed");
+  assert.deepEqual([killed.completed, killed.sessionId], [false, "c0ffee-2"]);
 });

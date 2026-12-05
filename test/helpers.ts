@@ -18,11 +18,11 @@ export async function waitFor(cond: () => boolean, ms = 10000): Promise<void> {
   }
 }
 
-// A temp bin dir with the fake agent as `pi` and `claude`, put first on PATH.
+// A temp bin dir with the fake agent as `pi`, `claude` and `agy`, put first on PATH.
 export function fakeAgentsOnPath(): string {
   const bin = tempDir();
   const fake = fileURLToPath(new URL("./fake-agent.mjs", import.meta.url));
-  for (const name of ["pi", "claude"]) symlinkSync(fake, join(bin, name));
+  for (const name of ["pi", "claude", "agy"]) symlinkSync(fake, join(bin, name));
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
   return bin;
 }

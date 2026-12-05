@@ -209,3 +209,23 @@ test("a failed thread creation keeps a branch that already existed", async () =>
   await assert.rejects(newThread(home, cfg, { title: "t", agent: "pi", brief: "b" }), /worktree add failed/);
   assert.equal(g("rev-parse", "pp/t1-t"), tip);
 });
+
+test("agy: the conversation id from init is kept even when the first turn is killed, and used on turn 2", async () => {
+  const { home, cfg } = project();
+  const argvLog = join(tempDir(), "argv");
+  await assert.rejects(() => newThread(home, cfg, { title: "r", agent: "agy", brief: "b", worktree: false }), /use pi or claude/);
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("agy-killed"), FAKE_SLEEP_MS: "60000", FAKE_ARGV: argvLog }, async () => {
+    const t = await newThread(home, cfg, { title: "a", agent: "agy", brief: "b" });
+    await waitFor(() => readJson<PidFile>(paths.pid(paths.turn(t.ref.dir, 1)))?.agent !== undefined);
+    await waitFor(() => existsSync(argvLog));
+    await stopThread(t.ref);
+    return t;
+  });
+  assert.equal((await result(ref, 1)).sessionId, "c0ffee-2");
+  assert.equal(readJson<{ sessionId: string }>(paths.meta(ref.dir))?.sessionId, "c0ffee-2");
+  await withEnv({ FAKE_FIXTURE: fixture("agy-ok"), FAKE_ARGV: argvLog }, () => startTurn(home, cfg, findThread(home, "t1")!, "next"));
+  assert.equal((await result(ref, 2)).final, "MANGO-3");
+  const runs = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
+  assert.ok(!runs[0]!.includes("--conversation"));
+  assert.equal(runs[1]![runs[1]!.indexOf("--conversation") + 1], "c0ffee-2");
+});
