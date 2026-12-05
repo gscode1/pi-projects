@@ -4,6 +4,8 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after } from "node:test";
 
+process.env.PP_NO_GH = "1"; // no test may call the real gh
+
 export function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "pp-test-"));
   after(() => rmSync(dir, { recursive: true, force: true }));

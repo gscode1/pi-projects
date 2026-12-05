@@ -87,7 +87,7 @@ Non-goals for v1:
   - Its thread lines (not `NOW.md`, which is already in the section) are also appended to every poller report and settle nudge, because pi 1.8 does not fire `before_agent_start` for follow-ups queued while streaming or for settle continuations (both go through `agent.continue()`).
   - Reports and nudges are sent with `display: false`: the operator sees only the coordinator's replies; the model still gets the content and the turn still starts (pi `sendCustomMessage`/`convertToLlm` ignore `display`).
   - It is a snapshot from run start; tool results (`pp_send`, `pp_status`) are newer, and the prompt says so.
-- **UI:** one status line, refreshed by the poller with no model call: open threads with state and turn age, then due wakes ("pp: t14 running 3m · t15 idle · 1 wake due"). It starts with "working…" from the moment the operator submits (`input` event) until `agent_end`, so there is an acknowledgement before pi's own loader appears and no chat message per turn. `hideThinkingBlock` leaves a permanent "Thinking..." label in chat; the extension sets the label to "" (`ui.setHiddenThinkingLabel`), which pi 1.8.0 renders as nothing, not even a blank line. Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
+- **UI:** one status line, refreshed by the poller with no model call: open threads with state and turn age, then due wakes ("pp: t14 running 3m · t15 idle · 1 wake due"). It starts with "working…" from the moment the operator submits (`input` event) until `agent_end`, so there is an acknowledgement before pi's own loader appears and no chat message per turn. `hideThinkingBlock` leaves a permanent "Thinking..." label in chat; the extension sets the label to "" (`ui.setHiddenThinkingLabel`), which pi 1.8.0 renders as nothing, not even a blank line. Each thread also shows its GitHub PR number and a coloured CI dot (red failed, yellow running, green passed; "draft", "merged", "closed" in words), from one `gh pr list` per repo every 60 s in the background; without `gh`, a login or a GitHub remote it shows nothing. Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
 - **Usage:** deferred. The turn's tokens and cost are in `result.json`; `pi.appendUsage` and project totals come later if wanted.
 
 ### 3.3 Worker turns (`pp-run`)
@@ -184,7 +184,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 1,650 lines of source, including the copied helpers, and about 800 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 1,700 lines of source, including the copied helpers, and about 825 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -227,3 +227,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 11. Test budget raised from about 500 to about 800 lines; source stays at about 1,500 (operator, 2026-12-05). The tests grew from bug fixes worth keeping.
 12. Source budget raised from about 1,500 to about 1,600 lines; tests stay at about 800 (operator, 2026-12-05). The source grew from bug fixes.
 13. agy added as a third worker; its conversation id comes from the `init` event so a killed first turn keeps it. Research threads (no worktree) are refused for agy, which cannot ignore context files. Source budget raised from about 1,600 to about 1,650 lines; tests stay at about 800 (operator, 2026-12-05).
+14. PR/CI status in the footer is built in with `gh`, held in memory only (no files, not in `renderState` or reports, so §4 item 6 is unchanged); errors clear it silently and retry after 10 min. Source budget raised to about 1,700 lines and tests to about 825 (operator, 2026-12-05).
