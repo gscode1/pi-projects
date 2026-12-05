@@ -14,11 +14,12 @@ Needs Node 24+, pi 1.8.0 and, for claude workers, Claude Code, each logged in.
 
 ```sh
 npm install && npm run build
-node dist/cli.js init ~/projects/myapp --repo ~/code/myapp      # creates the project home
-node dist/cli.js chat ~/projects/myapp --model <provider/model>  # the coordinator (pi args pass through)
+cd ~/code/myapp
+node <pi-projects>/dist/cli.js init                              # creates the project home in .pp (untracked)
+node <pi-projects>/dist/cli.js chat --model <provider/model>     # the coordinator (pi args pass through)
 ```
 
-The project home holds `pp.json` (`repo`, `base`, `setup`, `cap`, `timeout` in minutes, `agentArgs`), `AGENTS.md` (your instructions), `MEMORY.md`, `NOW.md` and `threads/`. Watch a worker live with `tail -f threads/<thread>/turns/<n>/out.jsonl`.
+For a project spanning several repos, give `init` a folder and `--repo` for the main one. The project home holds `pp.json` (`repo`, `base`, `setup`, `cap`, `timeout` in minutes, `agentArgs`), `AGENTS.md` (your instructions), `MEMORY.md`, `NOW.md` and `threads/`. Watch a worker live with `tail -f threads/<thread>/turns/<n>/out.jsonl`.
 
 The previous, much larger attempt lives at [gscode1/pi-projects-old](https://github.com/gscode1/pi-projects-old).
 

@@ -1,54 +1,89 @@
 #!/usr/bin/env node
-// pi-projects init <dir> --repo <path> [--base <ref>] | pi-projects chat [dir] [pi args...]
+// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...]
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DEFAULTS, isHome, paths } from "./home.ts";
 
+const HOME_DIR = ".pp";
 const EXTENSION = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./extension.ts" : "./extension.js", import.meta.url));
 
-const AGENTS_MD = `# Project instructions
+const agentsMd = (repo: string): string => `# Project instructions
 
 Operator-owned. The coordinator reads this file at every start.
 
 ## Project
 
-(What this project is, who it is for, where the code lives.)
+(What this project is and who it is for.)
+
+## Code
+
+The code is in ${repo}. Its own AGENTS.md (if any) is written for workers and is kept out of your prompt: read it when you brief a worker or judge a report (checks, git workflow, merge rules), but do not follow its coding instructions yourself.
 
 ## Rules
 
 - Merging a PR needs the operator's OK.
 `;
 
+function gitTop(cwd: string): string | null {
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+// A home inside the repo (the default <repo>/.pp) stays untracked without a commit:
+// info/exclude is shared by all worktrees, so .pp never reaches a worker's checkout.
+function exclude(repo: string, dir: string): void {
+  const rel = relative(repo, dir);
+  if (!rel || rel.startsWith("..")) return;
+  const file = resolve(repo, spawnSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: repo, encoding: "utf8" }).stdout.trim());
+  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  if (!text.split("\n").includes(`/${rel}/`)) {
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, `${text && !text.endsWith("\n") ? "\n" : ""}/${rel}/\n`);
+  }
+}
+
 export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.base): void {
   if (isHome(dir)) throw new Error(`${dir} is already a project home`);
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
   mkdirSync(resolve(dir, "memory"), { recursive: true });
   writeFileSync(paths.config(dir), JSON.stringify({ repo: resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {} }, null, 2) + "\n");
-  for (const [name, body] of [["AGENTS.md", AGENTS_MD], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nwakes/\n"]] as const) {
+  for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nwakes/\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
+  exclude(resolve(repo), resolve(dir));
   if (!existsSync(resolve(dir, ".git"))) spawnSync("git", ["init", "-q"], { cwd: dir });
 }
+
+// The home to chat in: the given dir, the cwd if it is one, else <repo>/.pp.
+export function findHome(cwd: string, dir?: string): string {
+  if (dir) return resolve(cwd, dir);
+  if (isHome(cwd)) return cwd;
+  const top = gitTop(cwd);
+  return top ? join(top, HOME_DIR) : cwd;
+}
+
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
   if (cmd === "init") {
     const at = (flag: string) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
-    const dir = resolve(rest.find((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--")) ?? ".");
-    const repo = at("--repo");
-    if (!repo) throw new Error("usage: pi-projects init [dir] --repo <path> [--base origin/main]");
+    const dirArg = rest.find((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--"));
+    const repo = at("--repo") ?? gitTop(process.cwd());
+    if (!repo) throw new Error(`not in a git repository; ${USAGE}`);
+    const dir = dirArg ? resolve(dirArg) : join(resolve(repo), HOME_DIR);
     init(dir, repo, at("--base"));
-    console.log(`project home created at ${dir}; start it with: pi-projects chat ${dir}`);
+    console.log(`project home created at ${dir}; start it with: pi-projects chat${dirArg ? ` ${dir}` : " (from the repo)"}`);
   } else if (cmd === "chat") {
-    const dir = resolve(rest[0] && !rest[0].startsWith("-") ? rest.shift()! : ".");
+    const dir = findHome(process.cwd(), rest[0] && !rest[0].startsWith("-") ? rest.shift() : undefined);
     if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
     const child = spawn("pi", ["-e", EXTENSION, ...rest], { cwd: dir, stdio: "inherit" });
     child.on("exit", (code) => process.exit(code ?? 1));
   } else {
-    console.log("usage: pi-projects init [dir] --repo <path> [--base <ref>]\n       pi-projects chat [dir] [pi args...]");
+    console.log(USAGE);
     process.exitCode = cmd ? 1 : 0;
   }
 }
