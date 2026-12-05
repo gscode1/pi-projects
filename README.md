@@ -8,6 +8,10 @@ One entry point: you don't open a new session per feature or bug fix. Everything
 - Each thread turn is one detached headless run that resumes the agent's own session and exits.
 - Works in any terminal. A multiplexer such as tmux keeps the chat reachable from your phone.
 
+![Demo: one coordinator chat starts a claude thread and an agy thread; each opens a PR and reports back](https://raw.githubusercontent.com/gscode1/pi-projects/main/docs/demo.gif)
+
+*Two goals in one message: claude and agy work in their own worktrees, the chat stays free, the reports arrive by themselves. Recorded with [demo/demo.tape](https://github.com/gscode1/pi-projects/blob/main/demo/demo.tape).*
+
 ![Architecture: the coordinator chat starts threads, each run by an agent with its own git worktree](https://raw.githubusercontent.com/gscode1/pi-projects/main/docs/architecture.svg)
 
 *How it fits together: one coordinator chat, many threads.*
