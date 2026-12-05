@@ -29,7 +29,7 @@ test("loadConfig fills defaults and requires repo", () => {
 
 test("loadConfig rejects values that would break turns", () => {
   const dir = tempDir();
-  for (const bad of [{ timeout: null }, { timeout: -1 }, { timeout: "5" }, { cap: 1.5 }, { agentArgs: null }]) {
+  for (const bad of [{ timeout: null }, { timeout: -1 }, { timeout: 1e304 }, { timeout: "5" }, { cap: 1.5 }, { agentArgs: null }]) {
     writeFileSync(join(dir, "pp.json"), JSON.stringify({ repo: "/r", ...bad }));
     assert.throws(() => loadConfig(dir), /must be/, JSON.stringify(bad));
   }

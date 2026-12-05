@@ -17,6 +17,7 @@ export interface ArgvOptions {
   prompt: string;
   model?: string;
   extra: string[];
+  noContext?: boolean; // research threads: keep the project home's AGENTS.md and CLAUDE.md out of the worker
 }
 
 interface Adapter {
@@ -62,6 +63,7 @@ export const agents: Record<AgentName, Adapter> = {
     // pi creates the session with this id if it is missing, per cwd.
     argv: (o) => [
       "pi", "-p", "--mode", "json", "--no-mcp", "--no-extensions",
+      ...(o.noContext ? ["--no-context-files"] : []),
       "--session-id", o.sessionId,
       ...(o.model ? ["--model", o.model] : []),
       ...o.extra,
@@ -89,7 +91,9 @@ export const agents: Record<AgentName, Adapter> = {
     },
   },
   claude: {
+    // claude has no flag for this; the env var is set by `env` because workerEnv strips CLAUDE_CODE_*.
     argv: (o) => [
+      ...(o.noContext ? ["env", "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1"] : []),
       "claude", "-p", "--output-format", "stream-json", "--verbose",
       "--strict-mcp-config", "--setting-sources", "project,local",
       "--permission-mode", "dontAsk",

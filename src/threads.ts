@@ -90,7 +90,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   writeFileSync(paths.prompt(dir), message);
   const spec: RunSpec = {
     agent: meta.agent,
-    argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, extra: cfg.agentArgs[meta.agent] ?? [] }),
+    argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree }),
     cwd: meta.worktree ?? ref.dir,
     sessionId: meta.sessionId,
     deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,

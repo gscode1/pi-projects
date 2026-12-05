@@ -121,6 +121,7 @@ test("parseAt takes relative times and ISO dates only", () => {
   const now = Date.UTC(2026, 0, 1);
   assert.equal(parseAt("30m", now).getTime(), now + 30 * 60_000);
   assert.equal(parseAt("2026-12-06T10:00:00Z", now).toISOString(), "2026-12-06T10:00:00.000Z");
+  for (const bad of ["2026-02-31", "2025-12-04", "0001-01-01", "99999999999999d"]) assert.throws(() => parseAt(bad, now), /cannot read time/, bad);
   for (const bad of ["5", "12", "10:00", "1.5h", "tomorrow"]) assert.throws(() => parseAt(bad, now), /cannot read time/, bad);
 });
 
