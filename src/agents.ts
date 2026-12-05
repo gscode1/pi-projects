@@ -143,18 +143,23 @@ export const agents: Record<AgentName, Adapter> = {
       ...(o.sessionId ? ["--conversation", o.sessionId] : []),
       "-p", protect(o.prompt),
     ],
-    // The id comes from the first line, so a killed first turn still has it. A killed
-    // run still prints a `result` with status ERROR; result.usage is not summed (may be cumulative).
+    // The id comes from the first line, so a killed first turn still has it. Events nest
+    // their payload under their own name. result.usage is cumulative over the conversation,
+    // so usage is the sum of this run's finished steps.
     parse: (out) => {
       const list = events(out);
-      const result = list.find((e) => e.event === "result");
-      const sessionId = list.map((e) => e.conversation_id).find((id) => typeof id === "string");
-      if (!result) {
-        const final = list.map((e) => (e.step_type === "agent_response" ? String(e.text_delta ?? "") : "")).join("");
-        return { final, error: null, usage: null, completed: false, sessionId };
+      const result = list.find((e) => e.event === "result")?.result as Json | undefined;
+      const sessionId = list.map((e) => e.conversation_id).find((id) => typeof id === "string") as string | undefined;
+      const usage: Usage = { input: 0, output: 0 };
+      let streamed = "";
+      for (const s of list.map((e) => e.step_update as Json | undefined)) {
+        if (s?.step_type !== "agent_response") continue;
+        streamed += String(s.text_delta ?? "");
+        const u = (s.usage ?? {}) as Json;
+        usage.input += num(u.input_tokens) + num(u.cache_read_tokens);
+        usage.output += num(u.output_tokens) + num(u.thinking_tokens);
       }
-      const u = (result.usage ?? {}) as Json;
-      const usage: Usage = { input: num(u.input_tokens) + num(u.cache_read_tokens), output: num(u.output_tokens) + num(u.thinking_tokens) };
+      if (!result) return { final: streamed, error: null, usage: null, completed: false, sessionId };
       const error = result.status === "ERROR" ? String(result.error ?? "agy error") : null;
       return { final: String(result.response ?? ""), error, usage, completed: true, sessionId };
     },

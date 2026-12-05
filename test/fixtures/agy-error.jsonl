@@ -1,1 +1,1 @@
-{"event":"result","conversation_id":"nope","status":"ERROR","response":"","error":"conversation nope not found"}
+{"event":"result","result":{"conversation_id":"nope","status":"ERROR","response":"","error":"conversation nope not found"}}
