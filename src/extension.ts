@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { compactRenderers } from "./compact.ts";
-import { ensureDir, findThread, isHome, listThreads, listTurns, listWakes, loadConfig, paths, readJson, type AgentName, type Result, type ThreadRef } from "./home.ts";
+import { isTrustedHome } from "./cli.ts";
+import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, paths, readJson, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
@@ -242,7 +243,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_e, c) => {
     clearInterval(timer);
-    if (!isHome(c.cwd)) return;
+    if (!isTrustedHome(c.cwd)) return;
     home = c.cwd;
     ctx = c;
     registerTools();

@@ -69,9 +69,11 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
 // used, and a clone can never bring files inside the home's own .git.
 export const trustMarker = (dir: string): string => join(dir, ".git", "pp-home");
 
+export const isTrustedHome = (dir: string): boolean => isHome(dir) && existsSync(trustMarker(dir));
+
 export function checkHome(dir: string): void {
   if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
-  if (!existsSync(trustMarker(dir))) throw new Error(`${dir} was not created by pi-projects init on this machine (no ${trustMarker(dir)}); check its pp.json, then create that file to trust it`);
+  if (!isTrustedHome(dir)) throw new Error(`${dir} was not created by pi-projects init on this machine (no ${trustMarker(dir)}); check its pp.json, then create that file to trust it`);
 }
 
 // The home to chat in: the given dir, the cwd if it is one, else <repo>/.pp.
