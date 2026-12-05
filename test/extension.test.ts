@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension, { parseAt } from "../src/extension.ts";
-import { paths, writeJson } from "../src/home.ts";
+import { paths, readJson, writeJson } from "../src/home.ts";
 import { trustMarker } from "../src/cli.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -146,4 +146,29 @@ test("empty thinking label, working marker from submit to agent_end, per-thread 
   await pi.emit("agent_end", {}, home);
   assert.equal(pi.status.at(-1), "pp: t1 running 3 min");
   await pi.emit("session_shutdown", {}, home);
+});
+
+test("one coordinator per home: second is blocked, stale lock taken over, shutdown releases", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  mkdirSync(dirname(trustMarker(home)), { recursive: true });
+  writeFileSync(trustMarker(home), "");
+  const start = { reason: "startup" };
+  const a = fakePi();
+  await a.emit("session_start", start, home);
+  await a.emit("session_start", { reason: "reload" }, home); // /reload keeps the lock
+  assert.ok(a.tools.length > 0);
+  const parent = { pid: process.ppid, start: null }; // another live process
+  writeJson(paths.lock(home), parent);
+  const b = fakePi();
+  await b.emit("session_start", start, home);
+  assert.deepEqual(b.tools, []);
+  assert.match(b.status.at(-1)!, new RegExp(`pid ${process.ppid}`));
+  await b.emit("session_shutdown", {}, home);
+  assert.equal(readJson<{ pid: number }>(paths.lock(home))?.pid, process.ppid); // not released by the blocked one
+  writeJson(paths.lock(home), { pid: 2 ** 22 + 1, start: null }); // dead holder
+  await a.emit("session_start", start, home);
+  assert.equal(readJson<{ pid: number }>(paths.lock(home))?.pid, process.pid);
+  await a.emit("session_shutdown", {}, home);
+  assert.equal(existsSync(paths.lock(home)), false);
 });

@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_DEFAULTS, isHome, loadConfig, paths } from "./home.ts";
+import { CONFIG_DEFAULTS, isHome, loadConfig, lockHolder, paths } from "./home.ts";
 
 const HOME_DIR = ".pp";
 const EXTENSION = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./extension.ts" : "./extension.js", import.meta.url));
@@ -112,6 +112,8 @@ function main(argv: string[]): void {
   } else if (cmd === "chat") {
     const dir = findHome(process.cwd(), rest[0] && !rest[0].startsWith("-") ? rest.shift() : undefined);
     checkHome(dir);
+    const other = lockHolder(dir);
+    if (other) throw new Error(`a coordinator (pid ${other}) already runs ${dir}`);
     const child = spawn("pi", chatArgs(loadConfig(dir).coordinatorExtensions, rest), { cwd: dir, stdio: "inherit" });
     child.on("exit", (code) => process.exit(code ?? 1));
   } else {
