@@ -25,6 +25,19 @@ async function git(cwd: string, args: string[]): Promise<string> {
   return (await promisify(execFile)("git", [...NO_HOOKS, ...args], { cwd, env: workerEnv(), encoding: "utf8", timeout: 60_000 })).stdout;
 }
 
+// Parallel `worktree add` calls can collide on .git/config's lock; one retry is enough.
+async function addWorktree(repo: string, branch: string, worktree: string, base: string): Promise<void> {
+  const args = ["worktree", "add", "-q", "--no-track", "-b", branch, worktree, base];
+  try {
+    await git(repo, args);
+  } catch (err) {
+    if (!/could not lock|\.lock/.test((err as { stderr?: string }).stderr ?? "")) throw err;
+    await new Promise((r) => setTimeout(r, 200 + Math.random() * 300));
+    await git(repo, ["branch", "-D", branch]).catch(() => {});
+    await git(repo, args);
+  }
+}
+
 export function turnState(turnDir: string, now = Date.now()): TurnState {
   if (existsSync(paths.result(turnDir))) return "done";
   const pid = readJson<PidFile>(paths.pid(turnDir));
@@ -94,7 +107,7 @@ const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-
 
 export function workerPrompt(meta: ThreadMeta, brief: string): string {
   const where = meta.worktree
-    ? `You work in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. Commit your work on this branch; push or open a PR only if the brief says so.`
+    ? `You work in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. Commit your work on this branch; push or open a PR only if the brief says so; push with \`git push -u origin HEAD\`.`
     : "You work in a scratch folder, not a code repository.";
   return [
     `You are a worker on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
@@ -138,8 +151,10 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
           // offline: a stale base is better than no thread
         }
       }
-      await git(repo, ["worktree", "add", "-q", "-b", branch, worktree, base]);
+      // --no-track: a branch tracking origin/main makes `git push` fail and hints at pushing to main.
+      await addWorktree(repo, branch, worktree, base);
     } catch (err) {
+      await git(repo, ["branch", "-D", branch]).catch(() => {}); // a failed add can leave the branch behind
       rmSync(dir, { recursive: true, force: true });
       throw new Error(`git worktree add failed: ${(err as { stderr?: string }).stderr?.trim() || (err as Error).message}`);
     }
@@ -154,8 +169,8 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   } catch (err) {
     // No orphan thread dir or worktree for a thread that never started.
     if (meta.worktree && meta.repo) {
-      await git(meta.repo, ["worktree", "remove", "--force", meta.worktree]);
-      await git(meta.repo, ["branch", "-D", meta.branch!]);
+      await git(meta.repo, ["worktree", "remove", "--force", meta.worktree]).catch(() => {});
+      await git(meta.repo, ["branch", "-D", meta.branch!]).catch(() => {});
     }
     rmSync(dir, { recursive: true, force: true });
     throw err;

@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesS
 import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
-import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus } from "../src/threads.ts";
+import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus, workerPrompt } from "../src/threads.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -185,4 +185,12 @@ test("a bad turn dir does not stop the sweep of the others and is reported", asy
   const errors: string[] = [];
   assert.deepEqual(await sweepLost(home, Date.now(), (dir) => errors.push(dir)), [goodDir]);
   assert.deepEqual(errors, [badDir]);
+});
+
+test("a new thread's branch does not track the base, so a plain push targets its own branch", async () => {
+  const { home, cfg } = project();
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "t", agent: "pi", brief: "b" }));
+  const out = spawnSync("git", ["config", "--get", `branch.${ref.meta.branch}.merge`], { cwd: cfg.repo, encoding: "utf8" });
+  assert.equal(out.stdout, "");
+  assert.match(workerPrompt(ref.meta, "b"), /git push -u origin HEAD/);
 });
