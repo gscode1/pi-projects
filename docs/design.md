@@ -163,7 +163,7 @@ Non-goals for v1:
 5. A per-turn wall-clock deadline that kills the process group.
 6. Every coordinator run started by the operator or by a wake, and every report and nudge, carries the current project state derived from files.
 
-Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition: when to delegate, how to brief ("done means"), update `NOW.md` first when the operator gives or changes a goal, never read diffs or logs itself (ask a worker), asking the operator with options, PR ownership, memory hygiene. Wording is borrowed from Orca's bot and worker preambles.
+Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition (`pp_guide`): do only quick tasks (status, a lookup of one or two tool calls, NOW.md, a short draft) and delegate the rest, very concise replies, when to delegate, how to brief ("done means"), update `NOW.md` first when the operator gives or changes a goal, never read diffs or logs itself (ask a worker), asking the operator with options, PR ownership, memory hygiene. Wording is borrowed from Orca's bot and worker preambles.
 
 ## 5. Dropped from pi-projects-old, and what is kept
 
