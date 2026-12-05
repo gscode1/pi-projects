@@ -16,6 +16,7 @@ import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost,
 const POLL_MS = 4000;
 const RETRY_MS = 5 * 60_000;
 const MAX_RETRIES = 3;
+const MAX_ROWS = 8;
 const PR_MS = 60_000;
 const PR_RETRY_MS = 10 * 60_000;
 const READ_CHARS = 4000;
@@ -133,11 +134,13 @@ export default function (pi: ExtensionAPI): void {
     })();
   }
 
+  // Footer: one status line plus one widget row per thread.
   // One footer line: a busy marker (set the moment the operator submits, before pi shows its
   // own loader), open threads with their state, due wakes. No model call.
   function updateStatus(): void {
     if (!home || !ctx?.hasUI) return;
     const parts: string[] = busy ? ["working…"] : [];
+    const rows: string[] = [];
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
       const id = t.meta.id;
@@ -145,13 +148,15 @@ export default function (pi: ExtensionAPI): void {
       const pr = prMarks.get(id);
       const dot = pr?.mark ? " " + ctx.ui.theme.fg({ red: "error", yellow: "warning", green: "success" }[pr.mark] as "error", "●") : "";
       const prText = pr ? ` ${pr.text}${dot}` : "";
-      if (s.state === "running") parts.push(`${id} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}${prText}`);
-      else parts.push(`${id} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}${prText}`);
+      if (s.state === "running") rows.push(`${id} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}${prText}`);
+      else rows.push(`${id} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}${prText}`);
     }
     const due = listWakes(home).filter((w) => Date.parse(w.wake.at) <= Date.now()).length;
     if (due) parts.push(`${due} wake due`);
     if (unreported.has("wake")) parts.push("wake unreported");
     if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
+    // Status text is flattened to one line by pi, so thread rows go in a widget below the editor.
+    ctx.ui.setWidget("pp", rows.length ? [...rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? [`+${rows.length - MAX_ROWS} more`] : [])] : undefined, { placement: "belowEditor" });
     ctx.ui.setStatus("pp", `pp: ${parts.length ? parts.join(" · ") : "quiet"}`);
   }
 
