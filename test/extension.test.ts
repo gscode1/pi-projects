@@ -143,6 +143,9 @@ test("empty thinking label, per-thread row, no routine status line", async () =>
   await pi.emit("session_start", { reason: "startup" }, home);
   assert.deepEqual(pi.labels, [""]);
   assert.deepEqual(pi.rows(), ["a · running · 3 min"]);
+  writeJson(paths.meta(dir), { id: "t1", title: "x\ny\x1b[31mz", agent: "pi", sessionId: "s", state: "open", created: "" });
+  await pi.emit("session_start", { reason: "startup" }, home);
+  assert.deepEqual(pi.rows(), ["x y [31mz · running · 3 min"]);
   assert.equal(pi.status.at(-1), undefined);
   await pi.emit("session_shutdown", {}, home);
 });
