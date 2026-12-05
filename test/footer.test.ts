@@ -7,6 +7,7 @@ test("agentLabel: agent, short model and effort; unset parts omitted", { timeout
   assert.equal(agentLabel({ agent: "claude", model: "opus", thinking: "high" }), "claude opus/high");
   assert.equal(agentLabel({ agent: "pi", model: "anthropic/claude-sonnet-4-5-20250929", thinking: "low" }), "pi claude-sonnet-4-5/low");
   assert.equal(agentLabel({ agent: "pi", model: "gpt-5" }), "pi gpt-5");
+  assert.equal(agentLabel({ agent: "pi", thinking: "medium" }, ["--model", "a/x", "--model", "anthropic/claude-sonnet-5-5"]), "pi claude-sonnet-5-5/medium");
   assert.equal(agentLabel({ agent: "agy", thinking: "medium" }), "agy medium");
   assert.equal(agentLabel({ agent: "agy" }), "agy");
 });
