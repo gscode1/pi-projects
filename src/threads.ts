@@ -26,15 +26,23 @@ async function git(cwd: string, args: string[]): Promise<string> {
 }
 
 // Parallel `worktree add` calls can collide on .git/config's lock; one retry is enough.
+// A failed add can leave its branch behind; it is deleted only if this call created it.
 async function addWorktree(repo: string, branch: string, worktree: string, base: string): Promise<void> {
   const args = ["worktree", "add", "-q", "--no-track", "-b", branch, worktree, base];
+  const existed = await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(() => true, () => false);
+  const dropBranch = () => (existed ? Promise.resolve() : git(repo, ["branch", "-D", branch]).then(() => {}, () => {}));
   try {
-    await git(repo, args);
+    try {
+      await git(repo, args);
+    } catch (err) {
+      if (existed || !/could not lock|\.lock/.test((err as { stderr?: string }).stderr ?? "")) throw err;
+      await new Promise((r) => setTimeout(r, 200 + Math.random() * 300));
+      await dropBranch();
+      await git(repo, args);
+    }
   } catch (err) {
-    if (!/could not lock|\.lock/.test((err as { stderr?: string }).stderr ?? "")) throw err;
-    await new Promise((r) => setTimeout(r, 200 + Math.random() * 300));
-    await git(repo, ["branch", "-D", branch]).catch(() => {});
-    await git(repo, args);
+    await dropBranch();
+    throw err;
   }
 }
 
@@ -154,7 +162,6 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
       // --no-track: a branch tracking origin/main makes `git push` fail and hints at pushing to main.
       await addWorktree(repo, branch, worktree, base);
     } catch (err) {
-      await git(repo, ["branch", "-D", branch]).catch(() => {}); // a failed add can leave the branch behind
       rmSync(dir, { recursive: true, force: true });
       throw new Error(`git worktree add failed: ${(err as { stderr?: string }).stderr?.trim() || (err as Error).message}`);
     }

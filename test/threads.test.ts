@@ -194,3 +194,17 @@ test("a new thread's branch does not track the base, so a plain push targets its
   assert.equal(out.stdout, "");
   assert.match(workerPrompt(ref.meta, "b"), /git push -u origin HEAD/);
 });
+
+test("a failed thread creation keeps a branch that already existed", async () => {
+  const { home, cfg } = project();
+  const g = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: cfg.repo, encoding: "utf8" });
+  g("branch", "pp/t1-t");
+  g("checkout", "-q", "pp/t1-t");
+  writeFileSync(join(cfg.repo, "work.txt"), "w\n");
+  g("add", "-A");
+  g("commit", "-qm", "work");
+  const tip = g("rev-parse", "pp/t1-t");
+  g("checkout", "-q", "main");
+  await assert.rejects(newThread(home, cfg, { title: "t", agent: "pi", brief: "b" }), /worktree add failed/);
+  assert.equal(g("rev-parse", "pp/t1-t"), tip);
+});
