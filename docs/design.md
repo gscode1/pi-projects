@@ -87,7 +87,7 @@ Non-goals for v1:
   - Its thread lines (not `NOW.md`, which is already in the section) are also appended to every poller report and settle nudge, because pi 1.8 does not fire `before_agent_start` for follow-ups queued while streaming or for settle continuations (both go through `agent.continue()`).
   - Reports and nudges are sent with `display: false`: the operator sees only the coordinator's replies; the model still gets the content and the turn still starts (pi `sendCustomMessage`/`convertToLlm` ignore `display`).
   - It is a snapshot from run start; tool results (`pp_send`, `pp_status`) are newer, and the prompt says so.
-- **UI:** one widget row per open thread (title, agent, state and turn age), refreshed by the poller with no model call. The status line is only for exceptions ("pp: poll error: …", "pp: not active, …", due or unreported wakes, bad turns) and is cleared on recovery; there is no routine "working"/"quiet" line. `hideThinkingBlock` leaves a permanent "Thinking..." label in chat; the extension sets the label to "" (`ui.setHiddenThinkingLabel`), which pi 1.8.0 renders as nothing, not even a blank line. Each thread also shows its GitHub PR number and a coloured CI dot (red failed, yellow running, green passed; merged accent, closed dim, no words), from one `gh pr list` per repo every 60 s in the background; without `gh`, a login or a GitHub remote it shows nothing. Watching a worker live is `tail -f threads/<t>/turns/<n>/out.jsonl` in another Rex pane. No custom viewer in v1.
+- **UI:** one widget row per open thread (title, agent, state and turn age), refreshed by the poller with no model call. The status line is only for exceptions ("pp: poll error: …", "pp: not active, …", due or unreported wakes, bad turns) and is cleared on recovery; there is no routine "working"/"quiet" line. `hideThinkingBlock` leaves a permanent "Thinking..." label in chat; the extension sets the label to "" (`ui.setHiddenThinkingLabel`), which pi 1.8.0 renders as nothing, not even a blank line. Each thread also shows its GitHub PR number and a coloured CI dot (red failed, yellow running, green passed; merged accent, closed dim, no words), from one `gh pr list` per repo every 60 s in the background; without `gh`, a login or a GitHub remote it shows nothing. `/pp thread [id]` (the extension's only command; without an id a selector of open threads with agent and state) watches a thread: a custom component (`ui.custom`) in place of the editor shows the current or last turn's `out.jsonl` as readable lines (assistant text, tool calls with their first argument, failed tools and errors, stderr) per agent format, re-read every second when the file grew; Esc closes it. Read-only, and nothing is sent to the conversation or its context.
 - **Usage:** deferred. The turn's tokens and cost are in `result.json`; `pi.appendUsage` and project totals come later if wanted.
 
 ### 3.3 Worker turns (`pp-run`)
@@ -185,7 +185,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 1,750 lines of source, including the copied helpers, and about 875 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 1,850 lines of source, including the copied helpers, and about 1,000 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -210,7 +210,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 | Coordinator context grows over weeks | State section, compaction, and `/new` by the operator; amnesia smoke test. Automatic rotation only if this proves insufficient |
 | State section changes cost cache or context (the full section is re-sent per change; folded into the head on models without `supportsMidConvoSystemMessages`) | Spike: check the flag for the coordinator model, measure cache hits over 20 runs; keep the section at most 2k |
 | `NOW.md` goes stale (guidance only) | Shown with its age to the model every run; the operator sees it in the home repo |
-| A worker turn without output looks hung | `tail -f out.jsonl`; the deadline covers real hangs |
+| A worker turn without output looks hung | `/pp thread`; the deadline covers real hangs |
 | Subscription terms for headless Claude use | Workers run the real `claude` binary; check the usage page after the first runs |
 
 ## 8. Decisions
@@ -232,3 +232,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 15. The coordinator replaces pi's footer (`setFooter`, only while active) to drop token and cost stats; folder, branch, model, context usage and statuses stay. Source budget raised to about 1,725 lines (operator, 2026-12-05).
 16. Test budget raised to about 875 lines (operator, 2026-12-05).
 17. Source budget raised from about 1,725 to about 1,750 lines; tests stay at about 875 (operator, 2026-12-05). The source grew from the batch C bug fixes.
+18. `/pp thread [id]`, the extension's only command, watches a thread's current or last turn live and read-only (§3.2). Source budget raised from about 1,750 to about 1,850 lines and tests from about 875 to about 1,000 (operator, 2026-12-05).

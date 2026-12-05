@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { viewLines } from "../src/view.ts";
+
+const jsonl = (...events: unknown[]) => events.map((e) => JSON.stringify(e)).join("\n") + "\n";
+
+test("pi: assistant text, tool calls with their first argument, failed tools and model errors", { timeout: 5000 }, () => {
+  const out = jsonl(
+    { type: "message_end", message: { role: "user", content: [{ type: "text", text: "the brief" }] } },
+    { type: "tool_execution_start", toolName: "bash", args: { command: "npm test\n--watch", timeout: 30 } },
+    { type: "tool_execution_end", toolName: "bash", isError: true, result: { content: [{ type: "text", text: "exit 1" }] } },
+    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done.\nPR open." }] } },
+    { type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "overloaded" } },
+  );
+  assert.deepEqual(viewLines("pi", out + "{\"type\":\"mess"), ["→ bash npm test --watch", "✗ exit 1", "Done.", "PR open.", "✗ overloaded"]);
+});
+
+test("claude: text and tool_use blocks, tool errors and an error result", { timeout: 5000 }, () => {
+  const out = jsonl(
+    { type: "system", subtype: "init" },
+    { type: "assistant", message: { content: [{ type: "text", text: "Checking." }, { type: "tool_use", name: "Read", input: { file_path: "/a.ts" } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", is_error: true, content: "denied" }] } },
+    { type: "result", subtype: "success", is_error: true, result: "API error" },
+  );
+  assert.deepEqual(viewLines("claude", out), ["Checking.", "→ Read /a.ts", "✗ denied", "✗ success: API error"]);
+});
+
+test("agy: deltas joined per step, a tool step shown once, stderr and an error result; escapes removed", { timeout: 5000 }, () => {
+  const step = (step_index: number, s: object) => ({ event: "step_update", step_update: { step_index, ...s } });
+  const tool = { step_type: "tool", tool_name: "run_command", tool_info: { parameters: { CommandLine: "ls" } } };
+  const out = "npm warn x\n" + jsonl(
+    step(2, { step_type: "agent_response", text_delta: "hel" }),
+    step(2, { step_type: "agent_response", text_delta: "lo\x1b[2J" }),
+    step(3, { ...tool, state: "ACTIVE" }),
+    step(3, { ...tool, state: "DONE" }),
+    { event: "result", result: { status: "ERROR", error: "quota" } },
+  );
+  assert.deepEqual(viewLines("agy", out), ["npm warn x", "hello [2J", "→ run_command ls", "✗ quota"]);
+});
