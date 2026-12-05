@@ -6,7 +6,7 @@ import { existsSync, openSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents } from "./agents.ts";
-import { paths, readJson, writeJson, writeOnce, type Result, type RunSpec } from "./home.ts";
+import { paths, readJson, writeJson, writeOnce, type Result, type RunSpec, type ThreadMeta } from "./home.ts";
 import { killTree, processStart, workerEnv } from "./proc.ts";
 
 // Per thread, not per turn: a later turn reruns setup until it has worked once.
@@ -39,6 +39,11 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   if (!error && timedOut) error = "deadline reached; the turn was killed";
   if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})`;
+  // agy assigns its conversation id; keep it in meta.json even when this turn was killed.
+  const sessionId = spec.sessionId || parsed.sessionId || "";
+  const metaFile = paths.meta(dirname(dirname(turnDir)));
+  const meta = readJson<ThreadMeta>(metaFile);
+  if (meta && !meta.sessionId && sessionId) writeJson(metaFile, { ...meta, sessionId });
   writeOnce(paths.result(turnDir), {
     exit: partial.exit ?? null,
     signal: partial.signal ?? null,
@@ -46,7 +51,7 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
     lost: partial.lost ?? false,
     final: parsed.final,
     error,
-    sessionId: spec.sessionId,
+    sessionId,
     usage: parsed.usage,
     startedAt,
     endedAt: new Date().toISOString(),

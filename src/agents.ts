@@ -10,10 +10,11 @@ export interface Parsed {
   error: string | null;
   usage: Usage | null;
   completed: boolean; // the agent's own end event was seen
+  sessionId?: string; // only agy: it assigns the id itself, in its first event
 }
 
 export interface ArgvOptions {
-  sessionId: string;
+  sessionId: string; // empty on agy's first turn
   prompt: string;
   model?: string;
   thinking?: Thinking;
@@ -129,6 +130,33 @@ export const agents: Record<AgentName, Adapter> = {
       if (denied.length) texts.push(`(permission denied: ${[...new Set(denied)].join(", ")})`);
       const final = texts.join("\n\n");
       return { final, error: errors.length ? errors.join("; ") : null, usage: results.length ? usage : null, completed: results.length > 0 };
+    },
+  },
+  agy: {
+    // No context-file switch exists, so research threads (noContext) are refused at creation.
+    // `-p` takes the next argument as the prompt, so it goes last.
+    argv: (o) => [
+      "agy", "--output-format", "stream-json", "--dangerously-skip-permissions",
+      ...o.extra,
+      ...(o.model ? ["--model", o.model] : []),
+      ...(o.thinking ? ["--effort", o.thinking] : []),
+      ...(o.sessionId ? ["--conversation", o.sessionId] : []),
+      "-p", protect(o.prompt),
+    ],
+    // The id comes from the first line, so a killed first turn still has it. A killed
+    // run still prints a `result` with status ERROR; result.usage is not summed (may be cumulative).
+    parse: (out) => {
+      const list = events(out);
+      const result = list.find((e) => e.event === "result");
+      const sessionId = list.map((e) => e.conversation_id).find((id) => typeof id === "string");
+      if (!result) {
+        const final = list.map((e) => (e.step_type === "agent_response" ? String(e.text_delta ?? "") : "")).join("");
+        return { final, error: null, usage: null, completed: false, sessionId };
+      }
+      const u = (result.usage ?? {}) as Json;
+      const usage: Usage = { input: num(u.input_tokens) + num(u.cache_read_tokens), output: num(u.output_tokens) + num(u.thinking_tokens) };
+      const error = result.status === "ERROR" ? String(result.error ?? "agy error") : null;
+      return { final: String(result.response ?? ""), error, usage, completed: true, sessionId };
     },
   },
 };

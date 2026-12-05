@@ -152,13 +152,13 @@ export default function (pi: ExtensionAPI): void {
       description: "Create a thread: a worker agent in its own git worktree (or none for research), and start its first turn with the brief. The report arrives by itself.",
       parameters: Type.Object({
         title: Type.String(),
-        agent: Type.Union([Type.Literal("pi"), Type.Literal("claude")]),
+        agent: Type.Union([Type.Literal("pi"), Type.Literal("claude"), Type.Literal("agy")]),
         brief: Type.String({ description: "Goal, context, constraints and one line 'Done means: ...'" }),
         model: Type.Optional(Type.String({ description: "Worker model; overrides pp.json agentArgs" })),
-        thinking: Type.Optional(Type.String({ description: "low, medium or high (pi --thinking, claude --effort); overrides agentArgs" })),
+        thinking: Type.Optional(Type.String({ description: "low, medium or high (pi --thinking, claude --effort, agy --effort); overrides agentArgs" })),
         repo: Type.Optional(Type.String({ description: "Defaults to pp.json repo" })),
         base: Type.Optional(Type.String({ description: "Base ref, defaults to pp.json base" })),
-        worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo" })),
+        worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo; not for agy (use pi or claude)" })),
       }),
       async execute(_id, p) {
         needHome();
