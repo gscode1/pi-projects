@@ -1,7 +1,7 @@
 // GitHub PR and CI state for the footer (design §3.2). Best effort: any failure means "show nothing".
 import { execFile } from "node:child_process";
 
-export type Mark = "red" | "yellow" | "green" | "";
+export type Mark = "red" | "yellow" | "green" | "merged" | "closed" | "";
 export interface Pr { number: number; state: string; headRefName: string; statusCheckRollup?: Check[] | null }
 interface Check { status?: string; conclusion?: string; state?: string }
 
