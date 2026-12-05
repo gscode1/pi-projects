@@ -41,7 +41,7 @@ Then tell the coordinator what you want, for example "add a --verbose flag and o
 
 Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the coordinator reads it at every start.
 
-Watch a thread live: type `/pp thread` in the coordinator chat and pick one, or `/pp thread t3`. It shows the running turn (or the last one) as text, tool calls and errors, updated every second; Esc closes it. Nothing reaches the coordinator's conversation. The raw stream is `.pp/threads/<thread>/turns/<n>/out.jsonl`.
+Watch a thread live: press Ctrl+Q or type `/pp thread` in the coordinator chat and pick one (a single open thread opens directly), or type `/pp thread t3`. It shows the running turn (or the last one) as text, tool calls and errors, updated every second; Tab moves to the next open thread and Esc closes it. Nothing reaches the coordinator's conversation. The raw stream is `.pp/threads/<thread>/turns/<n>/out.jsonl`.
 
 A project over several repos, or with no code, needs a folder for its home. Give `--repo` the main repo, if any:
 

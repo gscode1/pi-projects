@@ -16,10 +16,12 @@ function fakePi() {
   const tools: string[] = [];
   const run = new Map<string, (id: string, p: unknown) => Promise<{ content: { text: string }[] }>>();
   const sent: { customType: string; content: string; details: { ids: string[] } }[] = [];
+  const shortcuts = new Map<string, (ctx: unknown) => Promise<void>>();
   const api = {
     on: (name: string, h: Handler) => void handlers.set(name, h),
     registerToolRenderer: () => {},
     registerCommand: () => {},
+    registerShortcut: (key: string, s: { handler: (ctx: unknown) => Promise<void> }) => void shortcuts.set(key, s.handler),
     registerTool: (t: { name: string; execute: (id: string, p: unknown) => Promise<{ content: { text: string }[] }> }) => {
       tools.push(t.name);
       run.set(t.name, t.execute);
@@ -32,7 +34,7 @@ function fakePi() {
   const labels: string[] = [];
   const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
-  return { emit, tools, sent, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
+  return { emit, tools, sent, shortcuts, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
 
 test("inert without pp.json", async () => {
@@ -148,6 +150,38 @@ test("empty thinking label, per-thread row, no routine status line", async () =>
   await pi.emit("session_start", { reason: "startup" }, home);
   assert.deepEqual(pi.rows(), ["x y [31mz · pi · running · 3 min"]);
   assert.equal(pi.status.at(-1), undefined);
+  await pi.emit("session_shutdown", {}, home);
+});
+
+test("ctrl+q opens the thread viewer on the picked thread, Tab moves to the next open one, Esc closes", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  mkdirSync(dirname(trustMarker(home)), { recursive: true });
+  writeFileSync(trustMarker(home), "");
+  for (const id of ["t1", "t2", "t3"]) {
+    const dir = `${paths.threads(home)}/${id}-a`;
+    mkdirSync(dir, { recursive: true });
+    writeJson(paths.meta(dir), { id, title: `title ${id}`, agent: "pi", sessionId: "s", state: id === "t2" ? "closed" : "open", created: "" });
+  }
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  const heads: string[] = [];
+  let closed = 0;
+  type View = { render(w: number): string[]; handleInput(d: string): void };
+  const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: () => void) => View) => {
+    const view = make({ requestRender() {}, terminal: { rows: 20 } }, { fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, () => void closed++);
+    for (const key of ["x", "tui.input.tab", "tui.input.tab", "tui.select.cancel"]) {
+      heads.push(view.render(80)[0]!);
+      view.handleInput(key);
+    }
+  };
+  await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { select: async (_title: string, rows: string[]) => rows[1], custom } });
+  assert.deepEqual(heads, ["t3 · title t3 · pi · turn 0 none", "t3 · title t3 · pi · turn 0 none", "t1 · title t1 · pi · turn 0 none", "t3 · title t3 · pi · turn 0 none"]);
+  assert.equal(closed, 1);
+  for (const id of ["t1", "t3"]) writeJson(paths.meta(`${paths.threads(home)}/${id}-a`), { id, title: "", agent: "pi", sessionId: "s", state: "closed", created: "" });
+  const notes: string[] = [];
+  await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { notify: (m: string) => void notes.push(m) } });
+  assert.deepEqual(notes, ["pp: no open threads"]);
   await pi.emit("session_shutdown", {}, home);
 });
 
