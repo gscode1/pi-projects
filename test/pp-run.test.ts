@@ -29,6 +29,7 @@ test("a finished turn writes one result with the parsed answer", async () => {
   assert.equal(result.timedOut, false);
   assert.equal(result.sessionId, "s1");
   assert.ok(readJson<PidFile>(paths.pid(dir))?.agent);
+  await waitFor(() => !isPidAlive(readJson<PidFile>(paths.pid(dir))!.wrapper)); // result.json is linked before writeOnce removes its tmp
   assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
 });
 
@@ -40,7 +41,7 @@ test("a model error with exit 0 is still an error", async () => {
 
 test("the deadline kills the whole tree, including a group that ignores SIGTERM", async () => {
   const escape = join(tempDir(), "escape.pid");
-  const { dir, result } = await turn("claude", { FAKE_SLEEP_MS: "60000", FAKE_ESCAPE: escape }, { deadline: Date.now() - 1 });
+  const { dir, result } = await turn("claude", { FAKE_SLEEP_MS: "60000", FAKE_ESCAPE: escape }, { deadline: Date.now() + 3000 }); // late enough that the agent has started its escaped child
   assert.equal(result.timedOut, true);
   assert.match(result.error ?? "", /deadline/);
   const agent = readJson<PidFile>(paths.pid(dir))!.agent!;
