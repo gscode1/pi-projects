@@ -19,7 +19,7 @@ function project(cap = 3): { home: string; cfg: Config } {
   g("add", "-A");
   g("commit", "-qm", "init");
   const home = tempDir();
-  const cfg: Config = { repo, base: "main", cap, timeout: 1, agentArgs: {} };
+  const cfg: Config = { repo, base: "main", cap, timeout: 1, agentArgs: {}, coordinatorExtensions: [] };
   writeJson(paths.config(home), cfg);
   return { home, cfg };
 }

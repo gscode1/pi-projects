@@ -12,6 +12,7 @@ export interface Config {
   cap: number;
   timeout: number; // minutes per turn
   agentArgs: Partial<Record<AgentName, string[]>>;
+  coordinatorExtensions: string[]; // each passed to the coordinator's pi as -e; everything else is off
 }
 
 export interface ThreadMeta {
@@ -71,7 +72,7 @@ export interface Wake {
   thread?: string;
 }
 
-export const CONFIG_DEFAULTS = { base: "origin/main", cap: 3, timeout: 60 };
+export const CONFIG_DEFAULTS = { base: "origin/main", cap: 3, timeout: 60, coordinatorExtensions: [] as string[] };
 
 export const paths = {
   config: (home: string) => join(home, "pp.json"),
@@ -145,6 +146,7 @@ export function loadConfig(home: string): Config {
   if (!Number.isFinite(cfg.timeout) || cfg.timeout <= 0) throw bad("timeout", "a positive number of minutes");
   if (!Number.isInteger(cfg.cap) || cfg.cap < 0) throw bad("cap", "a non-negative integer");
   if (typeof cfg.agentArgs !== "object" || cfg.agentArgs === null || Array.isArray(cfg.agentArgs)) throw bad("agentArgs", "an object");
+  if (!Array.isArray(cfg.coordinatorExtensions) || !cfg.coordinatorExtensions.every((e) => typeof e === "string")) throw bad("coordinatorExtensions", "an array of strings");
   return cfg;
 }
 

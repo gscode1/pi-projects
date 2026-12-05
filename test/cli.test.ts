@@ -19,6 +19,7 @@ test("init in a repo makes an excluded <repo>/.pp home that chat finds from anyw
   assert.equal(readFileSync(settings, "utf8"), '{"custom":1}\n');
   init(join(tempDir(), "elsewhere"), repo); // an explicit home outside the repo is not excluded
   assert.equal(loadConfig(join(repo, ".pp")).repo, repo);
+  assert.deepEqual(loadConfig(join(repo, ".pp")).coordinatorExtensions, []);
   assert.equal(readFileSync(join(repo, ".git", "info", "exclude"), "utf8").match(/^\/\.pp\/$/gm)?.length, 1);
   assert.match(readFileSync(join(repo, ".pp", "AGENTS.md"), "utf8"), new RegExp(`code is in ${repo}`));
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }), "");
@@ -46,8 +47,6 @@ test("the allowlist names every pp tool the extension registers, and chat loads 
   const src = readFileSync(new URL("../src/extension.ts", import.meta.url), "utf8");
   const registered = [...src.matchAll(/name: "(pp_\w+)"/g)].map((m) => m[1]).sort();
   assert.deepEqual(COORDINATOR_TOOLS.filter((t) => t.startsWith("pp_")).sort(), registered);
-  const args = chatArgs(["-c"], "/nonexistent");
-  assert.equal(args[0], "--no-extensions");
-  assert.equal(args.at(-1), "-c");
-  assert.equal(args.filter((a) => a === "-e").length, 2); // codemode + pp
+  assert.deepEqual(chatArgs(["builtin:codemode", "/x"], ["-c"]).slice(0, 5), ["--no-extensions", "-e", "builtin:codemode", "-e", "/x"]);
+  assert.equal(chatArgs([], ["-c"]).at(-1), "-c");
 });

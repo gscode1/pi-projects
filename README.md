@@ -19,7 +19,7 @@ node <pi-projects>/dist/cli.js init                              # creates the p
 node <pi-projects>/dist/cli.js chat --model <provider/model>     # the coordinator (pi args pass through)
 ```
 
-For a project spanning several repos, give `init` a folder and `--repo` for the main one. The project home holds `pp.json` (`repo`, `base`, `setup`, `cap`, `timeout` in minutes, `agentArgs`), `AGENTS.md` (your instructions), `.pi/settings.json` (hides thinking blocks and lists the coordinator's allowed tools; edit it to change them; `chat` also loads no extensions except pp, codemode and pi-reactions), `MEMORY.md`, `NOW.md` and `threads/`. Watch a worker live with `tail -f threads/<thread>/turns/<n>/out.jsonl`.
+For a project spanning several repos, give `init` a folder and `--repo` for the main one. The project home holds `pp.json` (`repo`, `base`, `setup`, `cap`, `timeout` in minutes, `agentArgs`, `coordinatorExtensions`), `AGENTS.md` (your instructions), `.pi/settings.json` (hides thinking blocks and lists the coordinator's allowed tools in `defaultTools`: read, bash, edit, write and the `pp_*` tools), `MEMORY.md`, `NOW.md` and `threads/`. The coordinator has every extension off, MCP servers included (none connect), except pp. To opt in, add entries to `coordinatorExtensions` in `pp.json`, e.g. `"builtin:codemode"`, `"builtin:mcp"` or the path of a package such as pi-reactions, and add the tools they register (`codemode`, `react`, `mcp__<server>__*` names) to `defaultTools` in `.pi/settings.json`. Watch a worker live with `tail -f threads/<thread>/turns/<n>/out.jsonl`.
 
 The previous, much larger attempt lives at [gscode1/pi-projects-old](https://github.com/gscode1/pi-projects-old).
 
