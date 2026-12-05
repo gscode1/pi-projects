@@ -5,6 +5,7 @@ import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { footerLines } from "./footer.ts";
 import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
@@ -342,6 +343,13 @@ export default function (pi: ExtensionAPI): void {
     ctx = c;
     // hideThinkingBlock leaves a "Thinking..." label per block; an empty label renders nothing, not even a blank line.
     if (c.hasUI) c.ui.setHiddenThinkingLabel("");
+    if (c.hasUI) {
+      c.ui.setFooter((tui, theme, data) => ({
+        dispose: data.onBranchChange(() => tui.requestRender()),
+        invalidate() {},
+        render: (w) => footerLines(c, data.getGitBranch(), data.getExtensionStatuses(), (col, t) => theme.fg(col, t), w),
+      }));
+    }
     registerTools();
     open.clear();
     prMarks.clear();

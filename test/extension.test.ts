@@ -29,7 +29,7 @@ function fakePi() {
   const status: (string | undefined)[] = [];
   let widget: string[] = [];
   const labels: string[] = [];
-  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
   return { emit, tools, sent, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }

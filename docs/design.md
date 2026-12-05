@@ -184,7 +184,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 1,700 lines of source, including the copied helpers, and about 825 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 1,725 lines of source, including the copied helpers, and about 825 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -228,3 +228,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 12. Source budget raised from about 1,500 to about 1,600 lines; tests stay at about 800 (operator, 2026-12-05). The source grew from bug fixes.
 13. agy added as a third worker; its conversation id comes from the `init` event so a killed first turn keeps it. Research threads (no worktree) are refused for agy, which cannot ignore context files. Source budget raised from about 1,600 to about 1,650 lines; tests stay at about 800 (operator, 2026-12-05).
 14. PR/CI status in the footer (one widget row per open thread below the editor, led by the thread title (24 chars max, id if untitled), at most 8 then "+N more"; wakes and errors show in the status line only when present) is built in with `gh`, held in memory only (no files, not in `renderState` or reports, so §4 item 6 is unchanged); errors clear it silently and retry after 10 min. Source budget raised to about 1,700 lines and tests to about 825 (operator, 2026-12-05).
+15. The coordinator replaces pi's footer (`setFooter`, only while active) to drop token and cost stats; folder, branch, model, context usage and statuses stay. Source budget raised to about 1,725 lines (operator, 2026-12-05).
