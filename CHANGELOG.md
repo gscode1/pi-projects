@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Thread viewer: stays under the header (thread rows hidden while open), scrolls (Up/Down, PgUp/PgDn), shows failed turns, closes with Ctrl+Q, no longer leaks its timer or runs `ps` per frame. `pp_read` of a running turn returns readable lines.
+
 ## [0.1.0]
 
 First public release.
