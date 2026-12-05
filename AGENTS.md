@@ -29,6 +29,7 @@ The previous attempt is `gscode1/pi-projects-old`. It is a reference for ideas a
 - One worktree per change from a fresh `origin/main`: `git fetch && git worktree add ../worktrees/pi-projects-<topic> -b <topic> origin/main`. The main checkout stays on `main` and gets no commits.
 - Small commits, one logical change each, imperative subjects. No WIP or fixup commits in a PR.
 - Push explicitly (`git push -u origin <topic>`) and open the PR with `gh pr create --fill`. The body has `Closes #<n>.`, what changed, why, and which checks ran.
+- Then run `gh pr checks <n> --watch`. If a check fails, fix it, push and watch again. Report the final CI result.
 - Merge only after checks pass: `gh pr merge --squash --delete-branch <n>`. Then pull `main`, remove the worktree and the local branch.
 - Never force-push `main`, rewrite shared history, or bypass checks.
 
