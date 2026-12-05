@@ -73,6 +73,9 @@ export interface Wake {
   thread?: string;
 }
 
+// A larger value overflows the deadline to Infinity, which run.json stores as null.
+export const MAX_TIMEOUT = 7 * 24 * 60;
+
 export const CONFIG_DEFAULTS = { base: "origin/main", cap: 3, timeout: 60, coordinatorExtensions: ["builtin:codemode"] };
 
 export const paths = {
@@ -145,7 +148,7 @@ export function loadConfig(home: string): Config {
   const cfg = { ...CONFIG_DEFAULTS, agentArgs: {}, ...raw } as Config;
   // A bad value would otherwise surface as a NaN deadline that kills every agent at once.
   const bad = (k: string, why: string) => new Error(`${paths.config(home)}: "${k}" must be ${why}`);
-  if (!Number.isFinite(cfg.timeout) || cfg.timeout <= 0) throw bad("timeout", "a positive number of minutes");
+  if (!Number.isFinite(cfg.timeout) || cfg.timeout <= 0 || cfg.timeout > MAX_TIMEOUT) throw bad("timeout", `a number of minutes up to ${MAX_TIMEOUT}`);
   if (!Number.isInteger(cfg.cap) || cfg.cap < 0) throw bad("cap", "a non-negative integer");
   if (typeof cfg.agentArgs !== "object" || cfg.agentArgs === null || Array.isArray(cfg.agentArgs)) throw bad("agentArgs", "an object");
   for (const [agent, args] of Object.entries(cfg.agentArgs)) {

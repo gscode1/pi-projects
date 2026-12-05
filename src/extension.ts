@@ -7,7 +7,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
-import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
+import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
@@ -178,7 +178,7 @@ export default function (pi: ExtensionAPI): void {
       }),
       async execute(_id, p) {
         needHome();
-        if (p.timeout !== undefined && !(p.timeout > 0)) throw new Error("timeout must be a positive number of minutes");
+        if (p.timeout !== undefined && !(p.timeout > 0 && p.timeout <= MAX_TIMEOUT)) throw new Error(`timeout must be 1 to ${MAX_TIMEOUT} minutes`);
         const n = startTurn(home!, cfg(), thread(p.thread), p.message, p.timeout ? { timeout: p.timeout } : {});
         return done(`${p.thread} turn ${n} running. Its report will arrive by itself.`);
       },
