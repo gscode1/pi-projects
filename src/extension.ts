@@ -9,7 +9,7 @@ import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
-import { listPrs, mark, match } from "./pr.ts";
+import { currentBranch, listPrs, mark, match } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
 
@@ -102,21 +102,21 @@ export default function (pi: ExtensionAPI): void {
   function pollPrs(): void {
     if (!home || !ctx || prPoll.inFlight || prPoll.stopped || Date.now() < prPoll.next) return;
     const c = ctx;
-    const byRepo = new Map<string, Set<string>>();
-    for (const t of listThreads(home)) if (t.meta.state === "open" && t.meta.repo && t.meta.branch) (byRepo.get(t.meta.repo) ?? byRepo.set(t.meta.repo, new Set()).get(t.meta.repo)!).add(t.meta.branch);
+    const byRepo = new Map<string, ThreadRef[]>();
+    for (const t of listThreads(home)) if (t.meta.state === "open" && t.meta.repo && t.meta.branch) (byRepo.get(t.meta.repo) ?? byRepo.set(t.meta.repo, []).get(t.meta.repo)!).push(t);
     if (!byRepo.size) return;
     prPoll.inFlight = true;
     prPoll.next = Date.now() + PR_MS;
     void (async () => {
       const found = new Map<string, { text: string; mark: string }>();
       try {
-        for (const [repo, branches] of byRepo) {
+        for (const [repo, threads] of byRepo) {
           const list = await listPrs(repo);
-          for (const b of branches) {
-            const p = match(list, b);
+          for (const t of threads) {
+            const p = match(list, await currentBranch(t.meta.worktree ?? repo, t.meta.branch!));
             if (!p) continue;
             const m = p.state === "OPEN" ? mark(p.statusCheckRollup) : "";
-            found.set(b, { text: `#${p.number}${p.state === "MERGED" ? " merged" : p.state === "CLOSED" ? " closed" : p.isDraft ? " draft" : ""}`, mark: m });
+            found.set(t.meta.id, { text: `#${p.number}${p.state === "MERGED" ? " merged" : p.state === "CLOSED" ? " closed" : p.isDraft ? " draft" : ""}`, mark: m });
           }
         }
         if (ctx !== c) return;
@@ -142,7 +142,7 @@ export default function (pi: ExtensionAPI): void {
     for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
       const id = t.meta.id;
       const s = threadStatus(t);
-      const pr = t.meta.branch ? prMarks.get(t.meta.branch) : undefined;
+      const pr = prMarks.get(id);
       const dot = pr?.mark ? ctx.ui.theme.fg({ red: "error", yellow: "warning", green: "success" }[pr.mark] as "error", "●") : "";
       const prText = pr ? ` ${pr.text}${dot}` : "";
       if (s.state === "running") parts.push(`${id} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}${prText}`);
