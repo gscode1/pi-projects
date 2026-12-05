@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_DEFAULTS, isHome, paths } from "./home.ts";
+import { CONFIG_DEFAULTS, isHome, loadConfig, paths } from "./home.ts";
 
 const HOME_DIR = ".pp";
 const EXTENSION = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./extension.ts" : "./extension.js", import.meta.url));
@@ -46,11 +46,21 @@ function exclude(repo: string, dir: string): void {
   }
 }
 
+// The coordinator's tool allowlist; the operator edits it per project in .pp/.pi/settings.json.
+// Pi cannot take patterns here, so the pp tools are named (keep in sync with extension.ts).
+export const COORDINATOR_TOOLS = ["read", "bash", "edit", "write", "codemode", "pp_thread_new", "pp_send", "pp_status", "pp_read", "pp_stop", "pp_thread_close", "pp_wake"];
+
+// `chat` turns off every extension, MCP included (no server connects), then loads pp and
+// the home's coordinatorExtensions from pp.json (default codemode only), so no MCP server connects and codemode reaches no MCP tool.
+export function chatArgs(extensions: string[], extra: string[]): string[] {
+  return ["--no-extensions", ...[...extensions, EXTENSION].flatMap((e) => ["-e", e]), ...extra];
+}
+
 export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.base): void {
   if (isHome(dir)) throw new Error(`${dir} is already a project home`);
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
   mkdirSync(resolve(dir, "memory"), { recursive: true });
-  writeFileSync(paths.config(dir), JSON.stringify({ repo: resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {} }, null, 2) + "\n");
+  writeFileSync(paths.config(dir), JSON.stringify({ repo: resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {}, coordinatorExtensions: CONFIG_DEFAULTS.coordinatorExtensions }, null, 2) + "\n");
   for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nwakes/\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
@@ -58,7 +68,7 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
   const settings = resolve(dir, ".pi", "settings.json");
   if (!existsSync(settings)) {
     mkdirSync(dirname(settings), { recursive: true });
-    writeFileSync(settings, JSON.stringify({ hideThinkingBlock: true }, null, 2) + "\n");
+    writeFileSync(settings, JSON.stringify({ hideThinkingBlock: true, defaultTools: COORDINATOR_TOOLS }, null, 2) + "\n");
   }
   exclude(resolve(repo), resolve(dir));
   if (!existsSync(resolve(dir, ".git"))) spawnSync("git", ["init", "-q"], { cwd: dir });
@@ -102,7 +112,7 @@ function main(argv: string[]): void {
   } else if (cmd === "chat") {
     const dir = findHome(process.cwd(), rest[0] && !rest[0].startsWith("-") ? rest.shift() : undefined);
     checkHome(dir);
-    const child = spawn("pi", ["-e", EXTENSION, ...rest], { cwd: dir, stdio: "inherit" });
+    const child = spawn("pi", chatArgs(loadConfig(dir).coordinatorExtensions, rest), { cwd: dir, stdio: "inherit" });
     child.on("exit", (code) => process.exit(code ?? 1));
   } else {
     console.log(USAGE);
