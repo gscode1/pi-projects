@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkHome, findHome, init } from "../src/cli.ts";
 import { loadConfig } from "../src/home.ts";
@@ -11,6 +11,12 @@ test("init in a repo makes an excluded <repo>/.pp home that chat finds from anyw
   const repo = realpathSync(tempDir()); // git reports /private/var on macOS
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
   init(join(repo, ".pp"), repo);
+  assert.deepEqual(JSON.parse(readFileSync(join(repo, ".pp", ".pi", "settings.json"), "utf8")), { hideThinkingBlock: true });
+  const settings = join(repo, ".pp", ".pi", "settings.json");
+  writeFileSync(settings, '{"custom":1}\n');
+  rmSync(join(repo, ".pp", "pp.json")); // init refuses a real home; this simulates a re-run on a half-made one
+  init(join(repo, ".pp"), repo);
+  assert.equal(readFileSync(settings, "utf8"), '{"custom":1}\n');
   init(join(tempDir(), "elsewhere"), repo); // an explicit home outside the repo is not excluded
   assert.equal(loadConfig(join(repo, ".pp")).repo, repo);
   assert.equal(readFileSync(join(repo, ".git", "info", "exclude"), "utf8").match(/^\/\.pp\/$/gm)?.length, 1);
