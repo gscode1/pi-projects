@@ -59,3 +59,10 @@ test("chat takes its first argument as the home only when it is one", { timeout:
   const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "chat", "a message"], { cwd, encoding: "utf8" });
   assert.match(r.stderr, new RegExp(`${cwd} has no pp.json`)); // not "<cwd>/a message has no pp.json"
 });
+
+test("--version prints the package version", { timeout: 20000 }, () => {
+  const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string };
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  const r = spawnSync(process.execPath, [cli, "--version"], { encoding: "utf8" });
+  assert.equal(r.stdout.trim(), pkg.version);
+});
