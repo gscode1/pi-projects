@@ -45,7 +45,7 @@ Non-goals for v1:
  └────────────────────────────┘               └───────────────────────────────┘
           │ edits                                        │ runs in
           ▼                                              ▼
- project home (own git repo)                    git worktree per thread
+ project home (a folder in the repo)           git worktree per thread
 ```
 
 ### 3.1 Coordinator
@@ -135,13 +135,13 @@ Non-goals for v1:
 ### 3.4 Project home (no database)
 
 ```
-<project-home>/                    default <repo>/.pp; its own git repo, untracked in the code repo
-  pp.json                          { repo, base, setup, cap, timeout, agentArgs, coordinatorExtensions }
+<project-home>/                    default <repo>/.pp, a plain folder tracked in the code repo
+  pp.json                          { repo (".." for <repo>/.pp), base, setup, cap, timeout, agentArgs, coordinatorExtensions }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   MEMORY.md                        one line per fact; details in memory/<topic>.md
   NOW.md                           coordinator-owned: only actionable lines: goals in progress, asks not yet threads, what waits on the operator (at most 600 chars; 1,500 hard cap including notice)
   memory/
-  wakes/<ts>.json                  pending wakes (claimed with a reported marker)
+  wakes/<ts>.json                  pending wakes (git-ignored) (claimed with a reported marker)
   threads/<id>-<slug>/
     meta.json                      agent, model, thinking, repo, worktree, branch, session id, state
     brief.md                       goal and "done means"
@@ -149,9 +149,10 @@ Non-goals for v1:
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
-- `<repo>/.pp` is listed in the repo's `info/exclude` (shared by all worktrees), so it needs no commit and never reaches a thread's checkout; being a nested git repo, it survives `git clean -fdx`. Deleting the clone deletes it.
-- An explicit home folder elsewhere still allows multi-repo and non-code projects.
-- `pp.json` can run commands (`setup`), so `chat` uses only a home that `init` made on this machine: `init` writes `.git/pp-home` inside the home's own repo, which a clone can never contain.
+- `<repo>/.pp` is a plain folder, not a nested repo; the operator commits it with the code (`pp.json`, `AGENTS.md`, `MEMORY.md`, `memory/`, `NOW.md`, `.pi/settings.json`), and it is deleted with the clone if they do not. `init` writes `.pp/.gitignore` for what is per machine: `threads/` (meta has worktree paths and session ids; turns hold run output), `wakes/` and `coordinator.lock*`. For a tracked home `init` writes `repo` in `pp.json` as a relative path (`..`), so a clone elsewhere works. `git clean -fdx` in the main checkout would delete the git-ignored `threads/`.
+- Every thread worktree therefore holds a copy of `.pp` as of its base commit. The copy is never the home: `chat` and the extension use only a trusted home (below), and a home's trust is its own path. The thread prompt tells the agent not to edit or commit that copy; the coordinator edits `.pp` in the main checkout, which stays on `main`, and the operator commits it.
+- An explicit home folder elsewhere still allows multi-repo and non-code projects (`repo` stays absolute).
+- `pp.json` can run commands (`setup`), and a clone now brings a tracked `.pp`, so `chat` uses only a home that `init` made on this machine: `init` appends the home's real path to `pp-homes` in the code repo's git dir (`<repo>/.git/pp-homes`), which a clone can never contain. On a fresh clone `chat` refuses and prints the one-line `echo <home> >> <repo>/.git/pp-homes` that trusts it, after the operator has read `pp.json`.
 
 ### 3.5 Operator reach
 
@@ -209,14 +210,14 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 | Coordinator pi not running: nothing polls | Accepted for v1. Thread turns are detached and results are on disk; unhandled results are re-reported at the next `session_start` |
 | Coordinator context grows over weeks | State section, compaction, and `/new` by the operator; amnesia smoke test. Automatic rotation only if this proves insufficient |
 | State section changes cost cache or context (the full section is re-sent per change; folded into the head on models without `supportsMidConvoSystemMessages`) | Spike: check the flag for the coordinator model, measure cache hits over 20 runs; keep the section at most 2k |
-| `NOW.md` goes stale (guidance only) | Shown with its age to the model every run; the operator sees it in the home repo |
+| `NOW.md` goes stale (guidance only) | Shown with its age to the model every run; the operator sees it in the repo diff |
 | A thread turn without output looks hung | `/pp` or Ctrl+Q; the deadline covers real hangs |
 | Subscription terms for headless Claude use | Threads run the real `claude` binary; check the usage page after the first runs |
 
 ## 8. Decisions
 
 1. A new repo named `pi-projects` (public). The previous attempt was renamed to `gscode1/pi-projects-old` and stays active as a reference. npm `pi-projects` belongs to someone else; publish as `@gscode1/pi-projects` (decided 2026-12-05).
-2. The project home is its own git repo; `pp.json` points at the code repo(s). Default location `<repo>/.pp`, untracked; the repo's `AGENTS.md` is kept out of the coordinator's prompt and referenced instead (operator and Fable, 2026-12-05).
+2. The project home is a plain folder, not a nested git repo; `pp.json` points at the code repo(s). Default location `<repo>/.pp`, tracked in the code repo with machine-local state git-ignored (operator, 2026-12-05: most users will commit `.pp`; this replaces the first version, an untracked nested repo); the repo's `AGENTS.md` is kept out of the coordinator's prompt and referenced instead (operator and Fable, 2026-12-05).
 3. Coordinator model `openai-codex` by default.
 4. First agents pi and claude; agy added after its resume check (decision 13); opencode after the resume matrix; codex when installed.
 5. pi-tick: copy about 250 lines; do not import or extract.

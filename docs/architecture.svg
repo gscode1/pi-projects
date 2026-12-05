@@ -47,7 +47,7 @@
   <!-- project home -->
   <rect class="s" x="30" y="290" width="570" height="190" rx="8"/>
   <text class="h" x="50" y="320">Project home</text>
-  <text class="t" x="168" y="320">.pp, its own git repo</text>
+  <text class="t" x="168" y="320">.pp, a folder in the project repo</text>
   <g class="m">
     <text x="50" y="356">pp.json</text>
     <text x="50" y="380">AGENTS.md</text>
