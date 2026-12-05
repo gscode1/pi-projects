@@ -24,3 +24,4 @@ For a project spanning several repos, give `init` a folder and `--repo` for the 
 The previous, much larger attempt lives at [gscode1/pi-projects-old](https://github.com/gscode1/pi-projects-old).
 
 License: MIT.
+<!-- test PR B, do not merge -->
