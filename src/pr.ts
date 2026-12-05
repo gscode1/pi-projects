@@ -15,14 +15,19 @@ export function mark(checks: Check[] | null | undefined): Mark {
   return "green";
 }
 
-// gh lists newest first, so the first PR with the branch name wins.
-export function match(prs: Pr[], branch: string): Pr | undefined {
-  return prs.find((p) => p.headRefName === branch);
+// PRs whose head branch is in `branches`, oldest first. gh already lists each branch's PRs newest first.
+export function matchAll(prs: Pr[], branches: string[]): Pr[] {
+  return prs.filter((p) => branches.includes(p.headRefName)).sort((x, y) => x.number - y.number);
 }
 
-// Workers may push under another name than meta.branch (AGENTS.md: <issue>-<slug>), so ask the worktree.
-export function currentBranch(worktree: string, fallback: string): Promise<string> {
-  return new Promise((resolve) => execFile("git", ["-C", worktree, "branch", "--show-current"], { timeout: 5000 }, (err, out) => resolve(!err && out.trim() ? out.trim() : fallback)));
+// Branches ever checked out in this worktree: all worktrees share refs, but each has its own HEAD reflog.
+// Workers push under other names than meta.branch (AGENTS.md: <issue>-<slug>), so the fallback is only a seed.
+export function worktreeBranches(worktree: string, fallback: string): Promise<string[]> {
+  return new Promise((resolve) => execFile("git", ["-C", worktree, "reflog", "--format=%gs"], { timeout: 5000 }, (err, out) => {
+    const names = new Set([fallback]);
+    for (const m of err ? [] : out.matchAll(/^checkout: moving from (\S+) to (\S+)$/gm)) { names.add(m[1]!); names.add(m[2]!); }
+    resolve([...names]);
+  }));
 }
 
 export function listPrs(repo: string): Promise<Pr[]> {
