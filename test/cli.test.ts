@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, mainCheckout } from "../src/cli.ts";
 import { loadConfig } from "../src/home.ts";
 import { tempDir } from "./helpers.ts";
@@ -49,4 +50,10 @@ test("the allowlist names every pp tool the extension registers, and chat loads 
   assert.deepEqual(COORDINATOR_TOOLS.filter((t) => t.startsWith("pp_")).sort(), registered);
   assert.deepEqual(chatArgs(["builtin:codemode", "/x"], ["-c"]).slice(0, 5), ["--no-extensions", "-e", "builtin:codemode", "-e", "/x"]);
   assert.equal(chatArgs([], ["-c"]).at(-1), "-c");
+});
+
+test("chat takes its first argument as the home only when it is one", { timeout: 10_000 }, () => {
+  const cwd = realpathSync(tempDir());
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "chat", "a message"], { cwd, encoding: "utf8" });
+  assert.match(r.stderr, new RegExp(`${cwd} has no pp.json`)); // not "<cwd>/a message has no pp.json"
 });

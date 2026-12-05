@@ -110,7 +110,8 @@ function main(argv: string[]): void {
     init(dir, repo, at("--base"));
     console.log(`project home created at ${dir}; start it with: pi-projects chat${dirArg ? ` ${dir}` : " (from the repo)"}`);
   } else if (cmd === "chat") {
-    const dir = findHome(process.cwd(), rest[0] && !rest[0].startsWith("-") ? rest.shift() : undefined);
+    // The first argument is the home only if it is one; otherwise it is a pi argument (a message, @file).
+    const dir = findHome(process.cwd(), rest[0] && isHome(resolve(rest[0])) ? rest.shift() : undefined);
     checkHome(dir);
     const other = lockHolder(dir);
     if (other) throw new Error(`a coordinator (pid ${other}) already runs ${dir}`);
