@@ -6,7 +6,19 @@ Projects for coding agents, in a terminal: one long-running [pi](https://pi.dev)
 - Each worker turn is one headless run that resumes the agent's own session.
 - Built to be used from a terminal multiplexer such as Rex, on desktop or phone.
 
-Status: being built (v1). See [docs/design.md](docs/design.md).
+Status: v1, early. See [docs/design.md](docs/design.md).
+
+## Use
+
+Needs Node 24+, pi 1.8.0 and, for claude workers, Claude Code, each logged in.
+
+```sh
+npm install && npm run build
+node dist/cli.js init ~/projects/myapp --repo ~/code/myapp      # creates the project home
+node dist/cli.js chat ~/projects/myapp --model <provider/model>  # the coordinator (pi args pass through)
+```
+
+The project home holds `pp.json` (`repo`, `base`, `setup`, `cap`, `timeout` in minutes, `agentArgs`), `AGENTS.md` (your instructions), `MEMORY.md`, `NOW.md` and `threads/`. Watch a worker live with `tail -f threads/<thread>/turns/<n>/out.jsonl`.
 
 The previous, much larger attempt lives at [gscode1/pi-projects-old](https://github.com/gscode1/pi-projects-old).
 

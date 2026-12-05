@@ -1,0 +1,290 @@
+// The pp pi extension (design §3.2): tools, poller, settle check, project state.
+// Loaded only with `pi -e`, and inert unless the cwd is a project home.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { ensureDir, findThread, isHome, listThreads, listTurns, listWakes, loadConfig, paths, readJson, type AgentName, type Result, type ThreadRef } from "./home.ts";
+import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
+import { renderState, threadLines } from "./state.ts";
+import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
+
+const POLL_MS = 4000;
+const RETRY_MS = 5 * 60_000;
+const MAX_RETRIES = 3;
+const READ_CHARS = 4000;
+
+const GUIDE = `You are the coordinator of this project. You talk with the operator and delegate work to threads: worker coding agents (pi or claude), each in its own git worktree. You do not write code yourself.
+- When the operator gives or changes a goal, update NOW.md first: current goals, asks not yet threads, open questions for the operator (at most 1.5k characters).
+- Delegate with pp_thread_new. Brief like a peer: goal, context, constraints, and one line "Done means: ...". One thread per independent goal.
+- Worker turns run in the background and their reports arrive by themselves. Never poll or sleep; use pp_wake for timed checks, e.g. "check CI in 30 min".
+- After every report decide the thread's next step: pp_send a follow-up, pp_wake, pp_thread_close when done, or ask the operator. No thread is left without a next step.
+- Do not read diffs or logs yourself; ask a worker to check and summarise. pp_read shows a turn's final message.
+- Ask the operator, with concrete options, when a decision is theirs: scope, merging, anything irreversible.
+- Workers push and open PRs only when the brief says so. Merging needs the operator's OK unless AGENTS.md says otherwise.
+- Project memory is MEMORY.md in this folder (one line per lasting fact; details in memory/<topic>.md), not a memory tool or server.
+- The pp_now and pp_threads sections are a snapshot from the start of this run; tool results are newer.`;
+
+const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
+
+function parseAt(at: string, now = Date.now()): Date {
+  const rel = /^(\d+)\s*(m|min|h|d)$/.exec(at.trim());
+  if (rel) return new Date(now + Number(rel[1]) * { m: 60_000, min: 60_000, h: 3_600_000, d: 86_400_000 }[rel[2] as "m"]);
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) throw new Error(`cannot read time ${JSON.stringify(at)}; use e.g. "30m", "2h" or an ISO time`);
+  return d;
+}
+
+const tail = (s: string, n: number) => (s.length > n ? `…${s.slice(-n)}` : s);
+
+export default function (pi: ExtensionAPI): void {
+  let home: string | null = null;
+  let ctx: ExtensionContext | null = null;
+  let timer: NodeJS.Timeout | undefined;
+  let ticking = false;
+  let compacting = false;
+  let toolsRegistered = false;
+  const open = new Map<string, Report>(); // claimed, not yet handled
+  const nudged = new Set<string>();
+  const retry = { failed: false, count: 0, next: 0 };
+
+  const thread = (id: string): ThreadRef => {
+    const ref = findThread(home!, id);
+    if (!ref) throw new Error(`no thread ${id}; see pp_status`);
+    return ref;
+  };
+
+  const hasNextStep = (id: string): boolean => {
+    const ref = findThread(home!, id);
+    if (!ref || ref.meta.state === "closed") return true;
+    return threadStatus(ref).state === "running" || listWakes(home!).some((w) => w.wake.thread === id);
+  };
+
+  // Never awaited: an idle sendMessage waits for the whole run and can throw.
+  function send(customType: string, content: string, ids: string[] = []): void {
+    try {
+      Promise.resolve(pi.sendMessage({ customType, content, display: true, details: { ids } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
+    } catch {
+      // reported again at the next session start
+    }
+  }
+
+  function report(list: Report[]): void {
+    if (!list.length || !home) return;
+    for (const r of list) open.set(r.id, r);
+    send("pp-report", formatBatch(list, threadLines(home)), list.map((r) => r.id));
+  }
+
+  function updateStatus(): void {
+    if (!home || !ctx?.hasUI) return;
+    const parts: string[] = [];
+    const running = runningCount(home);
+    if (running) parts.push(`${running} running`);
+    const due = listWakes(home).filter((w) => Date.parse(w.wake.at) <= Date.now()).length;
+    if (due) parts.push(`${due} wake due`);
+    const idle = listThreads(home).filter((t) => t.meta.state === "open" && !hasNextStep(t.meta.id)).map((t) => t.meta.id);
+    if (idle.length) parts.push(`idle: ${idle.join(" ")}`);
+    if (retry.failed && retry.count >= MAX_RETRIES) parts.push(`unreported: ${[...new Set([...open.values()].map((r) => r.thread ?? "wake"))].join(" ")}`);
+    ctx.ui.setStatus("pp", parts.length ? `pp: ${parts.join(", ")}` : "pp: quiet");
+  }
+
+  async function tick(): Promise<void> {
+    if (!home || !ctx || ticking || compacting) return;
+    ticking = true;
+    try {
+      await sweepLost(home);
+      report(claimNew(home));
+      if (retry.failed && open.size && Date.now() >= retry.next && retry.count < MAX_RETRIES && ctx.isIdle()) {
+        retry.count++;
+        retry.next = Date.now() + RETRY_MS;
+        send("pp-retry", "The last run failed before it handled the reports above. Handle them now.");
+      }
+      updateStatus();
+    } catch (err) {
+      ctx.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
+    } finally {
+      ticking = false;
+    }
+  }
+
+  function registerTools(): void {
+    if (toolsRegistered) return;
+    toolsRegistered = true;
+    const cfg = () => loadConfig(home!);
+    const done = (t: string) => {
+      updateStatus();
+      return text(t);
+    };
+
+    pi.registerTool({
+      name: "pp_thread_new",
+      label: "New thread",
+      description: "Create a thread: a worker agent in its own git worktree (or none for research), and start its first turn with the brief. The report arrives by itself.",
+      parameters: Type.Object({
+        title: Type.String(),
+        agent: Type.Union([Type.Literal("pi"), Type.Literal("claude")]),
+        brief: Type.String({ description: "Goal, context, constraints and one line 'Done means: ...'" }),
+        model: Type.Optional(Type.String()),
+        repo: Type.Optional(Type.String({ description: "Defaults to pp.json repo" })),
+        base: Type.Optional(Type.String({ description: "Base ref, defaults to pp.json base" })),
+        worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo" })),
+      }),
+      async execute(_id, p) {
+        const { ref, turn } = newThread(home!, cfg(), { ...p, agent: p.agent as AgentName });
+        const where = ref.meta.worktree ? `worktree ${ref.meta.worktree}, branch ${ref.meta.branch}` : "no worktree";
+        return done(`${ref.meta.id} created (${where}); turn ${turn} running. Its report will arrive by itself.`);
+      },
+    });
+
+    pi.registerTool({
+      name: "pp_send",
+      label: "Send to thread",
+      description: "Start the thread's next turn with this message; the worker resumes its session. Refused while a turn runs or at the cap.",
+      parameters: Type.Object({
+        thread: Type.String(),
+        message: Type.String(),
+        timeout: Type.Optional(Type.Number({ description: "Minutes; defaults to pp.json timeout" })),
+      }),
+      async execute(_id, p) {
+        const n = startTurn(home!, cfg(), thread(p.thread), p.message, p.timeout ? { timeout: p.timeout } : {});
+        return done(`${p.thread} turn ${n} running. Its report will arrive by itself.`);
+      },
+    });
+
+    pi.registerTool({
+      name: "pp_status",
+      label: "Status",
+      description: "Open threads with their state, or one thread's turns.",
+      parameters: Type.Object({ thread: Type.Optional(Type.String()) }),
+      async execute(_id, p) {
+        if (!p.thread) return text(`${threadLines(home!)}\nRunning: ${runningCount(home!)} of ${cfg().cap}.`);
+        const ref = thread(p.thread);
+        const turns = listTurns(ref.dir).map((n) => {
+          const r = readJson<Result>(paths.result(paths.turn(ref.dir, n)));
+          return `turn ${n}: ${r ? (r.error ? `error: ${r.error}` : "ok") : threadStatus(ref).turn === n ? threadStatus(ref).state : "?"}`;
+        });
+        const brief = existsSync(paths.brief(ref.dir)) ? readFileSync(paths.brief(ref.dir), "utf8") : "";
+        return text(`${JSON.stringify(ref.meta, null, 2)}\n\nBrief:\n${tail(brief, 1500)}\n\n${turns.join("\n") || "no turns"}`);
+      },
+    });
+
+    pi.registerTool({
+      name: "pp_read",
+      label: "Read turn",
+      description: "A turn's final message (last 4k characters), or the output tail of a running turn. Defaults to the last turn.",
+      parameters: Type.Object({ thread: Type.String(), turn: Type.Optional(Type.Number()) }),
+      async execute(_id, p) {
+        const ref = thread(p.thread);
+        const n = p.turn ?? listTurns(ref.dir).at(-1);
+        if (!n) return text(`${p.thread} has no turns`);
+        const dir = paths.turn(ref.dir, n);
+        const r = readJson<Result>(paths.result(dir));
+        if (r) return text(`${p.thread} turn ${n}${r.error ? ` failed: ${r.error}` : ""}\n${tail(r.final, READ_CHARS) || "(no final message)"}`);
+        const out = existsSync(paths.out(dir)) ? readFileSync(paths.out(dir), "utf8") : "";
+        return text(`${p.thread} turn ${n} is running; output tail:\n${tail(out, READ_CHARS)}`);
+      },
+    });
+
+    pi.registerTool({
+      name: "pp_stop",
+      label: "Stop thread",
+      description: "Kill the thread's running turn. Its report follows.",
+      parameters: Type.Object({ thread: Type.String() }),
+      async execute(_id, p) {
+        return done(await stopThread(thread(p.thread)));
+      },
+    });
+
+    pi.registerTool({
+      name: "pp_thread_close",
+      label: "Close thread",
+      description: "Mark the thread closed and drop its pending wakes. Its worktree is removed only if clean; the branch is kept.",
+      parameters: Type.Object({ thread: Type.String() }),
+      async execute(_id, p) {
+        const note = closeThread(thread(p.thread));
+        // A closed thread has no next step to wake for.
+        markHandled(home!, listWakes(home!).filter((w) => w.wake.thread === p.thread).map((w) => w.id));
+        return done(note);
+      },
+    });
+
+    pi.registerTool({
+      name: "pp_wake",
+      label: "Wake",
+      description: "Wake the coordinator later with a note, e.g. to check CI. With thread, it is that thread's next step.",
+      parameters: Type.Object({
+        at: Type.String({ description: 'Relative ("30m", "2h", "1d") or an ISO time' }),
+        note: Type.String(),
+        thread: Type.Optional(Type.String()),
+      }),
+      async execute(_id, p) {
+        if (p.thread) thread(p.thread);
+        const at = parseAt(p.at);
+        ensureDir(paths.wakes(home!));
+        const file = join(paths.wakes(home!), `${at.getTime()}-${randomUUID().slice(0, 8)}.json`);
+        writeFileSync(file, JSON.stringify({ at: at.toISOString(), note: p.note, ...(p.thread ? { thread: p.thread } : {}) }, null, 2) + "\n");
+        return done(`wake set for ${at.toISOString()}`);
+      },
+    });
+  }
+
+  pi.on("session_start", async (_e, c) => {
+    clearInterval(timer);
+    if (!isHome(c.cwd)) return;
+    home = c.cwd;
+    ctx = c;
+    registerTools();
+    open.clear();
+    Object.assign(retry, { failed: false, count: 0, next: 0 });
+    // At-least-once: whatever was claimed but never confirmed is reported again.
+    report(unhandled(home));
+    timer = setInterval(() => void tick(), POLL_MS);
+    updateStatus();
+  });
+
+  pi.on("session_shutdown", async () => {
+    clearInterval(timer);
+    timer = undefined;
+    ctx = null;
+  });
+
+  pi.on("session_before_compact", async () => {
+    compacting = true;
+  });
+  pi.on("session_compact", async () => {
+    compacting = false;
+  });
+  pi.on("session_compact_failed", async () => {
+    compacting = false;
+  });
+
+  pi.on("before_agent_start", async (event) => {
+    if (!home) return;
+    Object.assign(event.systemPromptOptions.sections, { pp_guide: GUIDE, ...renderState(home) });
+  });
+
+  pi.on("agent_before_settle", async (event) => {
+    if (!home) return;
+    const ids = (msgs: unknown[]) =>
+      msgs.flatMap((m) => {
+        const c = m as { role?: string; customType?: string; details?: unknown };
+        return c.role === "custom" && c.customType === "pp-report" ? reportIds(c.details) : [];
+      });
+    const pending = new Set(ids(event.context.pendingMessages));
+    const seen = ids(event.context.contextMessages).filter((id) => !pending.has(id));
+    if (event.outcome === "error" && seen.some((id) => open.has(id)) && !retry.failed) {
+      Object.assign(retry, { failed: true, count: 0, next: Date.now() + RETRY_MS });
+    }
+    const { handled, nudge } = decideSettle({ outcome: event.outcome, seen, open, nudged, hasNextStep });
+    markHandled(home, handled);
+    for (const id of handled) open.delete(id);
+    if (handled.length) Object.assign(retry, { failed: false, count: 0 });
+    updateStatus();
+    if (!nudge) return;
+    return {
+      entries: [...event.entries, { type: "custom_message" as const, customType: "pp-nudge", content: `${nudge}\n\n${threadLines(home)}`, display: true }],
+      continue: true,
+    };
+  });
+}
