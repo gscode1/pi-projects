@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path";
 import { agents, newSessionId } from "./agents.ts";
 import {
-  ensureDir, idNumber, listThreads, listTurns, mark, paths, readJson, writeJson,
-  type AgentName, type Config, type PidFile, type Result, type RunSpec, type ThreadMeta, type ThreadRef,
+  ensureDir, idNumber, listThreads, listTurns, mark, paths, readJson, THINKING, writeJson,
+  type AgentName, type Config, type PidFile, type Result, type RunSpec, type Thinking, type ThreadMeta, type ThreadRef,
 } from "./home.ts";
 import { isSameProcess, killTree, workerEnv } from "./proc.ts";
 import { finish, setupDone, spawnWrapper } from "./pp-run.ts";
@@ -90,7 +90,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   writeFileSync(paths.prompt(dir), message);
   const spec: RunSpec = {
     agent: meta.agent,
-    argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree }),
+    argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree }),
     cwd: meta.worktree ?? ref.dir,
     sessionId: meta.sessionId,
     deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
@@ -106,6 +106,7 @@ export interface NewThread {
   agent: AgentName;
   brief: string;
   model?: string;
+  thinking?: string;
   repo?: string;
   base?: string;
   worktree?: boolean;
@@ -130,6 +131,7 @@ export function workerPrompt(meta: ThreadMeta, brief: string): string {
 
 export async function newThread(home: string, cfg: Config, o: NewThread): Promise<{ ref: ThreadRef; turn: number }> {
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
+  if (o.thinking && !(THINKING as readonly string[]).includes(o.thinking)) throw new Error(`thinking ${JSON.stringify(o.thinking)} is not valid; use ${THINKING.join(", ")}`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   // base comes from a tool argument: a leading "-" would be read as a git option.
   const base = o.base ?? cfg.base;

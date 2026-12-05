@@ -59,7 +59,7 @@ Non-goals for v1:
 ### 3.2 The `pp` pi extension (the only "app")
 
 - **Tools:**
-  - `pp_thread_new(title, agent, brief, model?, repo?, base?, worktree=true)`: creates the thread folder `threads/t<n>-<slug>/` and the worktree `<repo parent>/worktrees/<repo>-t<n>-<slug>` on branch `pp/t<n>-<slug>` (or none, for research threads, which run in the thread folder with the agent's context-file loading off: pi `--no-context-files`, claude `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, so the home's `AGENTS.md` is not their rules), and starts turn 1. Turn 1's wrapper runs the project `setup` command in the worktree before the agent, so the coordinator never waits for it and the deadline covers it. A successful setup writes `setup-done` in the thread folder; until it exists every turn reruns setup, and a turn whose setup fails ends with the error "setup failed".
+  - `pp_thread_new(title, agent, brief, model?, thinking?, repo?, base?, worktree=true)`: creates the thread folder `threads/t<n>-<slug>/` and the worktree `<repo parent>/worktrees/<repo>-t<n>-<slug>` on branch `pp/t<n>-<slug>` (or none, for research threads, which run in the thread folder with the agent's context-file loading off: pi `--no-context-files`, claude `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, so the home's `AGENTS.md` is not their rules), and starts turn 1. Turn 1's wrapper runs the project `setup` command in the worktree before the agent, so the coordinator never waits for it and the deadline covers it. A successful setup writes `setup-done` in the thread folder; until it exists every turn reruns setup, and a turn whose setup fails ends with the error "setup failed".
   - `pp_send(thread, message, timeout?)`: starts the next turn, resuming the session. It **refuses if the thread already has a running turn** or the concurrency cap is reached.
   - `pp_status([thread])`, `pp_read(thread, turn?)` (the last 4k characters), `pp_stop(thread)` (writes a `stopped` marker, then kills the turn's tree; its result says it was stopped).
   - `pp_thread_close(thread)`: marks the thread closed, drops its pending wakes, removes the worktree only if it is clean, and keeps the branch.
@@ -115,7 +115,7 @@ Non-goals for v1:
 
 - **Permissions:** workers run unattended inside their worktree. This is a stated policy, not a sandbox.
   - claude: `--setting-sources project,local --permission-mode dontAsk --allowedTools "Bash,Edit(./**),Write(./**)" --disallowedTools Task,Agent,Monitor,CronCreate,CronDelete,ScheduleWakeup,RemoteTrigger`, prompt after `--` (the flags are variadic), stdin closed. Anything else is denied without a prompt and listed in `permission_denials`. Without the operator's user settings, whose allow list and hooks would otherwise decide what a worker may do, Edit and Write are confined to the worktree; login still works.
-  - Workers run without the operator's MCP servers and pi extensions: pi `--no-mcp --no-extensions`, claude `--strict-mcp-config`. An inheriting worker could load a globally installed `pp` extension, writes shared state such as memory unattended, and can stall on MCP logins nobody answers. `agentArgs` in `pp.json` adds per-agent flags to opt back in.
+  - Workers run without the operator's MCP servers and pi extensions: pi `--no-mcp --no-extensions`, claude `--strict-mcp-config`. An inheriting worker could load a globally installed `pp` extension, writes shared state such as memory unattended, and can stall on MCP logins nobody answers. `agentArgs` in `pp.json` adds per-agent flags to opt back in. A thread's `model` and `thinking` (low, medium or high: pi `--thinking`, claude `--effort`) are placed after `agentArgs`; both CLIs take the last occurrence of these flags (pi's arg parser overwrites; claude checked with two `--model` flags), so the thread wins.
   - Bash is not confined, so staying in the worktree is still a policy.
   - The env scrub drops `CLAUDECODE`, `CLAUDE_CODE_*` and `PI_CODING_AGENT_*`.
   - opencode needs `--auto --standalone`.
@@ -140,7 +140,7 @@ Non-goals for v1:
   memory/
   wakes/<ts>.json                  pending wakes (claimed with a reported marker)
   threads/<id>-<slug>/
-    meta.json                      agent, model, repo, worktree, branch, session id, state
+    meta.json                      agent, model, thinking, repo, worktree, branch, session id, state
     brief.md                       goal and "done means"
     turns/<n>/{prompt.md,run.json,pid,out.jsonl,result.json,stopped,reported,handled}
 ```
