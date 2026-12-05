@@ -54,8 +54,11 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
   // Project settings apply only to the coordinator (cwd = home); workers run in their own worktrees.
-  mkdirSync(resolve(dir, ".pi"), { recursive: true });
-  writeFileSync(resolve(dir, ".pi", "settings.json"), JSON.stringify({ hideThinkingBlock: true }, null, 2) + "\n");
+  const settings = resolve(dir, ".pi", "settings.json");
+  if (!existsSync(settings)) {
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, JSON.stringify({ hideThinkingBlock: true }, null, 2) + "\n");
+  }
   exclude(resolve(repo), resolve(dir));
   if (!existsSync(resolve(dir, ".git"))) spawnSync("git", ["init", "-q"], { cwd: dir });
   writeFileSync(trustMarker(dir), "created by pi-projects init\n");
