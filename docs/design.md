@@ -64,7 +64,7 @@ Non-goals for v1:
   - `pp_status([thread])`, `pp_read(thread, turn?)` (the last 4k characters), `pp_stop(thread)` (writes a `stopped` marker, then kills the turn's tree; its result says it was stopped).
   - `pp_thread_close(thread)`: marks the thread closed, drops its pending wakes, removes the worktree only if it is clean, and keeps the branch.
   - `pp_wake(at, note, thread?)`: writes `wakes/<ts>.json`. The poll loop delivers it when due. With `thread`, it counts as that thread's next step. This is how "check CI in 30 min" reaches the coordinator; pi-tick jobs start separate sessions and cannot.
-  - **Quiet chat:** a tool renderer shows every tool call as one line and hides its output until ctrl+o expands tool output (coordinator only; workers never load the extension).
+  - **Quiet chat:** a tool renderer hides every tool call and result completely: no row, no blank line, nothing to expand (coordinator only; workers never load the extension).
   - No notification tool: the operator follows the coordinator in its Rex pane.
 - **Poller:**
   - Runs every 3-5 s, started in `session_start` and cleared in `session_shutdown`. After `/new` the old `pi` and `ctx` objects are stale, and a leaked timer would double-report.
