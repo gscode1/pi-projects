@@ -148,9 +148,13 @@ export default function (pi: ExtensionAPI): void {
       const s = threadStatus(t);
       const pr = prMarks.get(id);
       const dot = pr?.mark ? " " + ctx.ui.theme.fg({ red: "error", yellow: "warning", green: "success" }[pr.mark] as "error", "●") : "";
-      const prText = pr ? ` ${pr.text}${dot}` : "";
-      if (s.state === "running") rows.push(`${name} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}${prText}`);
-      else rows.push(`${name} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}${prText}`);
+      const th = ctx.ui.theme;
+      const sep = th.fg("dim", " · ");
+      const prText = pr ? sep + th.fg("muted", pr.text) + dot : "";
+      const row = (state: string, color: "accent" | "muted" | "error" | "warning", extra = "") => rows.push(th.bold(th.fg("accent", name)) + sep + th.fg(color, state) + (extra ? sep + th.fg("dim", extra) : "") + prText);
+      if (s.state === "running") row("running", "warning", ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now())));
+      else if (unreported.has(id)) row("unreported", "error");
+      else row(hasNextStep(id) ? "waiting" : "idle", "muted");
     }
     const due = listWakes(home).filter((w) => Date.parse(w.wake.at) <= Date.now()).length;
     if (due) parts.push(`${due} wake due`);
