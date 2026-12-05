@@ -33,7 +33,7 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   const parsed = agents[spec.agent].parse(out);
   const timedOut = partial.timedOut ?? false;
   let error = partial.error ?? parsed.error;
-  if (existsSync(paths.stopped(turnDir))) error = "stopped by the coordinator";
+  if (existsSync(paths.stopped(turnDir)) && !parsed.completed) error = "stopped by the coordinator";
   if (!error && spec.setup && !existsSync(setupDone(turnDir))) error = "setup failed or timed out; the agent never started (see out.jsonl)";
   if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && timedOut) error = "deadline reached; the turn was killed";

@@ -141,11 +141,21 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
     }
     Object.assign(meta, { repo, worktree, branch });
   }
-  writeJson(paths.meta(dir), meta);
-  writeFileSync(paths.brief(dir), o.brief);
-  const ref = { dir, meta };
-  const turn = startTurn(home, cfg, ref, workerPrompt(meta, o.brief), {});
-  return { ref, turn };
+  try {
+    writeJson(paths.meta(dir), meta);
+    writeFileSync(paths.brief(dir), o.brief);
+    const ref = { dir, meta };
+    const turn = startTurn(home, cfg, ref, workerPrompt(meta, o.brief), {});
+    return { ref, turn };
+  } catch (err) {
+    // No orphan thread dir or worktree for a thread that never started.
+    if (meta.worktree && meta.repo) {
+      await git(meta.repo, ["worktree", "remove", "--force", meta.worktree]);
+      await git(meta.repo, ["branch", "-D", meta.branch!]);
+    }
+    rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
 }
 
 export async function stopThread(ref: ThreadRef): Promise<string> {
@@ -194,7 +204,7 @@ export async function sweepLost(home: string, now = Date.now()): Promise<string[
       await killTree(pid.agent, spec.graceMs);
       timedOut = true;
     }
-    finish(dir, spec, new Date(statSync(dir).mtimeMs).toISOString(), { lost: true, timedOut });
+    finish(dir, spec, new Date(statSync(paths.run(dir)).mtimeMs).toISOString(), { lost: true, timedOut });
     written.push(dir);
   }
   return written;

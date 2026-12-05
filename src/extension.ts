@@ -190,6 +190,7 @@ export default function (pi: ExtensionAPI): void {
         const n = p.turn ?? listTurns(ref.dir).at(-1);
         if (!n) return text(`${p.thread} has no turns`);
         const dir = paths.turn(ref.dir, n);
+        if (!existsSync(dir)) return text(`${p.thread} has no turn ${n}`);
         const r = readJson<Result>(paths.result(dir));
         if (r) return text(`${p.thread} turn ${n}${r.error ? ` failed: ${r.error}` : ""}\n${tail(r.final, READ_CHARS) || "(no final message)"}`);
         const out = existsSync(paths.out(dir)) ? readFileSync(paths.out(dir), "utf8") : "";
@@ -230,7 +231,7 @@ export default function (pi: ExtensionAPI): void {
         thread: Type.Optional(Type.String()),
       }),
       async execute(_id, p) {
-        if (p.thread) thread(p.thread);
+        if (p.thread && thread(p.thread).meta.state === "closed") throw new Error(`${p.thread} is closed`);
         const at = parseAt(p.at);
         ensureDir(paths.wakes(home!));
         const file = join(paths.wakes(home!), `${at.getTime()}-${randomUUID().slice(0, 8)}.json`);
@@ -245,7 +246,11 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_e, c) => {
     clearInterval(timer);
-    if (!isTrustedHome(c.cwd)) return;
+    if (!isTrustedHome(c.cwd)) {
+      home = null; // a new session elsewhere must not keep the old home
+      ctx = null;
+      return;
+    }
     home = c.cwd;
     ctx = c;
     registerTools();

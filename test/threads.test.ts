@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
@@ -135,4 +135,13 @@ test("a failed setup is reported as such and rerun on the next turn", async () =
   const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => startTurn(home, { ...cfg, setup }, ref, "again"));
   assert.equal((await result(ref, n)).error, null);
   assert.ok(existsSync(join(ref.dir, "setup-done")));
+});
+
+test("a thread whose first turn cannot start leaves no dir, worktree or branch", async () => {
+  const { home, cfg } = project();
+  // agentArgs missing makes startTurn throw after the worktree exists.
+  await assert.rejects(newThread(home, { ...cfg, agentArgs: undefined } as unknown as Config, { title: "x", agent: "pi", brief: "b" }));
+  assert.deepEqual(readdirSync(paths.threads(home)), []);
+  assert.equal(execFileSync("git", ["branch", "--list", "pp/*"], { cwd: cfg.repo, encoding: "utf8" }).trim(), "");
+  assert.equal(execFileSync("git", ["worktree", "list"], { cwd: cfg.repo, encoding: "utf8" }).trim().split("\n").length, 1);
 });
