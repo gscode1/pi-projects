@@ -72,6 +72,39 @@ The home also holds `AGENTS.md` (yours), `MEMORY.md` and `memory/`, `NOW.md` (th
 
 The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Thread agents also run without your MCP servers and pi extensions; `agentArgs` in `pp.json` opts back in per agent. For an MCP server: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>`; agy a `--settings` JSON whose `permissions.deny` lists what stays blocked (for example `mcp(other/*)`), because it replaces the default `mcp(*)` deny.
 
+## Customize it
+
+Everything is plain files, so most changes are an edit. A `pp.json` for a project that needs `npm ci`, a fixed model per agent and one MCP server for claude threads:
+
+```json
+{
+  "repo": "..",
+  "base": "origin/develop",
+  "setup": "npm ci",
+  "cap": 5,
+  "timeout": 90,
+  "agentArgs": {
+    "pi": ["--model", "<provider>/<model>"],
+    "claude": ["--model", "sonnet", "--mcp-config", "/abs/path/mcp.json", "--allowedTools", "mcp__<server>__<tool>"]
+  }
+}
+```
+
+Your rules go in `.pp/AGENTS.md`, which the coordinator reads at every start. Plain sentences are enough:
+
+```md
+## Rules
+
+- Merge a PR yourself once `gh pr checks` is green, unless it touches `.pp/` or `package.json`.
+- Use claude for refactors and pi with a cheap model for docs.
+- Docs and test-only changes: model "low" thinking. Anything touching auth: "high".
+- Brief every thread with the exact check command (`npm run check`) as "done means".
+```
+
+- **Per thread:** the coordinator picks `agent`, `model` and `thinking` (low, medium or high) for each thread, and you can ask for them in chat: "use claude with opus, high thinking". A thread's choice wins over `agentArgs`.
+- **A different base or repo:** a thread can take its own `repo` and `base`; a project home outside the repo, with `--repo`, can serve several repos.
+- **A new agent:** one entry in the `agents` table in `src/agents.ts`, with `argv` (build the headless command line) and `parse` (read its output), plus its name in `AgentName` (`src/home.ts`) and in the `agent` choices of `pp_thread_new` (`src/extension.ts`).
+
 ## Limits and known gaps
 
 - Agents run unattended with no sandbox. Claude may only edit inside its worktree. pi and agy are told to stay there but are not confined, and agy runs with `--dangerously-skip-permissions`. Run it on a machine and repos where that is acceptable.
