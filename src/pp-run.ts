@@ -3,10 +3,14 @@
 // group, enforces the deadline and writes exactly one result.json.
 import { spawn } from "node:child_process";
 import { existsSync, openSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents } from "./agents.ts";
 import { paths, readJson, writeJson, writeOnce, type Result, type RunSpec } from "./home.ts";
 import { killTree, processStart, workerEnv } from "./proc.ts";
+
+// Per thread, not per turn: a later turn reruns setup until it has worked once.
+export const setupDone = (turnDir: string): string => join(dirname(dirname(turnDir)), "setup-done");
 
 const CAFFEINATE = "/usr/bin/caffeinate";
 const WRAPPER = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./pp-run.ts" : "./pp-run.js", import.meta.url));
@@ -30,6 +34,7 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   const timedOut = partial.timedOut ?? false;
   let error = partial.error ?? parsed.error;
   if (existsSync(paths.stopped(turnDir))) error = "stopped by the coordinator";
+  if (!error && spec.setup && !existsSync(setupDone(turnDir))) error = "setup failed or timed out; the agent never started (see out.jsonl)";
   if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && timedOut) error = "deadline reached; the turn was killed";
   if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})`;
@@ -54,7 +59,7 @@ export async function runTurn(turnDir: string): Promise<void> {
   const out = openSync(paths.out(turnDir), "a");
   // The setup command runs in the same process, which then becomes the agent,
   // so the deadline and the tree kill cover it too.
-  const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n${spec.setup}\nexec "$@"`, "sh", ...spec.argv] : spec.argv;
+  const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n${spec.setup}\n: > "$0"\nexec "$@"`, setupDone(turnDir), ...spec.argv] : spec.argv;
   // caffeinate -i keeps the spawned pid for the agent and keeps the laptop awake.
   const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...cmd] : cmd;
   const child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env: workerEnv() });

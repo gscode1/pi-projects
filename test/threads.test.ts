@@ -124,3 +124,15 @@ test("a thread id claimed by another pi instance is skipped", async () => {
   const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", worktree: false }));
   assert.equal(ref.meta.id, "t2");
 });
+
+test("a failed setup is reported as such and rerun on the next turn", async () => {
+  const { home, cfg } = project();
+  const flag = join(tempDir(), "ok");
+  const setup = `test -e ${flag}`;
+  const { ref, turn } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, { ...cfg, setup }, { title: "s", agent: "pi", brief: "b" }));
+  assert.match((await result(ref, turn)).error ?? "", /setup failed/);
+  writeFileSync(flag, "");
+  const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => startTurn(home, { ...cfg, setup }, ref, "again"));
+  assert.equal((await result(ref, n)).error, null);
+  assert.ok(existsSync(join(ref.dir, "setup-done")));
+});

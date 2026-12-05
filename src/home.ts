@@ -35,7 +35,7 @@ export interface RunSpec {
   sessionId: string;
   deadline: number; // epoch ms
   graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
-  setup?: string; // the project setup command, run before the first turn's agent
+  setup?: string; // the project setup command, run before the agent until it has succeeded once (thread dir `setup-done`)
 }
 
 // Written next to out.jsonl once the agent is running.
