@@ -182,12 +182,14 @@ export interface WakeRef {
   wake: Wake;
 }
 
-// Wakes not yet handled, earliest first; handled ones are deleted.
-export function listWakes(home: string): WakeRef[] {
+// Wakes not yet handled, earliest first; handled ones are deleted. A wake already
+// reported (claimed) is not a next step any more, so it is listed only with `claimed`.
+export function listWakes(home: string, claimed = false): WakeRef[] {
   const root = paths.wakes(home);
   if (!existsSync(root)) return [];
   const out: WakeRef[] = [];
   for (const name of readdirSync(root).filter((f) => f.endsWith(".json"))) {
+    if (!claimed && existsSync(join(root, `${name}.reported`))) continue;
     const wake = readJson<Wake>(join(root, name));
     if (wake) out.push({ id: `wakes/${name}`, wake });
   }

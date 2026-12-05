@@ -63,3 +63,22 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   assert.equal(await settle("completed"), undefined);
   await pi.emit("session_shutdown", {}, home);
 });
+
+test("a fired wake is not a next step", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  const dir = `${paths.threads(home)}/t1-a`;
+  mkdirSync(dir, { recursive: true });
+  writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
+  mkdirSync(paths.wakes(home), { recursive: true });
+  writeJson(`${paths.wakes(home)}/1-a.json`, { at: "2020-01-01T00:00:00Z", note: "n", thread: "t1" });
+  writeFileSync(`${paths.wakes(home)}/1-a.json.reported`, "");
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  const [first] = pi.sent;
+  assert.ok(first, "wake reported");
+  const msg = { role: "custom", customType: "pp-report", details: first.details };
+  const r = (await pi.emit("agent_before_settle", { outcome: "completed", entries: [], context: { contextMessages: [msg], pendingMessages: [] } }, home)) as { entries: { content: string }[] };
+  assert.match(r.entries[0]!.content, /^t1 has no next step/);
+  await pi.emit("session_shutdown", {}, home);
+});

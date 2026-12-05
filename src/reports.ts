@@ -44,7 +44,7 @@ function candidates(home: string, now: number): { id: string; thread?: string; d
       out.push({ id, thread: t.meta.id, due: existsSync(paths.result(join(home, id))) });
     }
   }
-  for (const w of listWakes(home)) out.push({ id: w.id, due: Date.parse(w.wake.at) <= now });
+  for (const w of listWakes(home, true)) out.push({ id: w.id, due: Date.parse(w.wake.at) <= now });
   return out;
 }
 

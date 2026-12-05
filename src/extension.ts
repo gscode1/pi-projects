@@ -212,7 +212,7 @@ export default function (pi: ExtensionAPI): void {
       async execute(_id, p) {
         const note = await closeThread(thread(p.thread));
         // A closed thread has no next step to wake for.
-        markHandled(home!, listWakes(home!).filter((w) => w.wake.thread === p.thread).map((w) => w.id));
+        markHandled(home!, listWakes(home!, true).filter((w) => w.wake.thread === p.thread).map((w) => w.id));
         return done(note);
       },
     });
