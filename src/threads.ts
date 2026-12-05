@@ -1,7 +1,8 @@
-// Threads and their turns (design §3.2, §3.3, §4 items 1, 2 and 4). Everything
-// here is synchronous, so tool calls that run in parallel cannot interleave
-// between the cap check and `mkdir turns/<n>`.
-import { execFileSync } from "node:child_process";
+// Threads and their turns (design §3.2, §3.3, §4 items 1, 2 and 4). Only git is async;
+// the cap check and `mkdir turns/<n>` (startTurn) and the id claim stay
+// synchronous, so parallel tool calls cannot interleave there.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { agents, newSessionId } from "./agents.ts";
@@ -19,8 +20,9 @@ const START_GRACE_MS = 30_000;
 
 const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"]; // from pi-tick worktree.mjs
 
-function git(cwd: string, args: string[]): string {
-  return execFileSync("git", [...NO_HOOKS, ...args], { cwd, env: workerEnv(), encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+// Async so a slow remote never freezes pi (design: the coordinator never waits).
+async function git(cwd: string, args: string[]): Promise<string> {
+  return (await promisify(execFile)("git", [...NO_HOOKS, ...args], { cwd, env: workerEnv(), encoding: "utf8", timeout: 60_000 })).stdout;
 }
 
 export function turnState(turnDir: string, now = Date.now()): TurnState {
@@ -101,7 +103,7 @@ export function workerPrompt(meta: ThreadMeta, brief: string): string {
   ].join("\n");
 }
 
-export function newThread(home: string, cfg: Config, o: NewThread): { ref: ThreadRef; turn: number } {
+export async function newThread(home: string, cfg: Config, o: NewThread): Promise<{ ref: ThreadRef; turn: number }> {
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   // base comes from a tool argument: a leading "-" would be read as a git option.
@@ -122,12 +124,12 @@ export function newThread(home: string, cfg: Config, o: NewThread): { ref: Threa
     try {
       if (remote) {
         try {
-          git(repo, ["fetch", "-q", remote]);
+          await git(repo, ["fetch", "-q", remote]);
         } catch {
           // offline: a stale base is better than no thread
         }
       }
-      git(repo, ["worktree", "add", "-q", "-b", branch, worktree, base]);
+      await git(repo, ["worktree", "add", "-q", "-b", branch, worktree, base]);
     } catch (err) {
       rmSync(dir, { recursive: true, force: true });
       throw new Error(`git worktree add failed: ${(err as { stderr?: string }).stderr?.trim() || (err as Error).message}`);
@@ -152,15 +154,15 @@ export async function stopThread(ref: ThreadRef): Promise<string> {
   return `${ref.meta.id} turn ${turn} stopped; its report follows`;
 }
 
-export function closeThread(ref: ThreadRef): string {
+export async function closeThread(ref: ThreadRef): Promise<string> {
   const { meta } = ref;
   if (threadStatus(ref).state === "running") throw new Error(`${meta.id} has a running turn; pp_stop it first`);
   let note = "no worktree";
   if (meta.worktree && meta.repo && existsSync(meta.worktree)) {
-    if (git(meta.worktree, ["status", "--porcelain"]).trim()) {
+    if ((await git(meta.worktree, ["status", "--porcelain"])).trim()) {
       note = `worktree kept, it has uncommitted changes: ${meta.worktree}`;
     } else {
-      git(meta.repo, ["worktree", "remove", meta.worktree]);
+      await git(meta.repo, ["worktree", "remove", meta.worktree]);
       note = `worktree removed, branch ${meta.branch} kept`;
     }
   }
