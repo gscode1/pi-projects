@@ -35,6 +35,7 @@ export interface RunSpec {
   sessionId: string;
   deadline: number; // epoch ms
   graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
+  setup?: string; // the project setup command, run before the first turn's agent
 }
 
 // Written next to out.jsonl once the agent is running.
@@ -81,7 +82,9 @@ export const paths = {
   brief: (threadDir: string) => join(threadDir, "brief.md"),
   turns: (threadDir: string) => join(threadDir, "turns"),
   turn: (threadDir: string, n: number) => join(threadDir, "turns", String(n)),
+  prompt: (turnDir: string) => join(turnDir, "prompt.md"),
   run: (turnDir: string) => join(turnDir, "run.json"),
+  stopped: (turnDir: string) => join(turnDir, "stopped"),
   pid: (turnDir: string) => join(turnDir, "pid"),
   out: (turnDir: string) => join(turnDir, "out.jsonl"),
   result: (turnDir: string) => join(turnDir, "result.json"),
