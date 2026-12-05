@@ -115,6 +115,10 @@ function main(argv: string[]): void {
     const other = lockHolder(dir);
     if (other) throw new Error(`a coordinator (pid ${other}) already runs ${dir}`);
     const child = spawn("pi", chatArgs(loadConfig(dir).coordinatorExtensions, rest), { cwd: dir, stdio: "inherit" });
+    child.on("error", (e) => {
+      console.error(`pi-projects: cannot run pi: ${e.message}`);
+      process.exit(1);
+    });
     child.on("exit", (code) => process.exit(code ?? 1));
   } else {
     console.log(USAGE);
