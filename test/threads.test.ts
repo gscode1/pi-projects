@@ -141,7 +141,7 @@ test("a thread whose first turn cannot start leaves no dir, worktree or branch",
   const { home, cfg } = project();
   // agentArgs missing makes startTurn throw after the worktree exists.
   await assert.rejects(newThread(home, { ...cfg, agentArgs: undefined } as unknown as Config, { title: "x", agent: "pi", brief: "b" }));
-  assert.deepEqual(readdirSync(paths.threads(home)), []);
+  assert.deepEqual(readdirSync(paths.threads(home)).filter((f) => f !== ".ids"), []);
   assert.equal(execFileSync("git", ["branch", "--list", "pp/*"], { cwd: cfg.repo, encoding: "utf8" }).trim(), "");
   assert.equal(execFileSync("git", ["worktree", "list"], { cwd: cfg.repo, encoding: "utf8" }).trim().split("\n").length, 1);
 });
