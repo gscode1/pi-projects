@@ -1,4 +1,4 @@
-// Process helpers for detached worker turns (design §3.3).
+// Process helpers for detached thread turns (design §3.3).
 import { execFileSync, spawnSync } from "node:child_process";
 
 // from pi-tick run-registry.mjs: EPERM proves the pid exists; only ESRCH means gone.
@@ -91,9 +91,9 @@ export async function killTree(root: number, graceMs = 5000): Promise<void> {
   signalGroups(groups, "SIGKILL");
 }
 
-// Workers must not believe they are nested in the coordinator's agent, and git
+// Thread agents must not believe they are nested in the coordinator's agent, and git
 // must not follow an inherited repository location (from pi-tick claude.mjs, worktree.mjs).
-export function workerEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function agentEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0" };
   for (const k of Object.keys(env)) {
     if (k === "CLAUDECODE" || k === "AI_AGENT" || k.startsWith("CLAUDE_CODE_") || k.startsWith("PI_CODING_AGENT_")) delete env[k];

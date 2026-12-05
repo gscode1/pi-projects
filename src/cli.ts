@@ -20,7 +20,7 @@ Operator-owned. The coordinator reads this file at every start.
 
 ## Code
 
-The code is in ${repo}. Its own AGENTS.md (if any) is written for workers and is kept out of your prompt: read it when you brief a worker or judge a report (checks, git workflow, merge rules), but do not follow its coding instructions yourself.
+The code is in ${repo}. Its own AGENTS.md (if any) is written for thread agents and is kept out of your prompt: read it when you write a brief or judge a report (checks, git workflow, merge rules), but do not follow its coding instructions yourself.
 
 ## Rules
 
@@ -34,7 +34,7 @@ export function mainCheckout(cwd: string): string | null {
 }
 
 // A home inside the repo (the default <repo>/.pp) stays untracked without a commit:
-// info/exclude is shared by all worktrees, so .pp never reaches a worker's checkout.
+// info/exclude is shared by all worktrees, so .pp never reaches a thread's checkout.
 function exclude(repo: string, dir: string): void {
   const rel = relative(repo, dir);
   if (!rel || rel.startsWith("..")) return;
@@ -64,7 +64,7 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
   for (const [name, body] of [["AGENTS.md", agentsMd(resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "threads/*/turns/\nthreads/*/setup-done\nthreads/.ids/\nwakes/\ncoordinator.lock*\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
-  // Project settings apply only to the coordinator (cwd = home); workers run in their own worktrees.
+  // Project settings apply only to the coordinator (cwd = home); thread agents run in their own worktrees.
   const settings = resolve(dir, ".pi", "settings.json");
   if (!existsSync(settings)) {
     mkdirSync(dirname(settings), { recursive: true });

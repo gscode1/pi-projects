@@ -1,4 +1,4 @@
-// pp-run: one detached worker turn (design §3.3). Started as
+// pp-run: one detached thread turn (design §3.3). Started as
 // `node pp-run.js <turnDir>`; runs the agent from run.json in its own process
 // group, enforces the deadline and writes exactly one result.json.
 import { spawn } from "node:child_process";
@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents } from "./agents.ts";
 import { paths, readJson, writeJson, writeOnce, type Result, type RunSpec, type ThreadMeta } from "./home.ts";
-import { killTree, processStart, workerEnv } from "./proc.ts";
+import { killTree, processStart, agentEnv } from "./proc.ts";
 
 // Per thread, not per turn: a later turn reruns setup until it has worked once.
 export const setupDone = (turnDir: string): string => join(dirname(dirname(turnDir)), "setup-done");
@@ -17,7 +17,7 @@ const WRAPPER = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./pp-ru
 
 // Starts the wrapper detached so it outlives the coordinator, its pane and pi.
 export function spawnWrapper(turnDir: string): number {
-  const child = spawn(process.execPath, [WRAPPER, turnDir], { detached: true, stdio: "ignore", cwd: turnDir, env: workerEnv() });
+  const child = spawn(process.execPath, [WRAPPER, turnDir], { detached: true, stdio: "ignore", cwd: turnDir, env: agentEnv() });
   child.on("error", () => {}); // a spawn failure leaves the turn without a pid; the sweep reports it lost
   child.unref();
   return child.pid ?? 0;
@@ -68,7 +68,7 @@ export async function runTurn(turnDir: string): Promise<void> {
   const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n${spec.setup}\n: > "$0"\nexec "$@"`, setupDone(turnDir), ...spec.argv] : spec.argv;
   // caffeinate -i keeps the spawned pid for the agent and keeps the laptop awake.
   const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...cmd] : cmd;
-  const child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env: workerEnv() });
+  const child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env: agentEnv() });
   const agentPid = child.pid;
   writeJson(paths.pid(turnDir), { wrapper: process.pid, wrapperStart: processStart(process.pid), agent: agentPid, agentStart: agentPid ? processStart(agentPid) : null });
 

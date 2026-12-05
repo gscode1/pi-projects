@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPidAlive, isSameProcess, killTree, processStart, workerEnv } from "../src/proc.ts";
+import { isPidAlive, isSameProcess, killTree, processStart, agentEnv } from "../src/proc.ts";
 import { tempDir, waitFor } from "./helpers.ts";
 
 // A parent that starts a child in its own process group which ignores SIGTERM,
@@ -33,7 +33,7 @@ test("isSameProcess detects a different start time", () => {
   assert.equal(isPidAlive(2 ** 22 + 12345), false);
 });
 
-test("workerEnv drops agent nesting and git location variables", () => {
-  const env = workerEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", PI_CODING_AGENT_DIR: "y", GIT_DIR: "z" });
+test("agentEnv drops agent nesting and git location variables", () => {
+  const env = agentEnv({ PATH: "/bin", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "x", PI_CODING_AGENT_DIR: "y", GIT_DIR: "z" });
   assert.deepEqual(env, { PATH: "/bin", GIT_TERMINAL_PROMPT: "0" });
 });
