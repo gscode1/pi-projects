@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { listThreads, listTurns, listWakes, paths, type ThreadRef, type WakeRef } from "./home.ts";
+import { agentLabel } from "./footer.ts";
 import { threadStatus } from "./threads.ts";
 
 const MAX_CHARS = 2000;
@@ -50,7 +51,7 @@ export function threadLine(ref: ThreadRef, wakes: WakeRef[], now: number, compac
   if (unreported(ref)) step += "; report not handled yet";
   if (compact) return `- ${ref.meta.id}: ${step}`;
   const done = doneMeans(ref);
-  return `- ${ref.meta.id} "${clip(ref.meta.title, 60)}" (${ref.meta.agent}): ${step}${done ? `\n  ${done}` : ""}`;
+  return `- ${ref.meta.id} "${clip(ref.meta.title, 60)}" (${agentLabel(ref.meta)}): ${step}${done ? `\n  ${done}` : ""}`;
 }
 
 // The thread lines and the wakes that belong to no thread.

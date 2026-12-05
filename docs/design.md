@@ -186,7 +186,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 1,850 lines of source, including the copied helpers, and about 1,000 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 1,900 lines of source, including the copied helpers, and about 1,000 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -237,3 +237,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 19. Terms: a *thread* is the unit of work (a goal, its turns, its worktree); its *agent* is the CLI that runs it (pi, claude, agy). Docs, prompts and code use only these two words for it (operator, 2026-12-05).
 20. Ctrl+Q opens the thread viewer and Tab cycles through the open threads inside it (§3.2). Plain `/pp` and `/pp threads` open the selector too and ids are completed, because the operator rarely knows a thread's id. Ctrl+Q is the only Ctrl+letter that pi 1.8.0 leaves unbound on macOS and Linux and that a terminal does not turn into another key (Ctrl+H, I and M are Backspace, Tab and Enter), so any terminal app, including a phone's, can send it. No per-row quick keys (Ctrl+digit needs the Kitty keyboard protocol, Alt is awkward on a phone) and no click-to-open (pi routes mouse events to components only in fullscreen mode).
 21. A home is trusted by its path and the sha256 of its `pp.json`, not by path alone: a `pp.json` that changed after trust (pull, merged PR) is untrusted until the operator trusts it again (§3.4). `AGENTS.md` is not hashed (operator, 2026-12-05). Source went from 1,852 to 1,855 lines, slightly over the 1,850 budget, accepted by the operator.
+22. Source budget raised from about 1,850 to about 1,900 lines; tests stay at about 1,000 (operator, 2026-12-05). Source was at 1,861 after the model/effort footer change.
