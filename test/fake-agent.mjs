@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+// Stands in for `pi` and `claude` (tests put it on PATH under both names).
+// FAKE_FIXTURE: a jsonl file to print; FAKE_SLEEP_MS: stay alive that long;
+// FAKE_ESCAPE: write the pid of a child in its own process group that ignores
+// SIGTERM (like an agent's Bash tool command); FAKE_EXIT: exit code;
+// FAKE_ARGV: append argv as a JSON line.
+import { spawn } from "node:child_process";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+
+const env = process.env;
+if (env.FAKE_ARGV) appendFileSync(env.FAKE_ARGV, JSON.stringify(process.argv.slice(2)) + "\n");
+if (env.FAKE_ESCAPE) {
+  const c = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{}); setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+  writeFileSync(env.FAKE_ESCAPE, String(c.pid));
+}
+if (env.FAKE_FIXTURE) process.stdout.write(readFileSync(env.FAKE_FIXTURE, "utf8"));
+const done = () => process.exit(Number(env.FAKE_EXIT ?? 0));
+if (env.FAKE_SLEEP_MS) setTimeout(done, Number(env.FAKE_SLEEP_MS));
+else done();

@@ -32,7 +32,9 @@ export interface RunSpec {
   agent: AgentName;
   argv: string[];
   cwd: string;
+  sessionId: string;
   deadline: number; // epoch ms
+  graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
 }
 
 // Written next to out.jsonl once the agent is running.
@@ -79,6 +81,10 @@ export const paths = {
   brief: (threadDir: string) => join(threadDir, "brief.md"),
   turns: (threadDir: string) => join(threadDir, "turns"),
   turn: (threadDir: string, n: number) => join(threadDir, "turns", String(n)),
+  run: (turnDir: string) => join(turnDir, "run.json"),
+  pid: (turnDir: string) => join(turnDir, "pid"),
+  out: (turnDir: string) => join(turnDir, "out.jsonl"),
+  result: (turnDir: string) => join(turnDir, "result.json"),
 };
 
 export function isHome(dir: string): boolean {

@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","session_id":"30de64da-4d76-40ab-8388-6cd693aeef17"}
+{"type":"assistant","session_id":"30de64da-4d76-40ab-8388-6cd693aeef17","message":{"content":[{"type":"tool_use","name":"Bash"}]}}

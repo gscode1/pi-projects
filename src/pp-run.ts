@@ -1,0 +1,81 @@
+// pp-run: one detached worker turn (design §3.3). Started as
+// `node pp-run.js <turnDir>`; runs the agent from run.json in its own process
+// group, enforces the deadline and writes exactly one result.json.
+import { spawn } from "node:child_process";
+import { existsSync, openSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { agents } from "./agents.ts";
+import { paths, readJson, writeJson, writeOnce, type Result, type RunSpec } from "./home.ts";
+import { killTree, processStart, workerEnv } from "./proc.ts";
+
+const CAFFEINATE = "/usr/bin/caffeinate";
+const WRAPPER = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./pp-run.ts" : "./pp-run.js", import.meta.url));
+
+// Starts the wrapper detached so it outlives the coordinator, its pane and pi.
+export function spawnWrapper(turnDir: string): number {
+  const child = spawn(process.execPath, [WRAPPER, turnDir], { detached: true, stdio: "ignore", cwd: turnDir, env: workerEnv() });
+  child.unref();
+  return child.pid ?? 0;
+}
+
+function finish(turnDir: string, spec: RunSpec, startedAt: string, partial: Partial<Result>): void {
+  let out = "";
+  try {
+    out = readFileSync(paths.out(turnDir), "utf8");
+  } catch {
+    // no output at all
+  }
+  const parsed = agents[spec.agent].parse(out);
+  const timedOut = partial.timedOut ?? false;
+  let error = partial.error ?? parsed.error;
+  if (!error && timedOut) error = "deadline reached; the turn was killed";
+  if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})`;
+  writeOnce(paths.result(turnDir), {
+    exit: partial.exit ?? null,
+    signal: partial.signal ?? null,
+    timedOut,
+    lost: false,
+    final: parsed.final,
+    error,
+    sessionId: spec.sessionId,
+    usage: parsed.usage,
+    startedAt,
+    endedAt: new Date().toISOString(),
+  } satisfies Result);
+}
+
+export async function runTurn(turnDir: string): Promise<void> {
+  const spec = readJson<RunSpec>(paths.run(turnDir));
+  if (!spec) throw new Error(`${paths.run(turnDir)} missing`);
+  const startedAt = new Date().toISOString();
+  const out = openSync(paths.out(turnDir), "a");
+  // caffeinate -i keeps the spawned pid for the agent and keeps the laptop awake.
+  const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...spec.argv] : spec.argv;
+  const child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env: workerEnv() });
+  const agentPid = child.pid;
+  writeJson(paths.pid(turnDir), { wrapper: process.pid, wrapperStart: processStart(process.pid), agent: agentPid, agentStart: agentPid ? processStart(agentPid) : null });
+
+  await new Promise<void>((resolve) => {
+    let timedOut = false;
+    // Checked against the wall clock, so laptop sleep can't stretch the deadline.
+    const timer = setInterval(() => {
+      if (timedOut || Date.now() < spec.deadline || !agentPid) return;
+      timedOut = true;
+      void killTree(agentPid, spec.graceMs);
+    }, 250);
+    child.on("error", (err) => {
+      clearInterval(timer);
+      finish(turnDir, spec, startedAt, { error: `could not start ${argv[0]}: ${err.message}` });
+      resolve();
+    });
+    child.on("exit", (code, signal) => {
+      clearInterval(timer);
+      finish(turnDir, spec, startedAt, { exit: code, signal, timedOut });
+      resolve();
+    });
+  });
+}
+
+if (import.meta.main) {
+  await runTurn(process.argv[2] ?? "");
+}

@@ -1,0 +1,48 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { agents, claudeSessionExists } from "../src/agents.ts";
+import { fixture, tempDir } from "./helpers.ts";
+
+const parse = (agent: "pi" | "claude", name: string) => agents[agent].parse(readFileSync(fixture(name), "utf8"));
+
+test("pi: final text, usage and a model error despite exit 0", () => {
+  const ok = parse("pi", "pi-ok");
+  assert.equal(ok.final, "PELICAN-7");
+  assert.equal(ok.error, null);
+  assert.equal(ok.completed, true);
+  assert.ok(ok.usage && ok.usage.input > 0 && (ok.usage.cost ?? 0) > 0);
+  const bad = parse("pi", "pi-model-error");
+  assert.match(bad.error ?? "", /not supported/);
+  assert.equal(parse("pi", "pi-killed").completed, false);
+});
+
+test("claude: all result texts, is_error over subtype, per-run cost, denials", () => {
+  const ok = parse("claude", "claude-ok");
+  assert.equal(ok.final, "HERON-4");
+  assert.equal(ok.error, null);
+  assert.ok(Math.abs((ok.usage?.cost ?? 0) - 0.083706) < 1e-6, "cost is this run's, not the session total");
+  const two = parse("claude", "claude-two-results");
+  assert.equal(two.final, "started\n\nThe `sleep 287` background command finished with exit code 0.");
+  assert.match(parse("claude", "claude-is-error").error ?? "", /^success: There's an issue/);
+  const denied = parse("claude", "claude-denied");
+  assert.equal(denied.error, null);
+  assert.match(denied.final, /\(permission denied: Bash\)$/);
+  const killed = parse("claude", "claude-killed");
+  assert.equal(killed.completed, false);
+  assert.equal(killed.usage, null);
+});
+
+test("argv: unattended flags, protected prompt, claude resumes only an existing session", () => {
+  const pi = agents.pi.argv({ sessionId: "s1", prompt: "@file -x", model: "m", extra: ["--thinking", "low"] });
+  assert.deepEqual(pi, ["pi", "-p", "--mode", "json", "--no-mcp", "--no-extensions", "--session-id", "s1", "--model", "m", "--thinking", "low", " @file -x"]);
+  const cl = agents.claude.argv({ sessionId: "00000000-0000-4000-8000-000000000000", prompt: "/x", extra: [] });
+  assert.deepEqual(cl.slice(-4), ["--session-id", "00000000-0000-4000-8000-000000000000", "--", " /x"]);
+  assert.ok(cl.includes("dontAsk") && cl.includes("project,local") && cl.includes("--strict-mcp-config"));
+  const home = tempDir();
+  assert.equal(claudeSessionExists("abc", home), false);
+  mkdirSync(join(home, ".claude", "projects", "-some-worktree"), { recursive: true });
+  writeFileSync(join(home, ".claude", "projects", "-some-worktree", "abc.jsonl"), "");
+  assert.equal(claudeSessionExists("abc", home), true);
+});

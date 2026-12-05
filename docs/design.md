@@ -97,7 +97,8 @@ Non-goals for v1:
   - The groups are listed before SIGTERM: once the agent dies, its children belong to pid 1 and can't be found. The agent pid is in `turns/<n>/pid`, so the poller can kill a turn whose wrapper died. A process that daemonizes itself still escapes.
 - **Turn allocation:** `mkdir turns/<n>` is atomic and is the lock. Two concurrent turns on one session are not refused by pi or claude: they fork it silently, and the next resume follows the last-written branch. So a turn counts as lost only when its process is gone. The concurrency cap is guarded by an in-process mutex, because tool calls can run in parallel.
 - **Output:** stdout and stderr go to `turns/<n>/out.jsonl`.
-  - On exit the wrapper writes `result.json`: exit code, final message, session id, usage, duration, `timed_out`.
+  - The extension writes `run.json` (agent, argv, cwd, session id, deadline) and starts `node pp-run.js <turn dir>`; the wrapper writes `pid` (its own and the agent's pid with start times).
+  - On exit the wrapper writes `result.json`: exit code or signal, final message, error, session id, usage, start and end time, `timedOut`, `lost`.
   - The exit code is not enough: pi exits 0 on a model error (last assistant message has `stopReason: "error"`), and claude's `result` line can say `subtype: "success"` with `is_error: true`. A killed run has no terminal event (pi `agent_end`, claude `result`). claude's `total_cost_usd` is cumulative over the session; this turn's cost is the sum of `model_usage_since_last_result[*].costUSD`.
   - claude can emit several `result` lines in one run: a background task (`run_in_background`) keeps the process alive and adds a model turn when it ends. The last `result` can be a short follow-up, so the final message is all `result` texts joined; the cost is the sum over them. The worker brief says not to leave background tasks running; the deadline covers the rest.
   - The write goes to a temp file and is then `link()`ed into place, so the first writer wins over the poller's lost-turn writer.
@@ -140,7 +141,7 @@ Non-goals for v1:
   threads/<id>-<slug>/
     meta.json                      agent, model, repo, worktree, branch, session id, state
     brief.md                       goal and "done means"
-    turns/<n>/{prompt.md,out.jsonl,result.json,reported,handled,pid}
+    turns/<n>/{prompt.md,run.json,pid,out.jsonl,result.json,reported,handled}
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
