@@ -138,7 +138,7 @@ Non-goals for v1:
   pp.json                          { repo, base, setup, cap, timeout, agentArgs, coordinatorExtensions }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   MEMORY.md                        one line per fact; details in memory/<topic>.md
-  NOW.md                           coordinator-owned: current goals, asks not yet threads, questions for the operator (at most 1.5k chars)
+  NOW.md                           coordinator-owned: only actionable lines: goals in progress, asks not yet threads, what waits on the operator (at most 1.5k chars)
   memory/
   wakes/<ts>.json                  pending wakes (claimed with a reported marker)
   threads/<id>-<slug>/
@@ -167,7 +167,7 @@ Non-goals for v1:
 6. Every coordinator run started by the operator or by a wake, and every report and nudge, carries the current project state derived from files.
 7. One coordinator per project home. The extension takes `coordinator.lock` (pid plus process start time) at session start and releases it at shutdown; a dead or pid-reused holder is taken over, and `/new` and `/reload` keep it. A session that finds a live holder stays inert (no polling, no reports) and shows its pid in the status line; `pi-projects chat` refuses to start.
 
-Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition (`pp_guide`): do only quick tasks (status, a lookup of one or two tool calls, NOW.md, a short draft) and delegate the rest, very concise replies at goal level (no thread ids or branch names), one short line before the first tool call of a run (tool calls are hidden, so the chat would look frozen), when to delegate, how to brief ("done means"), rewrite `NOW.md` whole (intent, not thread or PR state; done entries deleted) when the operator gives or changes a goal or a report finishes one, never read diffs or logs itself (ask a worker), asking the operator with options, PR ownership, evidence before merging (`gh pr checks`), one retry of a failed turn, model and thinking by difficulty, routine progress in one line, memory hygiene. Worker prompts ask for a short final report (at most 15 lines; long detail goes in a file) because reports and `pp_read` cut at 4k characters. Wording is borrowed from Orca's bot and worker preambles.
+Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition (`pp_guide`): do only quick tasks (status, a lookup of one or two tool calls, NOW.md, a short draft) and delegate the rest, very concise replies at goal level (no thread ids or branch names), one short line before the first tool call of a run (tool calls are hidden, so the chat would look frozen), when to delegate, how to brief ("done means"), rewrite `NOW.md` whole (very concise, only actionable lines: goals in progress, asks not yet threads, what waits on the operator; no status, history or standing rules; done entries deleted) when the operator gives or changes a goal or a report finishes one, never read diffs or logs itself (ask a worker), asking the operator with options, PR ownership, evidence before merging (`gh pr checks`), one retry of a failed turn, model and thinking by difficulty, routine progress in one line, memory hygiene. Worker prompts ask for a short final report (at most 15 lines; long detail goes in a file) because reports and `pp_read` cut at 4k characters. Wording is borrowed from Orca's bot and worker preambles.
 
 ## 5. Dropped from pi-projects-old, and what is kept
 
