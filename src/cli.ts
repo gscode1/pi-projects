@@ -27,9 +27,10 @@ The code is in ${repo}. Its own AGENTS.md (if any) is written for workers and is
 - Merging a PR needs the operator's OK.
 `;
 
-function gitTop(cwd: string): string | null {
-  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : null;
+// The common git dir is in the main checkout even when cwd is a linked worktree.
+function mainCheckout(cwd: string): string | null {
+  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
+  return r.status === 0 ? dirname(r.stdout.trim()) : null;
 }
 
 // A home inside the repo (the default <repo>/.pp) stays untracked without a commit:
@@ -80,9 +81,8 @@ export function findHome(cwd: string, dir?: string): string {
     if (isHome(d)) return d;
     if (d === dirname(d)) break;
   }
-  // The common git dir is in the main checkout even when cwd is a linked worktree.
-  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8" });
-  return r.status === 0 ? join(dirname(r.stdout.trim()), HOME_DIR) : cwd;
+  const main = mainCheckout(cwd);
+  return main ? join(main, HOME_DIR) : cwd;
 }
 
 const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]";
@@ -92,7 +92,7 @@ function main(argv: string[]): void {
   if (cmd === "init") {
     const at = (flag: string) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
     const dirArg = rest.find((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--"));
-    const repo = at("--repo") ?? gitTop(process.cwd());
+    const repo = at("--repo") ?? mainCheckout(process.cwd());
     if (!repo) throw new Error(`not in a git repository; ${USAGE}`);
     const dir = dirArg ? resolve(dirArg) : join(resolve(repo), HOME_DIR);
     init(dir, repo, at("--base"));
