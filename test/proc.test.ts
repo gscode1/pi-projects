@@ -38,7 +38,7 @@ test("isSameProcess detects a different start time", () => {
 
 test("agentEnv drops agent nesting and git location variables, keeps logins and config locations", () => {
   const kept = { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "t", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", PI_CODING_AGENT_DIR: "d", PI_CODING_AGENT_SESSION_DIR: "s" };
-  const dropped = ["CLAUDECODE", "AI_AGENT", "PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_X_FILE_DESCRIPTOR", "PI_CODING_AGENT_OTHER", "GIT_DIR"];
+  const dropped = ["CLAUDECODE", "AI_AGENT", "AGENT", "OPENCODE", "OPENCODE_SESSION_ID", "PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_X_FILE_DESCRIPTOR", "PI_CODING_AGENT_OTHER", "GIT_DIR"];
   const env = agentEnv({ ...kept, ...Object.fromEntries(dropped.map((k) => [k, "x"])) });
   assert.deepEqual(env, { ...kept, GIT_TERMINAL_PROMPT: "0" });
 });
