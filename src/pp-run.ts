@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync, openSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agents } from "./agents.ts";
+import { agents, type Parsed } from "./agents.ts";
 import { paths, readJson, writeJson, writeOnce, type Result, type RunSpec, type ThreadMeta } from "./home.ts";
 import { killTree, processStart, agentEnv } from "./proc.ts";
 
@@ -31,7 +31,14 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   } catch {
     // no output at all
   }
-  const parsed = agents[spec.agent].parse(out);
+  // A throw here would leave the turn without a result for good: the sweep would throw again.
+  const parse = agents[spec.agent].parse; // an unknown agent is a bad turn dir, not an agent's output
+  let parsed: Parsed;
+  try {
+    parsed = parse(out);
+  } catch (err) {
+    parsed = { final: "", error: `could not parse ${spec.agent} output: ${(err as Error).message}`, usage: null, completed: false };
+  }
   const timedOut = partial.timedOut ?? false;
   let error = partial.error ?? parsed.error;
   if (existsSync(paths.stopped(turnDir)) && !parsed.completed) error = "stopped by the coordinator";
