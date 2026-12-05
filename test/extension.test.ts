@@ -27,10 +27,11 @@ function fakePi() {
   };
   extension(api as unknown as ExtensionAPI);
   const status: string[] = [];
+  let widget: string[] = [];
   const labels: string[] = [];
-  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { setStatus: (_k: string, t: string) => void status.push(t), setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t: string) => void status.push(t), setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
-  return { emit, tools, sent, status, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
+  return { emit, tools, sent, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
 
 test("inert without pp.json", async () => {
@@ -141,11 +142,12 @@ test("empty thinking label, working marker from submit to agent_end, per-thread 
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
   assert.deepEqual(pi.labels, [""]);
-  assert.equal(pi.status.at(-1), "pp: t1 running 3 min");
+  assert.deepEqual(pi.rows(), ["t1 running 3 min"]);
+  assert.equal(pi.status.at(-1), "pp: quiet");
   await pi.emit("input", { text: "hi", source: "interactive" }, home);
-  assert.equal(pi.status.at(-1), "pp: working… · t1 running 3 min");
+  assert.equal(pi.status.at(-1), "pp: working…");
   await pi.emit("agent_end", {}, home);
-  assert.equal(pi.status.at(-1), "pp: t1 running 3 min");
+  assert.equal(pi.status.at(-1), "pp: quiet");
   await pi.emit("session_shutdown", {}, home);
 });
 
