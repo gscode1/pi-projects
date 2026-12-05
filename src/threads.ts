@@ -138,7 +138,7 @@ export function briefPrompt(meta: ThreadMeta, brief: string): string {
 
 export async function newThread(home: string, cfg: Config, o: NewThread): Promise<{ ref: ThreadRef; turn: number }> {
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
-  if (o.agent === "agy" && o.worktree === false) throw new Error("agy has no switch to ignore context files, so it cannot be a research thread (worktree: false); use pi or claude");
+  if ((o.agent === "agy" || o.agent === "opencode") && o.worktree === false) throw new Error(`${o.agent} has no switch to ignore context files, so it cannot be a research thread (worktree: false); use pi or claude`);
   if (o.thinking && !(THINKING as readonly string[]).includes(o.thinking)) throw new Error(`thinking ${JSON.stringify(o.thinking)} is not valid; use ${THINKING.join(", ")}`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   // base comes from a tool argument: a leading "-" would be read as a git option.
@@ -155,7 +155,7 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   const slug = slugify(o.title);
   const dir = join(paths.threads(home), `${id}-${slug}`);
   mkdirSync(dir);
-  const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), ...(o.thinking ? { thinking: o.thinking as Thinking } : {}), sessionId: o.agent === "agy" ? "" : newSessionId(), state: "open", created: new Date().toISOString() };
+  const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), ...(o.thinking ? { thinking: o.thinking as Thinking } : {}), sessionId: newSessionId(o.agent), state: "open", created: new Date().toISOString() };
   if (o.worktree !== false) {
     const repo = resolve(home, o.repo ?? cfg.repo);
     const worktree = join(dirname(repo), "worktrees", `${basename(repo)}-${id}-${slug}`);
