@@ -6,6 +6,12 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 type Fg = (color: "dim" | "warning" | "error", text: string) => string;
 const k = (n: number) => (n < 1000 ? `${n}` : n < 1e4 ? `${(n / 1e3).toFixed(1)}k` : n < 1e6 ? `${Math.round(n / 1e3)}k` : `${(n / 1e6).toFixed(1)}M`);
 
+// "claude opus/high": provider prefix ("anthropic/") and a trailing date stamp dropped; unset parts omitted.
+export function agentLabel(m: { agent: string; model?: string; thinking?: string }): string {
+  const model = m.model?.split("/").pop()?.replace(/-\d{8}$/, "");
+  return m.agent + (model ? " " + model : "") + (m.thinking ? (model ? "/" : " ") + m.thinking : "");
+}
+
 export function footerLines(c: ExtensionContext, branch: string | null, statuses: ReadonlyMap<string, string>, fg: Fg, width: number): string[] {
   const home = homedir();
   let pwd = c.cwd === home || c.cwd.startsWith(home + "/") ? `~${c.cwd.slice(home.length)}` : c.cwd;
