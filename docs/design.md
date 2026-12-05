@@ -147,6 +147,7 @@ Non-goals for v1:
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
 - `<repo>/.pp` is listed in the repo's `info/exclude` (shared by all worktrees), so it needs no commit and never reaches a worker's checkout; being a nested git repo, it survives `git clean -fdx`. Deleting the clone deletes it.
 - An explicit home folder elsewhere still allows multi-repo and non-code projects.
+- `pp.json` can run commands (`setup`), so `chat` uses only a home that `init` made on this machine: `init` writes `.git/pp-home` inside the home's own repo, which a clone can never contain.
 
 ### 3.5 Operator reach
 
