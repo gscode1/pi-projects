@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...]
+// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...] | pi-projects --version
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -97,11 +97,14 @@ export function findHome(cwd: string, dir?: string): string {
   return main ? join(main, HOME_DIR) : cwd;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]";
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects --version";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
-  if (cmd === "init") {
+  if (cmd === "--version" || cmd === "-v") {
+    // package.json is one level up from both src/ and dist/.
+    console.log((JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version);
+  } else if (cmd === "init") {
     const at = (flag: string) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
     const dirArg = rest.find((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--"));
     const repo = at("--repo") ?? mainCheckout(process.cwd());
