@@ -143,7 +143,7 @@ export default function (pi: ExtensionAPI): void {
       const id = t.meta.id;
       const s = threadStatus(t);
       const pr = prMarks.get(id);
-      const dot = pr?.mark ? ctx.ui.theme.fg({ red: "error", yellow: "warning", green: "success" }[pr.mark] as "error", "●") : "";
+      const dot = pr?.mark ? " " + ctx.ui.theme.fg({ red: "error", yellow: "warning", green: "success" }[pr.mark] as "error", "●") : "";
       const prText = pr ? ` ${pr.text}${dot}` : "";
       if (s.state === "running") parts.push(`${id} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}${prText}`);
       else parts.push(`${id} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}${prText}`);
