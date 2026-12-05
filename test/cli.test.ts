@@ -19,7 +19,7 @@ test("init in a repo makes an excluded <repo>/.pp home that chat finds from anyw
   assert.equal(readFileSync(settings, "utf8"), '{"custom":1}\n');
   init(join(tempDir(), "elsewhere"), repo); // an explicit home outside the repo is not excluded
   assert.equal(loadConfig(join(repo, ".pp")).repo, repo);
-  assert.deepEqual(loadConfig(join(repo, ".pp")).coordinatorExtensions, []);
+  assert.deepEqual(loadConfig(join(repo, ".pp")).coordinatorExtensions, ["builtin:codemode"]);
   assert.equal(readFileSync(join(repo, ".git", "info", "exclude"), "utf8").match(/^\/\.pp\/$/gm)?.length, 1);
   assert.match(readFileSync(join(repo, ".pp", "AGENTS.md"), "utf8"), new RegExp(`code is in ${repo}`));
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }), "");

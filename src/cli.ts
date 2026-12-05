@@ -48,10 +48,10 @@ function exclude(repo: string, dir: string): void {
 
 // The coordinator's tool allowlist; the operator edits it per project in .pp/.pi/settings.json.
 // Pi cannot take patterns here, so the pp tools are named (keep in sync with extension.ts).
-export const COORDINATOR_TOOLS = ["read", "bash", "edit", "write", "pp_thread_new", "pp_send", "pp_status", "pp_read", "pp_stop", "pp_thread_close", "pp_wake"];
+export const COORDINATOR_TOOLS = ["read", "bash", "edit", "write", "codemode", "pp_thread_new", "pp_send", "pp_status", "pp_read", "pp_stop", "pp_thread_close", "pp_wake"];
 
 // `chat` turns off every extension, MCP included (no server connects), then loads pp and
-// the home's coordinatorExtensions from pp.json (default none), so no MCP server connects and codemode is off.
+// the home's coordinatorExtensions from pp.json (default codemode only), so no MCP server connects and codemode reaches no MCP tool.
 export function chatArgs(extensions: string[], extra: string[]): string[] {
   return ["--no-extensions", ...[...extensions, EXTENSION].flatMap((e) => ["-e", e]), ...extra];
 }

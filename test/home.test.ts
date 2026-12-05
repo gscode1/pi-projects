@@ -24,7 +24,7 @@ test("loadConfig fills defaults and requires repo", () => {
   const dir = tempDir();
   assert.throws(() => loadConfig(dir));
   writeFileSync(join(dir, "pp.json"), JSON.stringify({ repo: "/r", cap: 2 }));
-  assert.deepEqual(loadConfig(dir), { repo: "/r", base: "origin/main", cap: 2, timeout: 60, agentArgs: {}, coordinatorExtensions: [] });
+  assert.deepEqual(loadConfig(dir), { repo: "/r", base: "origin/main", cap: 2, timeout: 60, agentArgs: {}, coordinatorExtensions: ["builtin:codemode"] });
 });
 
 test("loadConfig rejects values that would break turns", () => {

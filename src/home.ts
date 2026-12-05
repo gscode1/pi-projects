@@ -72,7 +72,7 @@ export interface Wake {
   thread?: string;
 }
 
-export const CONFIG_DEFAULTS = { base: "origin/main", cap: 3, timeout: 60, coordinatorExtensions: [] as string[] };
+export const CONFIG_DEFAULTS = { base: "origin/main", cap: 3, timeout: 60, coordinatorExtensions: ["builtin:codemode"] };
 
 export const paths = {
   config: (home: string) => join(home, "pp.json"),
