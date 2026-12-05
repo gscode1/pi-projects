@@ -9,12 +9,15 @@ import { hiddenRenderers } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
+import { listPrs, mark, match } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus } from "./threads.ts";
 
 const POLL_MS = 4000;
 const RETRY_MS = 5 * 60_000;
 const MAX_RETRIES = 3;
+const PR_MS = 60_000;
+const PR_RETRY_MS = 10 * 60_000;
 const READ_CHARS = 4000;
 
 const GUIDE = `You coordinate this project for the operator: plan, delegate, track, report. Workers (pi or claude, each in its own git worktree) do the work.
@@ -64,6 +67,8 @@ export default function (pi: ExtensionAPI): void {
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
   const nudged = new Set<string>();
+  const prMarks = new Map<string, { text: string; mark: string }>();
+  const prPoll = { inFlight: false, next: 0, stopped: false };
   const retry = { failed: false, count: 0, next: 0 };
 
   const thread = (id: string): ThreadRef => {
@@ -93,6 +98,41 @@ export default function (pi: ExtensionAPI): void {
     send("pp-report", formatBatch(list, threadLines(home)), list.map((r) => r.id));
   }
 
+  // Fire and forget from tick(): one gh call per repo, any failure shows nothing (design §3.2).
+  function pollPrs(): void {
+    if (!home || !ctx || prPoll.inFlight || prPoll.stopped || Date.now() < prPoll.next) return;
+    const c = ctx;
+    const byRepo = new Map<string, Set<string>>();
+    for (const t of listThreads(home)) if (t.meta.state === "open" && t.meta.repo && t.meta.branch) (byRepo.get(t.meta.repo) ?? byRepo.set(t.meta.repo, new Set()).get(t.meta.repo)!).add(t.meta.branch);
+    if (!byRepo.size) return;
+    prPoll.inFlight = true;
+    prPoll.next = Date.now() + PR_MS;
+    void (async () => {
+      const found = new Map<string, { text: string; mark: string }>();
+      try {
+        for (const [repo, branches] of byRepo) {
+          const list = await listPrs(repo);
+          for (const b of branches) {
+            const p = match(list, b);
+            if (!p) continue;
+            const m = p.state === "OPEN" ? mark(p.statusCheckRollup) : "";
+            found.set(b, { text: `#${p.number}${p.state === "MERGED" ? " merged" : p.state === "CLOSED" ? " closed" : p.isDraft ? " draft" : ""}`, mark: m });
+          }
+        }
+        if (ctx !== c) return;
+        prMarks.clear();
+        for (const [b, v] of found) prMarks.set(b, v);
+      } catch (err) {
+        prMarks.clear();
+        prPoll.next = Date.now() + PR_RETRY_MS;
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") prPoll.stopped = true;
+      } finally {
+        prPoll.inFlight = false;
+        if (ctx === c) updateStatus();
+      }
+    })();
+  }
+
   // One footer line: a busy marker (set the moment the operator submits, before pi shows its
   // own loader), open threads with their state, due wakes. No model call.
   function updateStatus(): void {
@@ -102,8 +142,11 @@ export default function (pi: ExtensionAPI): void {
     for (const t of listThreads(home).filter((t) => t.meta.state === "open")) {
       const id = t.meta.id;
       const s = threadStatus(t);
-      if (s.state === "running") parts.push(`${id} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}`);
-      else parts.push(`${id} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}`);
+      const pr = t.meta.branch ? prMarks.get(t.meta.branch) : undefined;
+      const dot = pr?.mark ? ctx.ui.theme.fg({ red: "error", yellow: "warning", green: "success" }[pr.mark] as "error", "●") : "";
+      const prText = pr ? ` ${pr.text}${dot}` : "";
+      if (s.state === "running") parts.push(`${id} running ${ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))}${prText}`);
+      else parts.push(`${id} ${unreported.has(id) ? "unreported" : hasNextStep(id) ? "waiting" : "idle"}${prText}`);
     }
     const due = listWakes(home).filter((w) => Date.parse(w.wake.at) <= Date.now()).length;
     if (due) parts.push(`${due} wake due`);
@@ -128,6 +171,7 @@ export default function (pi: ExtensionAPI): void {
       }
       if (busy && ctx.isIdle()) busy = false; // an input that never started a run must not stick
       updateStatus();
+      pollPrs();
     } catch (err) {
       ctx?.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
     } finally {
@@ -294,6 +338,8 @@ export default function (pi: ExtensionAPI): void {
     if (c.hasUI) c.ui.setHiddenThinkingLabel("");
     registerTools();
     open.clear();
+    prMarks.clear();
+    Object.assign(prPoll, { next: 0, stopped: false });
     Object.assign(retry, { failed: false, count: 0, next: 0 });
     // At-least-once: whatever was claimed but never confirmed is reported again.
     report(unhandled(home));
