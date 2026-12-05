@@ -10,7 +10,7 @@ import {
   ensureDir, idNumber, listThreads, listTurns, mark, paths, readJson, THINKING, writeJson,
   type AgentName, type Config, type PidFile, type Result, type RunSpec, type Thinking, type ThreadMeta, type ThreadRef,
 } from "./home.ts";
-import { isSameProcess, killTree, workerEnv } from "./proc.ts";
+import { isSameProcess, killTree, agentEnv } from "./proc.ts";
 import { finish, setupDone, spawnWrapper } from "./pp-run.ts";
 
 export type TurnState = "running" | "done" | "lost";
@@ -22,7 +22,7 @@ const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"]; // from pi-tick worktree.mj
 
 // Async so a slow remote never freezes pi (design: the coordinator never waits).
 async function git(cwd: string, args: string[]): Promise<string> {
-  return (await promisify(execFile)("git", [...NO_HOOKS, ...args], { cwd, env: workerEnv(), encoding: "utf8", timeout: 60_000 })).stdout;
+  return (await promisify(execFile)("git", [...NO_HOOKS, ...args], { cwd, env: agentEnv(), encoding: "utf8", timeout: 60_000 })).stdout;
 }
 
 // Parallel `worktree add` calls can collide on .git/config's lock; one retry is enough.
@@ -73,7 +73,7 @@ export function runningCount(home: string): number {
   return listThreads(home).filter((t) => threadStatus(t).state === "running").length;
 }
 
-// The first prompt carries the full report rule (workerPrompt); follow-ups get this reminder.
+// The first prompt carries the full report rule (briefPrompt); follow-ups get this reminder.
 const REPORT_REMINDER = "End with a short report: at most 15 lines, outcome first; put long detail in a file and give its path.";
 
 export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: string, opts: { timeout?: number } = {}): number {
@@ -121,12 +121,12 @@ export interface NewThread {
 
 const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "thread";
 
-export function workerPrompt(meta: ThreadMeta, brief: string): string {
+export function briefPrompt(meta: ThreadMeta, brief: string): string {
   const where = meta.worktree
     ? `You work in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. Commit your work on this branch; push or open a PR only if the brief says so; push with \`git push -u origin HEAD\`.`
     : "You work in a scratch folder, not a code repository.";
   return [
-    `You are a worker on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
+    `You are the agent on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
     where,
     "Do not leave background tasks running when you finish.",
     "End every turn with a short report, at most 15 lines and well under 4000 characters (longer is cut off): the outcome first (with evidence: the PR URL, the check command and its result), then what is not done or not verified, then any question for the coordinator. Put long detail in a file in the worktree and give its path.",
@@ -181,7 +181,7 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
     writeJson(paths.meta(dir), meta);
     writeFileSync(paths.brief(dir), o.brief);
     const ref = { dir, meta };
-    const turn = startTurn(home, cfg, ref, workerPrompt(meta, o.brief), {});
+    const turn = startTurn(home, cfg, ref, briefPrompt(meta, o.brief), {});
     return { ref, turn };
   } catch (err) {
     // No orphan thread dir or worktree for a thread that never started.

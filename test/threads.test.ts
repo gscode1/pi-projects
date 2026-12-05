@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesS
 import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
-import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus, workerPrompt } from "../src/threads.ts";
+import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus, briefPrompt } from "../src/threads.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -39,7 +39,7 @@ const result = async (ref: ThreadRef, turn: number): Promise<Result> => {
   return readJson<Result>(file)!;
 };
 
-test("a thread's model and thinking are stored and reach the worker's argv on every turn", async () => {
+test("a thread's model and thinking are stored and reach the agent's argv on every turn", async () => {
   const { home, cfg } = project();
   const argvLog = join(tempDir(), "argv");
   const env = { FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog };
@@ -221,7 +221,7 @@ test("a new thread's branch does not track the base, so a plain push targets its
   const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "t", agent: "pi", brief: "b" }));
   const out = spawnSync("git", ["config", "--get", `branch.${ref.meta.branch}.merge`], { cwd: cfg.repo, encoding: "utf8" });
   assert.equal(out.stdout, "");
-  assert.match(workerPrompt(ref.meta, "b"), /git push -u origin HEAD/);
+  assert.match(briefPrompt(ref.meta, "b"), /git push -u origin HEAD/);
 });
 
 test("a failed thread creation keeps a branch that already existed", async () => {

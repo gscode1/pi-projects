@@ -19,7 +19,7 @@ export interface ArgvOptions {
   model?: string;
   thinking?: Thinking;
   extra: string[];
-  noContext?: boolean; // research threads: keep the project home's AGENTS.md and CLAUDE.md out of the worker
+  noContext?: boolean; // research threads: keep the project home's AGENTS.md and CLAUDE.md out of the agent
 }
 
 interface Adapter {
@@ -95,7 +95,7 @@ export const agents: Record<AgentName, Adapter> = {
     },
   },
   claude: {
-    // claude has no flag for this; the env var is set by `env` because workerEnv strips CLAUDE_CODE_*.
+    // claude has no flag for this; the env var is set by `env` because agentEnv strips CLAUDE_CODE_*.
     argv: (o) => [
       ...(o.noContext ? ["env", "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1"] : []),
       "claude", "-p", "--output-format", "stream-json", "--verbose",

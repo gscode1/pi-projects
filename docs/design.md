@@ -1,6 +1,6 @@
 # pi-projects: design
 
-Status: accepted 2026-12-05; built and in use for pi, claude and agy workers (opencode not yet). This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
+Status: accepted 2026-12-05; built and in use for pi, claude and agy agents (opencode not yet). This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
 
 ## 1. Goal
 
@@ -8,8 +8,8 @@ Status: accepted 2026-12-05; built and in use for pi, claude and agy workers (op
 
 - the operator talks to one long-running coordinator chat in a terminal (a Rex pane, so it is reachable from the phone and from remote hosts);
 - the project has its own instructions and memory as plain files;
-- the coordinator delegates goals to worker coding agents of any kind (pi, Claude Code and agy; opencode later), each in its own git worktree, and follows up with them;
-- the coordinator is woken when a worker finishes or a timer fires, and reports to the operator.
+- the coordinator delegates goals to threads, each run by a coding agent of any kind (pi, Claude Code and agy; opencode later) in its own git worktree, and follows up with them;
+- the coordinator is woken when a thread's turn finishes or a timer fires, and reports to the operator.
 
 Non-goals for v1:
 
@@ -31,12 +31,12 @@ Non-goals for v1:
   It is also pi-only at the transport level, and its AGENTS.md contract (projectd terms and process) does not fit this design. That is why this is a new repo, not a branch.
 - **Orca** (stablyai/orca): about 4.8M lines. Its "Bots" are the product we want. The coordinator is just an agent with a long prompt; the weight is in driving interactive TUIs, federation, a hosted relay and an Electron IDE. Too big to fork. We borrow ideas and wording.
 - **Rex spike 1:** panes die when the Rex server restarts and come back as fresh shells. Rex is the terminal and phone UI, but nothing may depend on a pane staying alive.
-- **The key simplification** (Opus and Fable independently): a worker is a **session id plus a worktree**, not a live process. Each worker turn is one headless CLI run that resumes the agent's own session and exits. Nothing long-lived needs supervising.
+- **The key simplification** (Opus and Fable independently): a thread is a **session id plus a worktree**, not a live process. Each turn is one headless CLI run that resumes the agent's own session and exits. Nothing long-lived needs supervising.
 
 ## 3. Design
 
 ```
- Rex pane (per project)                        detached worker turns
+ Rex pane (per project)                        detached thread turns
  ┌────────────────────────────┐  pp_send      ┌───────────────────────────────┐
  │ pi 1.8 coordinator         │─────────────▶ │ pp-run wrapper (detached      │
  │  + pp extension (-e only)  │               │ process group, caffeinate,    │
@@ -51,8 +51,8 @@ Non-goals for v1:
 ### 3.1 Coordinator
 
 - An ordinary interactive `pi` 1.8.0 session in the project home, inside a Rex pane. `pi-projects chat` runs `pi --no-extensions -e <each of pp.json `coordinatorExtensions`, default `builtin:codemode`> -e <extension>` there, so no MCP server connects and no other extension loads; the operator opts in by adding entries such as `builtin:mcp`; `pi-projects init` creates a project home (with `.pi/settings.json` setting `hideThinkingBlock` and the coordinator's tool allowlist `defaultTools`: read, bash, edit, write, codemode and the `pp_*` tools; coordinator only): by default `<repo>/.pp` when run inside a repo, or any folder given explicitly (multi-repo and non-code projects). `pi-projects chat` from anywhere in the repo finds `<repo>/.pp`. There is no `pp` binary: `/opt/homebrew/bin/pp` and `/usr/bin/pp` already exist.
-- The extension is loaded only through `-e` and is **inert unless the cwd has `pp.json`**, so pi workers never get its tools or its poller. `PI_CODING_AGENT_*` variables are scrubbed from the worker environment.
-- pi loads `AGENTS.md` from the project home natively (pi docs `configuration.md`), so the instructions need no injection code. pi also loads `AGENTS.md` from parent folders, such as the code repo's, which is written for workers; the extension drops those from the coordinator's `contextFiles` in `before_agent_start`, and the home's `AGENTS.md` points to the repo's file to read when briefing or judging (pi's startup list still shows it).
+- The extension is loaded only through `-e` and is **inert unless the cwd has `pp.json`**, so pi thread agents never get its tools or its poller. `PI_CODING_AGENT_*` variables are scrubbed from the agent environment.
+- pi loads `AGENTS.md` from the project home natively (pi docs `configuration.md`), so the instructions need no injection code. pi also loads `AGENTS.md` from parent folders, such as the code repo's, which is written for thread agents; the extension drops those from the coordinator's `contextFiles` in `before_agent_start`, and the home's `AGENTS.md` points to the repo's file to read when briefing or judging (pi's startup list still shows it).
 - The model is the operator's choice; default `openai-codex`, because the coordinator only briefs and summarises. Claude models only with an API key: Anthropic restricts subscription use in third-party harnesses.
 - Context growth: the truth lives in files, not in the session. Every run started by the operator or an idle wake gets a "project state" prompt section rebuilt from files (§3.2); reports and nudges carry its thread lines. pi compaction stays on as the overflow net. The operator can `/new` at any time; automatic rotation is deferred (§8).
 
@@ -64,7 +64,7 @@ Non-goals for v1:
   - `pp_status([thread])`, `pp_read(thread, turn?)` (the last 4k characters), `pp_stop(thread)` (writes a `stopped` marker, then kills the turn's tree; its result says it was stopped).
   - `pp_thread_close(thread)`: marks the thread closed, drops its pending wakes, removes the worktree only if it is clean, and keeps the branch.
   - `pp_wake(at, note, thread?)`: writes `wakes/<ts>.json`. The poll loop delivers it when due. With `thread`, it counts as that thread's next step. This is how "check CI in 30 min" reaches the coordinator; pi-tick jobs start separate sessions and cannot.
-  - **Quiet chat:** a tool renderer hides every tool call and result completely: no row, no blank line, nothing to expand (coordinator only; workers never load the extension).
+  - **Quiet chat:** a tool renderer hides every tool call and result completely: no row, no blank line, nothing to expand (coordinator only; thread agents never load the extension).
   - No notification tool: the operator follows the coordinator in its Rex pane.
 - **Poller:**
   - Runs every 3-5 s, started in `session_start` and cleared in `session_shutdown`. After `/new` the old `pi` and `ctx` objects are stale, and a leaked timer would double-report.
@@ -90,20 +90,20 @@ Non-goals for v1:
 - **UI:** one widget row per open thread (title, agent, state and turn age), refreshed by the poller with no model call. The status line is only for exceptions ("pp: poll error: …", "pp: not active, …", due or unreported wakes, bad turns) and is cleared on recovery; there is no routine "working"/"quiet" line. `hideThinkingBlock` leaves a permanent "Thinking..." label in chat; the extension sets the label to "" (`ui.setHiddenThinkingLabel`), which pi 1.8.0 renders as nothing, not even a blank line. Each thread also shows its GitHub PR number and a coloured CI dot (red failed, yellow running, green passed; merged accent, closed dim, no words), from one `gh pr list` per repo every 60 s in the background; without `gh`, a login or a GitHub remote it shows nothing. `/pp thread [id]` (the extension's only command; without an id a selector of open threads with agent and state) watches a thread: a custom component (`ui.custom`) in place of the editor shows the current or last turn's `out.jsonl` as readable lines (assistant text, tool calls with their first argument, failed tools and errors, stderr) per agent format, re-read every second when the file grew; Esc closes it. Read-only, and nothing is sent to the conversation or its context.
 - **Usage:** deferred. The turn's tokens and cost are in `result.json`; `pi.appendUsage` and project totals come later if wanted.
 
-### 3.3 Worker turns (`pp-run`)
+### 3.3 Thread turns (`pp-run`)
 
 - **Detached:** each turn is started with Node `spawn(..., { detached: true })` plus `unref()`; macOS has no `setsid`.
   - The wrapper runs the agent in its own process group under `caffeinate -i`, so it survives the coordinator's pane, the Rex server and pi restarts, and keeps the laptop awake while working.
   - It stops it with SIGTERM, then SIGKILL, sent to every process group in the agent's descendant tree, the agent's own last. pi and claude run each Bash tool command in its own process group, so a SIGKILL to the agent's group alone orphans it (spike, issue #1).
   - A SIGKILL mid-stream leaves a valid session file (spike: three kills each); the partial reply is lost.
   - The groups are listed before SIGTERM: once the agent dies, its children belong to pid 1 and can't be found. The agent pid is in `turns/<n>/pid`, so the poller can kill a turn whose wrapper died. A process that daemonizes itself still escapes.
-  - After a *normal* exit the wrapper does not kill leftovers: the groups can't be listed any more, and a snapshot taken beforehand would be code for something the worker brief already forbids ("do not leave background tasks running"). A dev server a worker leaves behind keeps running until the operator or coordinator stops it; only the deadline and `pp_stop` kill the tree.
+  - After a *normal* exit the wrapper does not kill leftovers: the groups can't be listed any more, and a snapshot taken beforehand would be code for something the thread prompt already forbids ("do not leave background tasks running"). A dev server an agent leaves behind keeps running until the operator or coordinator stops it; only the deadline and `pp_stop` kill the tree.
 - **Turn allocation:** `mkdir turns/<n>` is atomic and is the lock. Two concurrent turns on one session are not refused by pi or claude: they fork it silently, and the next resume follows the last-written branch. So a turn counts as lost only when its process is gone. The concurrency cap is guarded by an in-process mutex, because tool calls can run in parallel.
 - **Output:** stdout and stderr go to `turns/<n>/out.jsonl`.
   - The extension writes `run.json` (agent, argv, cwd, session id, deadline) and starts `node pp-run.js <turn dir>`; the wrapper writes `pid` (its own and the agent's pid with start times).
   - On exit the wrapper writes `result.json`: exit code or signal, final message, error, session id, usage, start and end time, `timedOut`, `lost`.
   - The exit code is not enough: pi exits 0 on a model error (last assistant message has `stopReason: "error"`), and claude's `result` line can say `subtype: "success"` with `is_error: true`. A killed run has no terminal event (pi `agent_end`, claude `result`). claude's `total_cost_usd` is cumulative over the session; this turn's cost is the sum of `model_usage_since_last_result[*].costUSD`.
-  - claude can emit several `result` lines in one run: a background task (`run_in_background`) keeps the process alive and adds a model turn when it ends. The last `result` can be a short follow-up, so the final message is all `result` texts joined; the cost is the sum over them. The worker brief says not to leave background tasks running; the deadline covers the rest.
+  - claude can emit several `result` lines in one run: a background task (`run_in_background`) keeps the process alive and adds a model turn when it ends. The last `result` can be a short follow-up, so the final message is all `result` texts joined; the cost is the sum over them. The thread prompt says not to leave background tasks running; the deadline covers the rest.
   - The write goes to a temp file and is then `link()`ed into place, so the first writer wins over the poller's lost-turn writer.
 - **Timeout:** one project default (`pp.json`), with a per-send override. The deadline is stored and checked against `Date.now()` on an interval, so laptop sleep can't stretch it unnoticed.
 - **Session ids**, written to `meta.json` as soon as known, so a timed-out first turn does not lose the session:
@@ -115,9 +115,9 @@ Non-goals for v1:
   | agy | `agy --output-format stream-json --dangerously-skip-permissions --settings <MCP deny> -p <prompt>`; agy assigns the id: it is read from the first (`init`) event and written to `meta.json` when the turn ends, also when it was killed | same plus `--conversation <id>` (conversations persist; `-p` takes the next argument, so it goes last) |
   | opencode (later) | `opencode run --standalone -s <id>` (format unverified) | same |
 
-- **Permissions:** workers run unattended inside their worktree. This is a stated policy, not a sandbox.
-  - claude: `--setting-sources project,local --permission-mode dontAsk --allowedTools "Bash,Edit(./**),Write(./**)" --disallowedTools Task,Agent,Monitor,CronCreate,CronDelete,ScheduleWakeup,RemoteTrigger`, prompt after `--` (the flags are variadic), stdin closed. Anything else is denied without a prompt and listed in `permission_denials`. Without the operator's user settings, whose allow list and hooks would otherwise decide what a worker may do, Edit and Write are confined to the worktree; login still works.
-  - Workers run without the operator's MCP servers and pi extensions: pi `--no-extensions` (built-in MCP included), claude `--strict-mcp-config`, agy `--settings '{"permissions":{"deny":["mcp(*)"]}}'` (agy cannot skip its global servers per run, but deny rules hold under `--dangerously-skip-permissions`). An inheriting worker could load a globally installed `pp` extension, writes shared state such as memory unattended, and can stall on MCP logins nobody answers. `agentArgs` in `pp.json` adds per-agent flags to opt back in: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>,...`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>,...` (merges with the built-in list); agy its own `--settings`, which replaces the default deny, so it must deny everything the worker should not reach. A thread's `model` and `thinking` (low, medium or high: pi `--thinking`, claude and agy `--effort`) are placed after `agentArgs`; pi and claude take the last occurrence of these flags (pi's arg parser overwrites; claude checked with two `--model` flags); agy is assumed to do the same, so the thread wins.
+- **Permissions:** thread agents run unattended inside their worktree. This is a stated policy, not a sandbox.
+  - claude: `--setting-sources project,local --permission-mode dontAsk --allowedTools "Bash,Edit(./**),Write(./**)" --disallowedTools Task,Agent,Monitor,CronCreate,CronDelete,ScheduleWakeup,RemoteTrigger`, prompt after `--` (the flags are variadic), stdin closed. Anything else is denied without a prompt and listed in `permission_denials`. Without the operator's user settings, whose allow list and hooks would otherwise decide what an agent may do, Edit and Write are confined to the worktree; login still works.
+  - Thread agents run without the operator's MCP servers and pi extensions: pi `--no-extensions` (built-in MCP included), claude `--strict-mcp-config`, agy `--settings '{"permissions":{"deny":["mcp(*)"]}}'` (agy cannot skip its global servers per run, but deny rules hold under `--dangerously-skip-permissions`). An inheriting agent could load a globally installed `pp` extension, writes shared state such as memory unattended, and can stall on MCP logins nobody answers. `agentArgs` in `pp.json` adds per-agent flags to opt back in: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>,...`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>,...` (merges with the built-in list); agy its own `--settings`, which replaces the default deny, so it must deny everything the agent should not reach. A thread's `model` and `thinking` (low, medium or high: pi `--thinking`, claude and agy `--effort`) are placed after `agentArgs`; pi and claude take the last occurrence of these flags (pi's arg parser overwrites; claude checked with two `--model` flags); agy is assumed to do the same, so the thread wins.
   - Bash is not confined, so staying in the worktree is still a policy.
   - The env scrub drops `CLAUDECODE`, `CLAUDE_CODE_*` and `PI_CODING_AGENT_*`.
   - agy: `--dangerously-skip-permissions`, the only unattended mode. It does not confine edits to the worktree (policy, not sandbox), and agy also reads the operator's `~/.gemini` settings. It has no switch to ignore `AGENTS.md`/`GEMINI.md`, so `agy` with `worktree: false` (a research thread) is refused. `-p` starts no daemon. Its answer is `result.response`, an error is `status: "ERROR"` (a SIGTERM kill still prints one), and usage is tokens only, no cost.
@@ -130,7 +130,7 @@ Non-goals for v1:
   - `isPidAlive` plus process start time;
   - `gitEnv`/`NO_HOOKS`.
 
-  Its adapters do the opposite of what workers need (no session persistence, no Bash for claude, its own cleanup of agy conversations; agy keeps them), and its runner is tied to its catalog. Extract a shared module only if a third consumer appears. pi-tick stays the operator's tool for standalone scheduled jobs.
+  Its adapters do the opposite of what thread agents need (no session persistence, no Bash for claude, its own cleanup of agy conversations; agy keeps them), and its runner is tied to its catalog. Extract a shared module only if a third consumer appears. pi-tick stays the operator's tool for standalone scheduled jobs.
 
 ### 3.4 Project home (no database)
 
@@ -149,7 +149,7 @@ Non-goals for v1:
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
-- `<repo>/.pp` is listed in the repo's `info/exclude` (shared by all worktrees), so it needs no commit and never reaches a worker's checkout; being a nested git repo, it survives `git clean -fdx`. Deleting the clone deletes it.
+- `<repo>/.pp` is listed in the repo's `info/exclude` (shared by all worktrees), so it needs no commit and never reaches a thread's checkout; being a nested git repo, it survives `git clean -fdx`. Deleting the clone deletes it.
 - An explicit home folder elsewhere still allows multi-repo and non-code projects.
 - `pp.json` can run commands (`setup`), so `chat` uses only a home that `init` made on this machine: `init` writes `.git/pp-home` inside the home's own repo, which a clone can never contain.
 
@@ -161,14 +161,14 @@ Non-goals for v1:
 ## 4. Enforced in code (only these)
 
 1. One git worktree per thread (when the thread has a worktree). The branch is kept; nothing is force-pushed or deleted automatically, and the worktree is removed only when clean, on close.
-2. Every worker turn ends in exactly one `result.json`, also on timeout kill, crash or loss. It is written by temp file plus `link()`, and the first writer wins. Liveness is pid plus process start time.
+2. Every thread turn ends in exactly one `result.json`, also on timeout kill, crash or loss. It is written by temp file plus `link()`, and the first writer wins. Liveness is pid plus process start time.
 3. No silent stop. Every result and due wake is reported to the coordinator at least once and is `handled` only after a run that saw it completed without error (persisted; re-reported at startup). A failed run gets one retry trigger every 5 minutes, at most 3, then a status-line flag. A handled result whose thread has no next step gets one nudge.
 4. At most one running turn per thread (`mkdir turns/<n>`), and a project-wide cap on running turns (default 3).
 5. A per-turn wall-clock deadline that kills the process group.
 6. Every coordinator run started by the operator or by a wake, and every report and nudge, carries the current project state derived from files.
 7. One coordinator per project home. The extension takes `coordinator.lock` (pid plus process start time) at session start and releases it at shutdown; a dead or pid-reused holder is taken over (removing the stale lock is serialised by `coordinator.lock.taking`, so two starters cannot both win), and `/new` and `/reload` keep it. A session that finds a live holder stays inert (no polling, no reports) and shows its pid in the status line; `pi-projects chat` refuses to start.
 
-Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition (`pp_guide`): do only quick tasks (status, a lookup of one or two tool calls, NOW.md, a short draft) and delegate the rest, very concise replies at goal level (no thread ids or branch names), one short line before the first tool call of a run (tool calls are hidden, so the chat would look frozen), when to delegate, how to brief ("done means"), rewrite `NOW.md` whole (very concise, only actionable lines: goals in progress, asks not yet threads, what waits on the operator; no status, history or standing rules; done entries deleted) when the operator gives or changes a goal or a report finishes one, never read diffs or logs itself (ask a worker), asking the operator with options, PR ownership, evidence before merging (`gh pr checks`), one retry of a failed turn, model and thinking by difficulty, routine progress in one line, memory hygiene. Worker prompts ask for a short final report (at most 15 lines; long detail goes in a file) because reports and `pp_read` cut at 4k characters. Wording is borrowed from Orca's bot and worker preambles.
+Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition (`pp_guide`): do only quick tasks (status, a lookup of one or two tool calls, NOW.md, a short draft) and delegate the rest, very concise replies at goal level (no thread ids or branch names), one short line before the first tool call of a run (tool calls are hidden, so the chat would look frozen), when to delegate, how to brief ("done means"), rewrite `NOW.md` whole (very concise, only actionable lines: goals in progress, asks not yet threads, what waits on the operator; no status, history or standing rules; done entries deleted) when the operator gives or changes a goal or a report finishes one, never read diffs or logs itself (start a thread), asking the operator with options, PR ownership, evidence before merging (`gh pr checks`), one retry of a failed turn, model and thinking by difficulty, routine progress in one line, memory hygiene. Thread prompts ask for a short final report (at most 15 lines; long detail goes in a file) because reports and `pp_read` cut at 4k characters. Wording is borrowed from Orca's bot and worker preambles.
 
 ## 5. Dropped from pi-projects-old, and what is kept
 
@@ -206,12 +206,12 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 | `sendMessage` followUp + triggerTurn racing with the operator typing | Checked in pi 1.8.0 code: `isStreaming` is set synchronously at run start and `prompt()` re-checks it. Covered by the smoke run; the poller skips ticks during manual compaction |
 | Background services escape the group kill (`opencode` without `--standalone`, `claude --bg`, `agy remote-control`) | Always use standalone or foreground flags; kill every process group in the descendant tree, listed before SIGTERM (pi and claude tool commands have their own). Self-daemonizing processes still escape |
 | `agent_before_settle` continuation after an error is not blocked by pi (docs say it is) | The handler checks `outcome === "completed"`; the settle PR starts with a smoke run that forces a provider error and an Esc, checks that the report stays in the session (also when the first request errors) and that no loop starts |
-| Coordinator pi not running: nothing polls | Accepted for v1. Workers are detached and results are on disk; unhandled results are re-reported at the next `session_start` |
+| Coordinator pi not running: nothing polls | Accepted for v1. Thread turns are detached and results are on disk; unhandled results are re-reported at the next `session_start` |
 | Coordinator context grows over weeks | State section, compaction, and `/new` by the operator; amnesia smoke test. Automatic rotation only if this proves insufficient |
 | State section changes cost cache or context (the full section is re-sent per change; folded into the head on models without `supportsMidConvoSystemMessages`) | Spike: check the flag for the coordinator model, measure cache hits over 20 runs; keep the section at most 2k |
 | `NOW.md` goes stale (guidance only) | Shown with its age to the model every run; the operator sees it in the home repo |
-| A worker turn without output looks hung | `/pp thread`; the deadline covers real hangs |
-| Subscription terms for headless Claude use | Workers run the real `claude` binary; check the usage page after the first runs |
+| A thread turn without output looks hung | `/pp thread`; the deadline covers real hangs |
+| Subscription terms for headless Claude use | Threads run the real `claude` binary; check the usage page after the first runs |
 
 ## 8. Decisions
 
@@ -221,15 +221,16 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 4. First agents pi and claude; agy added after its resume check (decision 13); opencode after the resume matrix; codex when installed.
 5. pi-tick: copy about 250 lines; do not import or extract.
 6. No push notifications in v1; Rex is the only operator channel (decided 2026-12-05).
-7. Workers run without the operator's MCP servers and pi extensions by default, and claude workers without the operator's user settings; `agentArgs` in `pp.json` opts back in, per project and per agent (decided 2026-12-05; user settings added from the spike; agy MCP deny and pi without `--no-mcp`, which `agentArgs` could not undo, from #141).
+7. Thread agents run without the operator's MCP servers and pi extensions by default, and claude without the operator's user settings; `agentArgs` in `pp.json` opts back in, per project and per agent (decided 2026-12-05; user settings added from the spike; agy MCP deny and pi without `--no-mcp`, which `agentArgs` could not undo, from #141).
 8. No automatic session rotation in v1: the state section plus the operator's `/new` cover it (Fable review, 2026-12-05).
 9. The CLI is `pi-projects` (`init`, `chat`), not `pp`, which clashes with existing binaries; `pp-run` is started as `node <absolute path>`, never through PATH (2026-12-05).
 10. One coordinator per home, enforced by `coordinator.lock` in the extension (a second pi on the same home claimed t18's report and the operator never saw it) (2026-12-05).
 11. Test budget raised from about 500 to about 800 lines; source stays at about 1,500 (operator, 2026-12-05). The tests grew from bug fixes worth keeping.
 12. Source budget raised from about 1,500 to about 1,600 lines; tests stay at about 800 (operator, 2026-12-05). The source grew from bug fixes.
-13. agy added as a third worker; its conversation id comes from the `init` event so a killed first turn keeps it. Research threads (no worktree) are refused for agy, which cannot ignore context files. Source budget raised from about 1,600 to about 1,650 lines; tests stay at about 800 (operator, 2026-12-05).
-14. PR/CI status in the footer (one widget row per open thread below the editor, led by the thread title (24 chars max, id if untitled) and the worker agent, at most 8 then "+N more"; wakes and errors show in the status line only when present) is built in with `gh`, held in memory only (no files, not in `renderState` or reports, so §4 item 6 is unchanged); errors clear it silently and retry after 10 min. Source budget raised to about 1,700 lines and tests to about 825 (operator, 2026-12-05).
+13. agy added as a third agent; its conversation id comes from the `init` event so a killed first turn keeps it. Research threads (no worktree) are refused for agy, which cannot ignore context files. Source budget raised from about 1,600 to about 1,650 lines; tests stay at about 800 (operator, 2026-12-05).
+14. PR/CI status in the footer (one widget row per open thread below the editor, led by the thread title (24 chars max, id if untitled) and the thread's agent, at most 8 then "+N more"; wakes and errors show in the status line only when present) is built in with `gh`, held in memory only (no files, not in `renderState` or reports, so §4 item 6 is unchanged); errors clear it silently and retry after 10 min. Source budget raised to about 1,700 lines and tests to about 825 (operator, 2026-12-05).
 15. The coordinator replaces pi's footer (`setFooter`, only while active) to drop token and cost stats; folder, branch, model, context usage and statuses stay. Source budget raised to about 1,725 lines (operator, 2026-12-05).
 16. Test budget raised to about 875 lines (operator, 2026-12-05).
 17. Source budget raised from about 1,725 to about 1,750 lines; tests stay at about 875 (operator, 2026-12-05). The source grew from the batch C bug fixes.
 18. `/pp thread [id]`, the extension's only command, watches a thread's current or last turn live and read-only (§3.2). Source budget raised from about 1,750 to about 1,850 lines and tests from about 875 to about 1,000 (operator, 2026-12-05).
+19. Terms: a *thread* is the unit of work (a goal, its turns, its worktree); its *agent* is the CLI that runs it (pi, claude, agy). Docs, prompts and code use only these two words for it (operator, 2026-12-05).

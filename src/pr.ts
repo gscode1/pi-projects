@@ -21,7 +21,7 @@ export function matchAll(prs: Pr[], branches: string[]): Pr[] {
 }
 
 // Branches ever checked out in this worktree: all worktrees share refs, but each has its own HEAD reflog.
-// Workers push under other names than meta.branch (AGENTS.md: <issue>-<slug>), so the fallback is only a seed.
+// Thread agents push under other names than meta.branch (AGENTS.md: <issue>-<slug>), so the fallback is only a seed.
 export function worktreeBranches(worktree: string, fallback: string): Promise<string[]> {
   return new Promise((resolve) => execFile("git", ["-C", worktree, "reflog", "--format=%gs"], { timeout: 5000 }, (err, out) => {
     const names = new Set([fallback]);

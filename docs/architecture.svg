@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
   <title id="t">pi-projects architecture</title>
-  <desc id="d">The operator chats with a pi coordinator session running the pp extension. The coordinator starts worker turns on threads, each an agent in its own git worktree. Results and wakes come back through the project home files.</desc>
+  <desc id="d">The operator chats with a pi coordinator session running the pp extension. The coordinator starts turns on threads, each an agent in its own git worktree. Results and wakes come back through the project home files.</desc>
   <style>
     .s { stroke: #6e7781; stroke-width: 1.5; fill: none }
     .a { stroke: #6e7781; stroke-width: 1.5; fill: none; marker-end: url(#h); marker-start: url(#hs) }
@@ -71,7 +71,7 @@
   <text class="t" x="805" y="134" text-anchor="middle">detached, one headless run</text>
 
   <rect class="s" x="700" y="178" width="210" height="64" rx="6"/>
-  <text class="h" x="805" y="205" text-anchor="middle">Worker agent</text>
+  <text class="h" x="805" y="205" text-anchor="middle">Agent</text>
   <text class="t" x="805" y="226" text-anchor="middle">pi · claude · agy</text>
 
   <rect class="s" x="700" y="270" width="210" height="52" rx="6"/>

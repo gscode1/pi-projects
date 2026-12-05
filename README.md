@@ -1,16 +1,16 @@
 # pi-projects
 
-Projects for coding agents, in a terminal. You get one long-running [pi](https://pi.dev) chat per project, the *coordinator*. It hands goals to *worker* coding agents (pi, Claude Code or agy), each in its own git worktree, and tells you when they finish.
+Projects for coding agents, in a terminal. You get one long-running [pi](https://pi.dev) chat per project, the *coordinator*. It hands goals to *threads*, each run by a coding *agent* (pi, Claude Code or agy) in its own git worktree, and tells you when they finish.
 
 One entry point: you don't open a new session per feature or bug fix. Everything for the project goes through that single coordinator chat, one ongoing conversation. You say what you want; the coordinator starts a *thread* per goal, tracks its *turns*, and reports back in the same chat.
 
 - No daemon and no database: a pi extension plus plain files in a *project home*.
-- Each worker turn is one detached headless run that resumes the agent's own session and exits.
+- Each thread turn is one detached headless run that resumes the agent's own session and exits.
 - Works in any terminal. A multiplexer such as tmux keeps the chat reachable from your phone.
 
-![Architecture: the coordinator chat delegates to worker threads, each with its own git worktree](https://raw.githubusercontent.com/gscode1/pi-projects/main/docs/architecture.svg)
+![Architecture: the coordinator chat starts threads, each run by an agent with its own git worktree](https://raw.githubusercontent.com/gscode1/pi-projects/main/docs/architecture.svg)
 
-*How it fits together: one coordinator chat, many worker threads.*
+*How it fits together: one coordinator chat, many threads.*
 
 Status: v0.1, early. Design: [docs/design.md](https://github.com/gscode1/pi-projects/blob/main/docs/design.md).
 
@@ -18,7 +18,7 @@ Status: v0.1, early. Design: [docs/design.md](https://github.com/gscode1/pi-proj
 
 - macOS or Linux (not Windows), Node 24.2+, git.
 - [pi](https://pi.dev) 1.8.0 on your `PATH`, logged in to a model provider (`/login` in pi, or an API key). Other pi versions are untested.
-- For workers, the agent CLIs you want to use, each installed and logged in: `pi`, [`claude`](https://claude.com/claude-code) (Claude Code), `agy`.
+- For threads, the agent CLIs you want to use, each installed and logged in: `pi`, [`claude`](https://claude.com/claude-code) (Claude Code), `agy`.
 - Optional: [`gh`](https://cli.github.com), logged in, for a PR and CI dot next to each thread.
 
 ## Install
@@ -37,7 +37,7 @@ pi-projects init                                  # creates the project home <re
 pi-projects chat --model <provider>/<model>       # the coordinator; extra arguments go to pi
 ```
 
-Then tell the coordinator what you want, for example "add a --verbose flag and open a PR". It starts a thread, a worker in a new worktree on branch `pp/t<n>-<slug>`, and reports back when the turn ends. You can run `pi-projects chat` from anywhere in the repo.
+Then tell the coordinator what you want, for example "add a --verbose flag and open a PR". It starts a thread, an agent in a new worktree on branch `pp/t<n>-<slug>`, and reports back when the turn ends. You can run `pi-projects chat` from anywhere in the repo.
 
 Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the coordinator reads it at every start.
 
@@ -59,23 +59,23 @@ pi-projects chat ~/projects/shop --model <provider>/<model>
 | `repo` | the repo you ran `init` in | the code repo; worktrees go in a `worktrees/` folder beside it |
 | `base` | `origin/main` | the ref new worktrees branch from |
 | `setup` | none | a shell command run in each new worktree before the first agent turn, e.g. `npm ci` |
-| `cap` | `3` | most worker turns running at once |
+| `cap` | `3` | most thread turns running at once |
 | `timeout` | `60` | minutes per turn; the coordinator can override it per turn |
 | `agentArgs` | `{}` | extra flags per agent, e.g. `{ "claude": ["--model", "sonnet"] }` |
 | `coordinatorExtensions` | `["builtin:codemode"]` | the extensions the coordinator's pi loads, besides pp |
 
 The home also holds `AGENTS.md` (yours), `MEMORY.md` and `memory/`, `NOW.md` (the coordinator's short list of current goals) and `threads/`. `.pi/settings.json` lists the coordinator's tools in `defaultTools`.
 
-The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Workers also run without your MCP servers and pi extensions; `agentArgs` in `pp.json` opts back in per agent. For an MCP server: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>`; agy a `--settings` JSON whose `permissions.deny` lists what stays blocked (for example `mcp(other/*)`), because it replaces the default `mcp(*)` deny.
+The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Thread agents also run without your MCP servers and pi extensions; `agentArgs` in `pp.json` opts back in per agent. For an MCP server: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>`; agy a `--settings` JSON whose `permissions.deny` lists what stays blocked (for example `mcp(other/*)`), because it replaces the default `mcp(*)` deny.
 
 ## Limits and known gaps
 
-- Workers run unattended with no sandbox. Claude workers may only edit inside their worktree. pi and agy workers are told to stay there but are not confined, and agy runs with `--dangerously-skip-permissions`. Run it on a machine and repos where that is acceptable.
+- Agents run unattended with no sandbox. Claude may only edit inside its worktree. pi and agy are told to stay there but are not confined, and agy runs with `--dangerously-skip-permissions`. Run it on a machine and repos where that is acceptable.
 - `pp.json` can run commands (`setup`), so `chat` refuses a home that `init` did not create on this machine, for instance one that came with a clone.
 - One coordinator per project home.
 - Nothing polls while the coordinator's pi is not running. Finished turns wait on disk and are reported when you start `pi-projects chat` again.
 - No notifications: you follow the coordinator in its terminal.
-- Not supported yet: opencode and Codex workers, Windows, automatic session rotation (use `/new` yourself when the chat grows), cost caps.
+- Not supported yet: opencode and Codex agents, Windows, automatic session rotation (use `/new` yourself when the chat grows), cost caps.
 - agy cannot ignore `AGENTS.md`/`GEMINI.md`, so it cannot run research threads (threads without a worktree).
 
 ## Releasing
