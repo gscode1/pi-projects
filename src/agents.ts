@@ -64,7 +64,7 @@ export const agents: Record<AgentName, Adapter> = {
   pi: {
     // pi creates the session with this id if it is missing, per cwd.
     argv: (o) => [
-      "pi", "-p", "--mode", "json", "--no-mcp", "--no-extensions",
+      "pi", "-p", "--mode", "json", "--no-extensions", // built-in MCP is an extension too
       ...(o.noContext ? ["--no-context-files"] : []),
       "--session-id", o.sessionId,
       ...o.extra,
@@ -137,6 +137,8 @@ export const agents: Record<AgentName, Adapter> = {
     // `-p` takes the next argument as the prompt, so it goes last.
     argv: (o) => [
       "agy", "--output-format", "stream-json", "--dangerously-skip-permissions",
+      // agy has no per-run MCP switch; deny rules hold under skip-permissions, and a later --settings in extra replaces this one.
+      "--settings", '{"permissions":{"deny":["mcp(*)"]}}',
       ...o.extra,
       ...(o.model ? ["--model", o.model] : []),
       ...(o.thinking ? ["--effort", o.thinking] : []),

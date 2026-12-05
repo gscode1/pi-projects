@@ -37,7 +37,7 @@ test("claude: all result texts, is_error over subtype, per-run cost, denials", (
 test("argv: unattended flags, protected prompt, claude resumes only an existing session", () => {
   const pi = agents.pi.argv({ sessionId: "s1", prompt: "@file -x", model: "m", thinking: "high", extra: ["--model", "x", "--thinking", "low"] });
   // The thread's model and thinking come after agentArgs: the CLIs take the last one.
-  assert.deepEqual(pi, ["pi", "-p", "--mode", "json", "--no-mcp", "--no-extensions", "--session-id", "s1", "--model", "x", "--thinking", "low", "--model", "m", "--thinking", "high", " @file -x"]);
+  assert.deepEqual(pi, ["pi", "-p", "--mode", "json", "--no-extensions", "--session-id", "s1", "--model", "x", "--thinking", "low", "--model", "m", "--thinking", "high", " @file -x"]);
   const cx = agents.claude.argv({ sessionId: "s2", prompt: "p", model: "m", thinking: "high", extra: ["--effort", "low"] }).join(" ");
   assert.match(cx, /--effort low --model m --effort high --session-id s2/);
   const cl = agents.claude.argv({ sessionId: "00000000-0000-4000-8000-000000000000", prompt: "/x", extra: [] });
@@ -59,7 +59,7 @@ test("research threads switch off the AGENTS.md and CLAUDE.md of the home and it
 
 test("agy: -p last, thread model and effort after agentArgs, --conversation only once the id is known", () => {
   const first = agents.agy.argv({ sessionId: "", prompt: "-x", model: "m", thinking: "high", extra: ["--effort", "low"] });
-  assert.deepEqual(first.slice(-8), ["--effort", "low", "--model", "m", "--effort", "high", "-p", " -x"]);
+  assert.deepEqual(first.slice(-10), ["--settings", '{"permissions":{"deny":["mcp(*)"]}}', "--effort", "low", "--model", "m", "--effort", "high", "-p", " -x"]);
   assert.ok(!first.includes("--conversation") && first.includes("--dangerously-skip-permissions"));
   assert.deepEqual(agents.agy.argv({ sessionId: "c1", prompt: "p", extra: [] }).slice(-4), ["--conversation", "c1", "-p", "p"]);
 });
