@@ -5,8 +5,7 @@ import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension, { parseAt } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
-import { trustMarker } from "../src/cli.ts";
-import { tempDir } from "./helpers.ts";
+import { tempDir, trust } from "./helpers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
 
@@ -56,8 +55,7 @@ test("inert without the init trust marker", async () => {
 test("re-reports unhandled results at start, marks them handled, nudges once", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
-  mkdirSync(dirname(trustMarker(home)), { recursive: true });
-  writeFileSync(trustMarker(home), "");
+  trust(home);
   const dir = `${paths.threads(home)}/t1-a`;
   const turn = paths.turn(dir, 1);
   mkdirSync(turn, { recursive: true });
@@ -89,8 +87,7 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
 test("a fired wake is not a next step", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
-  mkdirSync(dirname(trustMarker(home)), { recursive: true });
-  writeFileSync(trustMarker(home), "");
+  trust(home);
   const dir = `${paths.threads(home)}/t1-a`;
   mkdirSync(dir, { recursive: true });
   writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
@@ -110,8 +107,7 @@ test("a fired wake is not a next step", async () => {
 test("pp_wake rejects a closed thread and pp_read a missing turn", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
-  mkdirSync(dirname(trustMarker(home)), { recursive: true });
-  writeFileSync(trustMarker(home), "");
+  trust(home);
   const dir = `${paths.threads(home)}/t1-a`;
   mkdirSync(paths.turn(dir, 1), { recursive: true });
   writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "closed", created: "" });
@@ -133,8 +129,7 @@ test("parseAt takes relative times and ISO dates only", () => {
 test("empty thinking label, per-thread row, no routine status line", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home, base: "main", cap: 3, timeout: 60, agentArgs: {}, coordinatorExtensions: [] });
-  mkdirSync(dirname(trustMarker(home)), { recursive: true });
-  writeFileSync(trustMarker(home), "");
+  trust(home);
   const dir = `${paths.threads(home)}/t1-a`;
   mkdirSync(paths.turn(dir, 1), { recursive: true });
   writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
@@ -157,8 +152,7 @@ test("empty thinking label, per-thread row, no routine status line", async () =>
 test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to the next open one, Esc closes", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
-  mkdirSync(dirname(trustMarker(home)), { recursive: true });
-  writeFileSync(trustMarker(home), "");
+  trust(home);
   for (const id of ["t1", "t2", "t3"]) {
     const dir = `${paths.threads(home)}/${id}-a`;
     mkdirSync(dir, { recursive: true });
@@ -194,8 +188,7 @@ test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to t
 test("one coordinator per home: second is blocked, stale lock taken over, shutdown releases", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
-  mkdirSync(dirname(trustMarker(home)), { recursive: true });
-  writeFileSync(trustMarker(home), "");
+  trust(home);
   const start = { reason: "startup" };
   const a = fakePi();
   await a.emit("session_start", start, home);
