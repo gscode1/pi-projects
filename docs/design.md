@@ -59,9 +59,9 @@ Non-goals for v1:
 ### 3.2 The `pp` pi extension (the only "app")
 
 - **Tools:**
-  - `pp_thread_new(title, agent, brief, model?, repo?, base?, worktree=true)`: creates the thread folder and the worktree (or none, for research threads), runs the project `setup` command, and starts turn 1.
+  - `pp_thread_new(title, agent, brief, model?, repo?, base?, worktree=true)`: creates the thread folder `threads/t<n>-<slug>/` and the worktree `<repo parent>/worktrees/<repo>-t<n>-<slug>` on branch `pp/t<n>-<slug>` (or none, for research threads), and starts turn 1. Turn 1's wrapper runs the project `setup` command in the worktree before the agent, so the coordinator never waits for it and the deadline covers it.
   - `pp_send(thread, message, timeout?)`: starts the next turn, resuming the session. It **refuses if the thread already has a running turn** or the concurrency cap is reached.
-  - `pp_status([thread])`, `pp_read(thread, turn?)` (the last 4k characters), `pp_stop(thread)`.
+  - `pp_status([thread])`, `pp_read(thread, turn?)` (the last 4k characters), `pp_stop(thread)` (writes a `stopped` marker, then kills the turn's tree; its result says it was stopped).
   - `pp_thread_close(thread)`: marks the thread closed, removes the worktree only if it is clean, and keeps the branch.
   - `pp_wake(at, note, thread?)`: writes `wakes/<ts>.json`. The poll loop delivers it when due. With `thread`, it counts as that thread's next step. This is how "check CI in 30 min" reaches the coordinator; pi-tick jobs start separate sessions and cannot.
   - No notification tool: the operator follows the coordinator in its Rex pane.
@@ -141,7 +141,7 @@ Non-goals for v1:
   threads/<id>-<slug>/
     meta.json                      agent, model, repo, worktree, branch, session id, state
     brief.md                       goal and "done means"
-    turns/<n>/{prompt.md,run.json,pid,out.jsonl,result.json,reported,handled}
+    turns/<n>/{prompt.md,run.json,pid,out.jsonl,result.json,stopped,reported,handled}
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.

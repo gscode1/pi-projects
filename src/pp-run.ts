@@ -18,7 +18,8 @@ export function spawnWrapper(turnDir: string): number {
   return child.pid ?? 0;
 }
 
-function finish(turnDir: string, spec: RunSpec, startedAt: string, partial: Partial<Result>): void {
+// Also used by the poller for a lost turn; whoever writes first wins.
+export function finish(turnDir: string, spec: RunSpec, startedAt: string, partial: Partial<Result>): void {
   let out = "";
   try {
     out = readFileSync(paths.out(turnDir), "utf8");
@@ -28,13 +29,15 @@ function finish(turnDir: string, spec: RunSpec, startedAt: string, partial: Part
   const parsed = agents[spec.agent].parse(out);
   const timedOut = partial.timedOut ?? false;
   let error = partial.error ?? parsed.error;
+  if (existsSync(paths.stopped(turnDir))) error = "stopped by the coordinator";
+  if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && timedOut) error = "deadline reached; the turn was killed";
   if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})`;
   writeOnce(paths.result(turnDir), {
     exit: partial.exit ?? null,
     signal: partial.signal ?? null,
     timedOut,
-    lost: false,
+    lost: partial.lost ?? false,
     final: parsed.final,
     error,
     sessionId: spec.sessionId,
@@ -49,8 +52,11 @@ export async function runTurn(turnDir: string): Promise<void> {
   if (!spec) throw new Error(`${paths.run(turnDir)} missing`);
   const startedAt = new Date().toISOString();
   const out = openSync(paths.out(turnDir), "a");
+  // The setup command runs in the same process, which then becomes the agent,
+  // so the deadline and the tree kill cover it too.
+  const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n${spec.setup}\nexec "$@"`, "sh", ...spec.argv] : spec.argv;
   // caffeinate -i keeps the spawned pid for the agent and keeps the laptop awake.
-  const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...spec.argv] : spec.argv;
+  const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...cmd] : cmd;
   const child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env: workerEnv() });
   const agentPid = child.pid;
   writeJson(paths.pid(turnDir), { wrapper: process.pid, wrapperStart: processStart(process.pid), agent: agentPid, agentStart: agentPid ? processStart(agentPid) : null });
