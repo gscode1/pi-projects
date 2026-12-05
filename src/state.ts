@@ -77,7 +77,8 @@ export function nowSection(home: string, now = Date.now()): string {
   const file = paths.now(home);
   if (!existsSync(file)) return "NOW.md does not exist yet. Create it when the operator gives a goal.";
   const text = readFileSync(file, "utf8").trim();
-  return `NOW.md, updated ${ago(now - statSync(file).mtimeMs)} ago:\n${clip(text, NOW_CHARS)}`;
+  const cut = text.length > NOW_CHARS ? `\n… cut: ${NOW_CHARS} of ${text.length} chars shown; prune NOW.md` : "";
+  return `NOW.md, updated ${ago(now - statSync(file).mtimeMs)} ago:\n${text.slice(0, NOW_CHARS)}${cut}`;
 }
 
 // The two prompt sections; together at most MAX_CHARS.
