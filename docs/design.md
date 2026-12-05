@@ -182,7 +182,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 1,500 lines of source, including the copied helpers, and about 500 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 1,500 lines of source, including the copied helpers, and about 800 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -222,3 +222,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 8. No automatic session rotation in v1: the state section plus the operator's `/new` cover it (Fable review, 2026-12-05).
 9. The CLI is `pi-projects` (`init`, `chat`), not `pp`, which clashes with existing binaries; `pp-run` is started as `node <absolute path>`, never through PATH (2026-12-05).
 10. One coordinator per home, enforced by `coordinator.lock` in the extension (a second pi on the same home claimed t18's report and the operator never saw it) (2026-12-05).
+11. Test budget raised from about 500 to about 800 lines; source stays at about 1,500 (operator, 2026-12-05). The tests grew from bug fixes worth keeping.
