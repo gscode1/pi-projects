@@ -47,7 +47,7 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   if (!error && timedOut) error = "deadline reached; the turn was killed";
   if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})`;
-  // agy assigns its conversation id; keep it in meta.json even when this turn was killed.
+  // agy and codex assign their session id; keep it in meta.json even when this turn was killed.
   const sessionId = spec.sessionId || parsed.sessionId || "";
   const metaFile = paths.meta(dirname(dirname(turnDir)));
   const meta = readJson<ThreadMeta>(metaFile);

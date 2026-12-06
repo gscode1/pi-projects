@@ -10,7 +10,7 @@ export interface Parsed {
   error: string | null;
   usage: Usage | null;
   completed: boolean; // the agent's own end event was seen
-  sessionId?: string; // only agy: it assigns the id itself, in its first event
+  sessionId?: string; // only agy and codex: they assign the id themselves, in their first event
 }
 
 export interface ArgvOptions {
@@ -164,6 +164,42 @@ export const agents: Record<AgentName, Adapter> = {
       if (!result) return { final: streamed, error: null, usage: null, completed: false, sessionId };
       const error = result.status === "ERROR" ? String(result.error ?? "agy error") : null;
       return { final: String(result.response ?? ""), error, usage, completed: true, sessionId };
+    },
+  },
+  codex: {
+    // No sandbox: the worktree's .git and the network (push, gh) are outside workspace-write.
+    // --ignore-user-config drops the operator's config.toml (MCP servers included); logins stay.
+    // `-m` may not repeat, so the thread's model is a `-c` override, placed after extra.
+    argv: (o) => [
+      "codex", "exec", ...(o.sessionId ? ["resume"] : []),
+      "--json", "--ignore-user-config", "--dangerously-bypass-approvals-and-sandbox",
+      ...o.extra,
+      ...(o.model ? ["-c", `model=${JSON.stringify(o.model)}`] : []),
+      ...(o.thinking ? ["-c", `model_reasoning_effort=${JSON.stringify(o.thinking)}`] : []),
+      ...(o.sessionId ? [o.sessionId] : []),
+      protect(o.prompt),
+    ],
+    // The id comes from the first event, as for agy. A failure before the turn (unknown
+    // session) is only a line on stderr and exit 1.
+    parse: (out) => {
+      let final = "";
+      let error: string | null = null;
+      let completed = false;
+      let usage: Usage | null = null;
+      let sessionId: string | undefined;
+      for (const e of events(out)) {
+        const item = (e.item ?? {}) as Json;
+        if (e.type === "thread.started") sessionId = String(e.thread_id);
+        if (e.type === "item.completed" && item.type === "agent_message") final = String(item.text ?? "");
+        if (e.type === "error") error = String(e.message ?? "codex error");
+        if (e.type === "turn.failed") [error, completed] = [String((e.error as Json | undefined)?.message ?? error ?? "codex error"), true];
+        if (e.type !== "turn.completed") continue;
+        const u = (e.usage ?? {}) as Json;
+        // input_tokens includes the cached ones, output_tokens the reasoning ones.
+        usage = { input: num(u.input_tokens), output: num(u.output_tokens) };
+        [error, completed] = [null, true];
+      }
+      return { final, error, usage, completed, sessionId };
     },
   },
 };
