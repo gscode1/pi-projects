@@ -308,6 +308,8 @@ export default function (pi: ExtensionAPI): void {
         needHome();
         if (p.thread && thread(p.thread).meta.state === "closed") throw new Error(`${p.thread} is closed`);
         const at = parseAt(p.at);
+        // Node turns a setTimeout delay over 2^31-1 ms (~24.8 days) into 1 ms, which would kill the command at once.
+        if (p.command && at.getTime() - Date.now() > 2 ** 31 - 1) throw new Error("with command, at must be within 24 days");
         ensureDir(paths.wakes(home!));
         const file = join(paths.wakes(home!), `${at.getTime()}-${randomUUID().slice(0, 8)}.json`);
         const wake: Wake = { at: at.toISOString(), note: p.command ? `${p.note}\n\`${p.command}\` has not reported; check it yourself` : p.note, ...(p.thread ? { thread: p.thread } : {}) };

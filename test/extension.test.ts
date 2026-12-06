@@ -168,7 +168,7 @@ test("a fired wake is not a next step", async () => {
   await pi.emit("session_shutdown", {}, home);
 });
 
-test("pp_wake rejects a closed thread; pp_read a missing turn and a lost one", async () => {
+test("pp_wake rejects a closed thread and a command at over 24 days; pp_read a missing turn and a lost one", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
   trust(home);
@@ -178,6 +178,7 @@ test("pp_wake rejects a closed thread; pp_read a missing turn and a lost one", a
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
   await assert.rejects(pi.call("pp_wake", { at: "1h", note: "n", thread: "t1" }), /closed/);
+  await assert.rejects(pi.call("pp_wake", { at: "30d", note: "n", command: "true" }), /24 days/);
   assert.match(await pi.call("pp_read", { thread: "t1", turn: 9 }), /no turn 9/);
   utimesSync(paths.turn(dir, 1), 1, 1); // no pid file past the start grace: lost, not running
   assert.match(await pi.call("pp_read", { thread: "t1" }), /turn 1 is lost/);
