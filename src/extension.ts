@@ -395,32 +395,35 @@ export default function (pi: ExtensionAPI): void {
     return c.ui.custom<ThreadRef | undefined>((tui, theme, keys, done) => {
       let [seen, head, back] = ["", "", "file" in src ? Infinity : 0]; // back: rows scrolled up from the end; a file opens at its top
       let total: number | undefined; // wrapped rows at the last render; undefined after a thread switch
-      let [lines, text]: [string[], string] = [[], ""]; // a turn's lines, or a file's text
+      let [lines, text]: [string[], string | undefined] = [[], ""]; // a turn's lines, or a file's text: undefined if unreadable
+      // EACCES, or the file gone since the stat: a throw from the timer would take pi down
+      const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return undefined; } };
       let wrapped: [string, number, string[]] = ["", 0, []]; // a file's rendered rows by content and width: markdown is not re-rendered per frame
       const rows = () => Math.max(1, tui.terminal.rows - 2); // the overlay covers the whole screen: only the header and hint bars are extra
       const load = () => { // file reads and `ps` happen here, once a second and per key, never in render()
         if ("file" in ref) {
           const st = statSync(ref.file, { throwIfNoEntry: false });
           const ok = st?.isFile() && st.size <= 2_000_000;
-          if (`${st?.size}:${st?.mtimeMs}` !== seen) [seen, text] = [`${st?.size}:${st?.mtimeMs}`, ok ? readFileSync(ref.file, "utf8") : ""];
-          head = theme.fg(ok ? "accent" : "error", theme.bold(`${oneLine(ref.title)}${ok ? "" : st?.isFile() ? ": over 2 MB" : ": not found"}`));
+          if (`${st?.size}:${st?.mtimeMs}` !== seen || text === undefined) [seen, text] = [`${st?.size}:${st?.mtimeMs}`, ok ? read(ref.file) : ""];
+          const bad = !st?.isFile() ? ": not found" : !ok ? ": over 2 MB" : text === undefined ? ": unreadable" : "";
+          head = theme.fg(bad ? "error" : "accent", theme.bold(`${oneLine(ref.title)}${bad}`));
           return tui.requestRender();
         }
         const s = threadStatus(ref);
         const out = paths.out(paths.turn(ref.dir, s.turn));
         const st = s.turn ? statSync(out, { throwIfNoEntry: false }) : undefined;
-        if (`${ref.meta.id}:${s.turn}:${st?.size}` !== seen) [seen, lines] = [`${ref.meta.id}:${s.turn}:${st?.size}`, viewLines(ref.meta.agent, st?.size ? readFileSync(out, "utf8") : "")];
+        if (`${ref.meta.id}:${s.turn}:${st?.size}` !== seen) [seen, lines] = [`${ref.meta.id}:${s.turn}:${st?.size}`, viewLines(ref.meta.agent, st?.size ? read(out) ?? "" : "")];
         const state = s.result?.error ? `failed: ${oneLine(s.result.error)}` : s.state === "running" && st ? `running, quiet ${ago(Date.now() - st.mtimeMs)}` : s.state;
         head = theme.fg(s.result?.error ? "error" : "accent", theme.bold(`${ref.meta.id} turn ${s.turn} ${state} · ${ref.meta.agent} · ${oneLine(ref.meta.title)}`));
         tui.requestRender();
       };
+      load(); // before the timer: a throw here must not leave it running
       const timer = setInterval(load, 1000).unref();
       watching = true;
       updateStatus();
-      load();
       return {
         render(w) {
-          if ("file" in ref && (wrapped[0] !== seen || wrapped[1] !== w)) wrapped = [seen, w, fileLines(ref.file, text, w).flatMap((l) => wrapTextWithAnsi(l, w))];
+          if ("file" in ref && (wrapped[0] !== seen || wrapped[1] !== w)) wrapped = [seen, w, fileLines(ref.file, text ?? "", w).flatMap((l) => wrapTextWithAnsi(l, w))];
           const all = "file" in ref ? wrapped[2] : lines.flatMap((l) => (l.startsWith("→ ") ? [theme.fg("dim", truncateToWidth(l, w))] : wrapTextWithAnsi(l, w)));
           back = holdBack(back, total, all.length, rows());
           total = all.length;
