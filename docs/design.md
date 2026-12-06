@@ -71,7 +71,7 @@ Non-goals for v1:
   - Runs every 3-5 s, started in `session_start` and cleared in `session_shutdown`. After `/new` the old `pi` and `ctx` objects are stale, and a leaked timer would double-report.
   - Each poll claims new results and due wakes by creating a `reported` marker with `open(..., "wx")`, so two pi instances in one home don't both report.
   - It sends **one batched message** per poll with `pi.sendMessage(msg, { triggerTurn: true, deliverAs: "followUp" })`. That works whether the session is idle or streaming, and does not disturb the operator's typing.
-  - Each result shows thread, turn, exit code or signal, duration and the agent's final message, capped at about 2k characters (the summary is usually at the end).
+  - Each result shows thread, turn, exit code or signal, duration and the agent's final message, capped at 4,000 characters, the limit the thread prompt gives; a longer one keeps its beginning, where the outcome is.
   - Reporting is at-least-once. At `session_start` the extension re-reports every claimed result and wake without a `handled` marker, so a crash or restart between claiming and handling loses nothing.
   - It skips a tick while pi is neither idle nor streaming (manual compaction): unlike `prompt()`, `sendMessage` has no guard for it.
   - The poller also detects lost turns (section 4).
