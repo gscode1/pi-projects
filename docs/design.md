@@ -203,7 +203,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 2,360 lines of source, including the copied helpers, and about 1,365 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 2,450 lines of source, including the copied helpers, and about 1,450 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -265,3 +265,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 29. `/pp view [path]` shows a file in the thread viewer overlay, picked from the files open local threads changed since `base` or by path; `f` in the thread viewer picks one of the shown thread's files; markdown renders with pi's `Markdown` component (t114 option B; no external extension). Source budget raised from about 2,250 to about 2,300 lines and tests from about 1,300 to about 1,330 (operator, 2026-12-06).
 30. `<home>/SYSTEM.md`, if present, replaces the built-in guide as `pp_guide`; `pi-projects system [dir]` writes the default there and refuses to overwrite (#193, operator, 2026-12-06). A replaced guide gets no later guide updates. `init` is unchanged and a home made earlier needs `!SYSTEM.md` in its `.gitignore` to commit it. Source 2,295 lines (within budget), tests 1,351; test budget raised from about 1,330 to about 1,360 (operator, 2026-12-06).
 31. `/pp view` lists changed files as a collapsible tree tagged by thread and committed/uncommitted (#195); a file several threads changed is one row, and Enter asks whose version to open. A full repo explorer was rejected: threads' changes live in their own worktrees. Source 2,358 lines, tests 1,363; budgets raised to about 2,360 and 1,365 (operator, 2026-12-06).
+32. Budgets raised to about 2,450 lines of source and about 1,450 of tests (operator, 2026-12-06). The growth came from the five review fixes: fail reasons, the report cap, the `pp.json` trust notice, the pi version warning and the `init` base check (default `origin/HEAD`'s branch, verified with `git rev-parse`, refused with a hint otherwise).
