@@ -4,7 +4,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DEFAULTS, isHome, loadConfig, lockHolder, paths, readJson, type Config } from "./home.ts";
 import { remote } from "./rex.ts";
@@ -90,10 +90,12 @@ export function init(dir: string, repo: string, given?: string): void {
 // `init` listed on this machine, in the code repo's git dir (a clone can never contain it). The list holds
 // the home's own path, so the copy of .pp in every thread worktree is not a home, and a hash of its
 // pp.json, so a pp.json changed later (a pull, a merged PR) must be trusted again. Old path-only lines never match.
+// repo comes from the untrusted pp.json and could name a fake bare repo planted in the clone, so the git dir must
+// have a path component .git (<repo>/.git, .git/modules/<sub>): git never checks out a file or folder of that name.
 export const trustList = (dir: string): string | null => {
   const repo = readJson<Partial<Config>>(paths.config(dir))?.repo;
   const common = typeof repo === "string" ? gitCommonDir(resolve(dir, repo)) : null;
-  return common && join(common, "pp-homes");
+  return common && realpathSync(common).split(sep).includes(".git") ? join(common, "pp-homes") : null;
 };
 
 export const trustLine = (dir: string): string => `${createHash("sha256").update(readFileSync(paths.config(dir))).digest("hex")} ${realpathSync(dir)}`;
