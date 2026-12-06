@@ -10,7 +10,7 @@ import { Type } from "typebox";
 import { agentLabel, footerLines } from "./footer.ts";
 import { hiddenRenderers, runMarker } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
-import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
+import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { ago, guide, renderState, threadLines } from "./state.ts";
@@ -451,6 +451,7 @@ export default function (pi: ExtensionAPI): void {
     if (!isTrustedHome(c.cwd)) {
       home = null; // a new session elsewhere must not keep the old home
       ctx = null;
+      if (c.hasUI && isHome(c.cwd)) c.ui.setStatus("pp", "pp: not active, pp.json is not trusted or changed; run pi-projects trust");
       return;
     }
     const other = takeLock(c.cwd);

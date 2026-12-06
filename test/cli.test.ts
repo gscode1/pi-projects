@@ -68,7 +68,7 @@ test("init in a repo makes a tracked <repo>/.pp home that chat finds from anywhe
   assert.throws(() => checkHome(join(repo, ".pp")), /pp\.json changed since; .*echo '[0-9a-f]{64} .*' >> '.*pp-homes'/);
   assert.equal(isTrustedHome(join(repo, ".pp")), false);
   assert.equal(findHome(join(repo, "src")), join(repo, ".pp")); // chat still targets it, and then refuses
-  retrust(join(repo, ".pp"));
+  execFileSync("node", [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "trust"], { cwd: join(repo, "src") }); // the command instead of the pasted line
   checkHome(join(repo, ".pp"));
   assert.throws(() => checkHome(copy), /not created by pi-projects init/); // worktree copy stays untrusted, even with the same pp.json
   const cloned = realpathSync(tempDir());

@@ -56,6 +56,17 @@ test("inert without the init trust marker", async () => {
   assert.deepEqual(pi.tools, []);
 });
 
+test("a home whose pp.json changed shows a notice instead of going silent, until it is trusted again", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  trust(home);
+  writeJson(paths.config(home), { repo: home, setup: "changed" });
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  assert.deepEqual(pi.tools, []);
+  assert.match(pi.status[0] ?? "", /not active.*pi-projects trust/);
+});
+
 test("only an active coordinator gets the pp skills, each with a name and description pi accepts", async () => {
   const pi = fakePi();
   const [inert, home] = [tempDir(), tempDir()];
