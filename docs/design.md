@@ -203,7 +203,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 2,450 lines of source, including the copied helpers, and about 1,470 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 2,460 lines of source, including the copied helpers, and about 1,510 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -267,3 +267,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 31. `/pp view` lists changed files as a collapsible tree tagged by thread and committed/uncommitted (#195); a file several threads changed is one row, and Enter asks whose version to open. A full repo explorer was rejected: threads' changes live in their own worktrees. Source 2,358 lines, tests 1,363; budgets raised to about 2,360 and 1,365 (operator, 2026-12-06).
 32. Budgets raised to about 2,450 lines of source and about 1,450 of tests (operator, 2026-12-06). The growth came from the five review fixes: fail reasons, the report cap, the `pp.json` trust notice, the pi version warning and the `init` base check (default `origin/HEAD`'s branch, verified with `git rev-parse`, refused with a hint otherwise).
 33. `pp_wake` takes an optional `command` (#208): it runs in the background and wakes the coordinator as soon as it exits, `at` being the latest time; the guide forbids any bash call over about 20 s. No new tool, file format, state or report kind (proposal: t130). A cap on bash in code was not added. Source 2,424 lines; test budget raised from about 1,450 to about 1,470 (operator, 2026-12-06).
+34. The bug-hunt fixes (#212-#219: trust list only in a real `.git` dir, viewer read guard, Esc-dropped report resend, brief on a fresh session, removed Rex host, stop/deadline cause, PR polling on a missing repo, submodule checkout) put source at 2,449 lines and tests at 1,506; budgets raised to about 2,460 and 1,510 (operator, 2026-12-06).
