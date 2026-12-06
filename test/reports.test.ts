@@ -53,6 +53,15 @@ test("claims each result and due wake once, re-reports until handled", () => {
   assert.match(formatBatch(first, threadLines(home)), /---[\s\S]*Open threads[\s\S]*next step/);
 });
 
+test("a malformed or empty result.json is reported as failed, a deleted turn is skipped", () => {
+  const home = tempDir();
+  for (const [n, body] of [[1, '{"final":null}'], [2, ""]] as const) writeFileSync(paths.result(paths.turn(thread(home, n), 1)), body);
+  thread(home, 3);
+  assert.deepEqual(claimNew(home).map((r) => `${r.id} ${r.failed ?? false}`), ["threads/t1-x/turns/1 true", "threads/t2-x/turns/1 true", "threads/t3-x/turns/1 false"]);
+  markHandled(home, ["threads/t9-x/turns/1", "threads/t3-x/turns/1"]);
+  assert.equal(unhandled(home).length, 2);
+});
+
 test("settle: handles seen reports, nudges once per result, nothing after an error", () => {
   const open = new Map<string, Report>([["a", { id: "a", thread: "t1", text: "" }], ["b", { id: "b", thread: "t2", text: "" }], ["w", { id: "w", text: "" }]]);
   const nudged = new Set<string>();
