@@ -46,9 +46,9 @@ test("pollPrs: a failing repo only loses its own threads; a missing gh stops pol
   assert.deepEqual([...r.found], [["t1", [{ text: "#5", mark: "merged" }]]]);
   assert.deepEqual([r.failed, r.stop], [true, false]);
   assert.equal(seen.length, 3);
-  const enoent = (path: string) => Object.assign(new Error("spawn"), { code: "ENOENT", path });
-  assert.equal(ghMissing(enoent("gh")), true);
-  assert.equal(ghMissing(enoent("/missing/dir")), false); // missing cwd
-  assert.equal((await pollPrs([th("t1", "gone"), th("t3", "good")], async (repo) => { if (repo === "gone") throw enoent("/gone"); return []; })).stop, false);
-  assert.equal((await pollPrs([th("t1", "good")], async () => { throw enoent("gh"); })).stop, true);
+  const dir = tempDir(), gone = join(dir, "gone"); // a missing gh and a missing cwd both give ENOENT with path "gh"
+  const enoent = Object.assign(new Error("spawn gh ENOENT"), { code: "ENOENT", path: "gh" });
+  assert.deepEqual([ghMissing(enoent, dir), ghMissing(enoent, gone)], [true, false]);
+  assert.equal((await pollPrs([th("t1", gone), th("t3", dir)], async (repo) => { if (repo === gone) throw enoent; return []; })).stop, false);
+  assert.equal((await pollPrs([th("t1", dir)], async () => { throw enoent; })).stop, true);
 });
