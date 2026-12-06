@@ -114,7 +114,7 @@ export function writeSystem(dir: string): string {
   return file;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)";
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
@@ -138,6 +138,14 @@ function main(argv: string[]): void {
       process.exit(1);
     });
     child.on("exit", (code) => process.exit(code ?? 1));
+  } else if (cmd === "trust") { // the same line the refusal asks the operator to paste
+    const dir = findHome(process.cwd(), rest[0]);
+    if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
+    const list = trustList(dir);
+    if (!list) throw new Error(`${dir}: cannot find the code repo's git dir to keep the trust list in`);
+    console.log(readFileSync(paths.config(dir), "utf8").trimEnd());
+    if (!isTrustedHome(dir)) appendFileSync(list, `${trustLine(dir)}\n`);
+    console.log(`trusted ${dir}`);
   } else if (cmd === "system") {
     console.log(`wrote ${writeSystem(findHome(process.cwd(), rest[0]))}; it replaces the built-in guide in the next prompt`);
   } else if (cmd === "remote") { // Rex mode: run on a host by the coordinator's machine (design §3.6)
