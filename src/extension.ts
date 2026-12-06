@@ -8,7 +8,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { agentLabel, footerLines } from "./footer.ts";
-import { hiddenRenderers } from "./compact.ts";
+import { hiddenRenderers, runMarker } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
@@ -96,9 +96,11 @@ export default function (pi: ExtensionAPI): void {
   };
 
   // Never awaited: an idle sendMessage waits for the whole run and can throw.
-  function send(customType: string, content: string, ids: string[] = []): void {
+  // Shown as one dim marker line (runMarker); the label is fixed at send time, so it survives the thread.
+  function send(customType: string, content: string, kind: string, list: Report[], ids: string[] = []): void {
     try {
-      Promise.resolve(pi.sendMessage({ customType, content, display: false, details: { ids } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
+      const titles = [...new Set(list.map((r) => r.thread && (oneLine(findThread(home!, r.thread)?.meta.title) || r.thread)).filter(Boolean))];
+      Promise.resolve(pi.sendMessage({ customType, content, display: true, details: { ids, label: [kind, ...titles].join(" · ") } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
     } catch {
       // reported again at the next session start
     }
@@ -107,7 +109,8 @@ export default function (pi: ExtensionAPI): void {
   function report(list: Report[]): void {
     if (!list.length || !home) return;
     for (const r of list) open.set(r.id, r);
-    send("pp-report", formatBatch(list, threadLines(home)), list.map((r) => r.id));
+    const kind = list.some((r) => r.failed) ? "failed" : list.every((r) => r.id.endsWith(".json")) ? "wake" : "report";
+    send("pp-report", formatBatch(list, threadLines(home)), kind, list, list.map((r) => r.id));
   }
 
   // Fire and forget from tick(): one gh call per repo, any failure shows nothing (design §3.2).
@@ -178,7 +181,7 @@ export default function (pi: ExtensionAPI): void {
       if (retry.failed && open.size && Date.now() >= retry.next && retry.count < MAX_RETRIES && ctx.isIdle()) {
         retry.count++;
         retry.next = Date.now() + RETRY_MS;
-        send("pp-retry", "The last run failed before it handled the reports above. Handle them now.");
+        send("pp-retry", "The last run failed before it handled the reports above. Handle them now.", "retry", [...open.values()]);
       }
       updateStatus();
       pollPrs();
@@ -330,6 +333,7 @@ export default function (pi: ExtensionAPI): void {
 
   // Registered at load; inert (default rendering) until session_start finds a project home.
   pi.registerToolRenderer((_name, next) => (home ? hiddenRenderers() : next()));
+  for (const type of ["pp-report", "pp-retry"]) pi.registerMessageRenderer(type, runMarker);
 
   // Fired after session_start, so only an active coordinator gets the pp-* skills; worker pi threads run with --no-extensions.
   pi.on("resources_discover", async () => (home ? { skillPaths: [SKILLS] } : {}));
