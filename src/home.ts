@@ -14,6 +14,7 @@ export interface Config {
   timeout: number; // minutes per turn
   agentArgs: Partial<Record<AgentName, string[]>>;
   coordinatorExtensions: string[]; // each passed to the coordinator's pi as -e; everything else is off
+  hosts?: Record<string, { repo: string; home?: string }>; // Rex mode: rex host label → repo and mirror home there
 }
 
 export const THINKING = ["low", "medium", "high"] as const; // valid for pi --thinking, claude --effort and agy --effort
@@ -28,6 +29,7 @@ export interface ThreadMeta {
   repo?: string;
   worktree?: string;
   branch?: string;
+  host?: string; // Rex mode: repo and worktree are paths on this host
   sessionId: string;
   state: "open" | "closed";
   created: string;
@@ -159,6 +161,9 @@ export function loadConfig(home: string): Config {
     if (!Array.isArray(args) || !args.every((a) => typeof a === "string")) throw bad(`agentArgs.${agent}`, "an array of strings");
   }
   if (!Array.isArray(cfg.coordinatorExtensions) || !cfg.coordinatorExtensions.every((e) => typeof e === "string")) throw bad("coordinatorExtensions", "an array of strings");
+  for (const [h, v] of Object.entries(cfg.hosts ?? {})) {
+    if (typeof v?.repo !== "string" || !["string", "undefined"].includes(typeof v.home)) throw bad(`hosts.${h}`, 'an object with a string "repo" and an optional string "home"');
+  }
   return cfg;
 }
 

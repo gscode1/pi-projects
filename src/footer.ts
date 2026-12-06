@@ -8,10 +8,10 @@ const k = (n: number) => (n < 1000 ? `${n}` : n < 1e4 ? `${+(n / 1e3).toFixed(1)
 
 // "claude opus/high": provider prefix ("anthropic/") and a trailing date stamp dropped; unset parts omitted.
 // Without its own model the thread runs the last --model of pp.json agentArgs (extra), as the CLI does.
-export function agentLabel(m: { agent: string; model?: string; thinking?: string }, extra: string[] = []): string {
+export function agentLabel(m: { agent: string; model?: string; thinking?: string; host?: string }, extra: string[] = []): string {
   const i = extra.lastIndexOf("--model");
   const model = (m.model ?? (i >= 0 ? extra[i + 1] : undefined))?.split("/").pop()?.replace(/-\d{8}$/, "");
-  return m.agent + (model ? " " + model : "") + (m.thinking ? (model ? "/" : " ") + m.thinking : "");
+  return m.agent + (model ? " " + model : "") + (m.thinking ? (model ? "/" : " ") + m.thinking : "") + (m.host ? ` @${m.host}` : "");
 }
 
 export function footerLines(c: ExtensionContext, branch: string | null, statuses: ReadonlyMap<string, string>, fg: Fg, width: number): string[] {

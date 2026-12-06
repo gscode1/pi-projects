@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Rex mode (opt-in, not yet verified on a real host): `hosts` in `pp.json` and `pp_thread_new(host)` run a thread on a remote machine through the `rex` CLI. Without `hosts`, nothing changes and Rex is not needed.
 - Thread viewer: stays under the header (thread rows hidden while open), scrolls (Up/Down, PgUp/PgDn), shows failed turns, closes with Ctrl+Q, no longer leaks its timer or runs `ps` per frame. `pp_read` of a running turn returns readable lines.
 
 ## [0.1.0]

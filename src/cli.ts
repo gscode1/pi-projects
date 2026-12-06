@@ -7,6 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writ
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DEFAULTS, isHome, loadConfig, lockHolder, paths, readJson, type Config } from "./home.ts";
+import { remote } from "./rex.ts";
 
 const HOME_DIR = ".pp";
 const EXTENSION = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./extension.ts" : "./extension.js", import.meta.url));
@@ -127,6 +128,11 @@ function main(argv: string[]): void {
       process.exit(1);
     });
     child.on("exit", (code) => process.exit(code ?? 1));
+  } else if (cmd === "remote") { // Rex mode: run on a host by the coordinator's machine (design §3.6)
+    remote(rest).catch((e: Error) => {
+      console.error(`pi-projects: ${e.message}`);
+      process.exit(1);
+    });
   } else {
     console.log(USAGE);
     process.exitCode = cmd ? 1 : 0;

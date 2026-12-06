@@ -14,6 +14,16 @@ export function tempDir(): string {
   return dir;
 }
 
+// Sets env vars for the duration of fn; they reach the agents and rex children it starts.
+export async function withEnv<T>(env: Record<string, string>, fn: () => T | Promise<T>): Promise<T> {
+  Object.assign(process.env, env);
+  try {
+    return await fn();
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+  }
+}
+
 export async function waitFor(cond: () => boolean, ms = 10000): Promise<void> {
   const until = Date.now() + ms;
   while (!cond()) {
@@ -22,11 +32,12 @@ export async function waitFor(cond: () => boolean, ms = 10000): Promise<void> {
   }
 }
 
-// A temp bin dir with the fake agent as `pi`, `claude` and `agy`, put first on PATH.
+// A temp bin dir with the fake agent as `pi`, `claude` and `agy`, and the fake `rex`, put first on PATH.
 export function fakeAgentsOnPath(): string {
   const bin = tempDir();
   const fake = fileURLToPath(new URL("./fake-agent.mjs", import.meta.url));
   for (const name of ["pi", "claude", "agy"]) symlinkSync(fake, join(bin, name));
+  symlinkSync(fileURLToPath(new URL("./fake-rex.mjs", import.meta.url)), join(bin, "rex"));
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
   return bin;
 }

@@ -67,6 +67,7 @@ pi-projects chat ~/projects/shop --model <provider>/<model>
 | `timeout` | `60` | minutes per turn; the coordinator can override it per turn |
 | `agentArgs` | `{}` | extra flags per agent, e.g. `{ "claude": ["--model", "sonnet"] }` |
 | `coordinatorExtensions` | `["builtin:codemode"]` | the extensions the coordinator's pi loads, besides pp |
+| `hosts` | none | opt-in remote hosts for threads, see [Remote hosts](#remote-hosts-rex-mode) |
 
 The home also holds `AGENTS.md` (yours), `MEMORY.md` and `memory/`, `NOW.md` (the coordinator's short list of current goals) and `threads/`. `.pi/settings.json` lists the coordinator's tools in `defaultTools`.
 
@@ -104,6 +105,28 @@ Your rules go in `.pp/AGENTS.md`, which the coordinator reads at every start. Pl
 - **Per thread:** the coordinator picks `agent`, `model` and `thinking` (low, medium or high) for each thread, and you can ask for them in chat: "use claude with opus, high thinking". A thread's choice wins over `agentArgs`.
 - **A different base or repo:** a thread can take its own `repo` and `base`; a project home outside the repo, with `--repo`, can serve several repos.
 - **A new agent:** one entry in the `agents` table in `src/agents.ts`, with `argv` (build the headless command line) and `parse` (read its output), plus its name in `AgentName` (`src/home.ts`) and in the `agent` choices of `pp_thread_new` (`src/extension.ts`).
+
+## Remote hosts (Rex mode)
+
+Optional. A thread can run on another machine reached through Rex (the `rex` CLI). Without `hosts` in `pp.json` nothing here runs and Rex is not needed. Checked on one Linux host (a container without systemd); surviving a Rex restart and use over Tailscale are not verified yet.
+
+Set up each host once:
+
+1. On the host: `rex server install`, so the Rex server starts on its own.
+2. On your machine: `rex hosts add <label> <endpoint>`, then check it with `rex hosts check`.
+3. On the host, in its login profile (`~/.zprofile`, or `~/.profile` for `bash -l`; not `~/.zshrc` or `~/.bashrc`, which Rex does not read): `node` (24.2+ as on your machine; 22.23 also worked), `pi-projects` (`npm install -g @gscode1/pi-projects`, the same version as on your machine) and the agent CLIs on `PATH`, pi at 1.8.0 (older pi has no `--session-id`). Check with `rex -S <label> run --keep-open -- sh -c 'command -v node pi-projects claude pi'`, which runs in that same login environment.
+4. On the host: log in each agent you want to use there (check with one `claude -p` or `pi -p` run: a login can look fine and still be refused by a proxy), set a git identity (`git config --global user.name` and `user.email`), and `gh auth login` (or another git credential) so threads can push.
+5. On the host: a clone of the repo, for example `git clone <url> ~/code/myapp`. In a container, put the clone and `home` on a persistent volume: worktrees go beside the clone.
+6. Once: `rex -S <label> new pp --keep-open -- true`. Every call runs in this session; it survives Rex restarts. Do not create it twice: labels may repeat.
+7. Keep the host's clock in sync (NTP); a turn is refused if the clocks differ by more than a minute.
+
+Then add the host to `pp.json` (`home` defaults to `~/.pp-remote/<repo name>`) and ask the coordinator for a thread "on studio":
+
+```json
+{ "hosts": { "studio": { "repo": "~/code/myapp", "home": "~/.pp-remote/myapp" } } }
+```
+
+The thread's worktree is on the host, beside its repo. The agent commits and pushes there: you see its work once it is pushed. Each turn's output and result are pulled every 30 s, so reports come up to 30 s late. If the host stays unreachable until 15 minutes after a turn's deadline, the turn is reported lost. Closing a thread on a host that is down closes it locally and leaves its worktree there. Remote threads show `@<host>` but no PR dot.
 
 ## Limits and known gaps
 
