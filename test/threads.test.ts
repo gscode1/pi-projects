@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
 import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus, briefPrompt } from "../src/threads.ts";
-import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
+import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
 fakeAgentsOnPath();
 
@@ -22,15 +22,6 @@ function project(cap = 3): { home: string; cfg: Config } {
   const cfg: Config = { repo, base: "main", cap, timeout: 1, agentArgs: {}, coordinatorExtensions: ["builtin:codemode"] };
   writeJson(paths.config(home), cfg);
   return { home, cfg };
-}
-
-async function withEnv<T>(env: Record<string, string>, fn: () => T | Promise<T>): Promise<T> {
-  Object.assign(process.env, env);
-  try {
-    return await fn();
-  } finally {
-    for (const k of Object.keys(env)) delete process.env[k];
-  }
 }
 
 const result = async (ref: ThreadRef, turn: number): Promise<Result> => {

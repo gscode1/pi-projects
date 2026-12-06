@@ -15,9 +15,10 @@ export const setupDone = (turnDir: string): string => join(dirname(dirname(turnD
 const CAFFEINATE = "/usr/bin/caffeinate";
 const WRAPPER = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./pp-run.ts" : "./pp-run.js", import.meta.url));
 
-// Starts the wrapper detached so it outlives the coordinator, its pane and pi.
-export function spawnWrapper(turnDir: string): number {
-  const child = spawn(process.execPath, [WRAPPER, turnDir], { detached: true, stdio: "ignore", cwd: turnDir, env: agentEnv() });
+// Starts the wrapper detached so it outlives the coordinator, its pane and pi. `prefix`: Rex mode's systemd scope.
+export function spawnWrapper(turnDir: string, prefix: string[] = []): number {
+  const [cmd, ...args] = [...prefix, process.execPath, WRAPPER, turnDir];
+  const child = spawn(cmd!, args, { detached: true, stdio: "ignore", cwd: turnDir, env: agentEnv() });
   child.on("error", () => {}); // a spawn failure leaves the turn without a pid; the sweep reports it lost
   child.unref();
   return child.pid ?? 0;

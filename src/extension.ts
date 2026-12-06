@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -14,6 +15,7 @@ import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled,
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
+import { launch, pollRemote } from "./rex.ts";
 import { holdBack, viewLines } from "./view.ts";
 
 const POLL_MS = 4000;
@@ -23,6 +25,8 @@ const MAX_ROWS = 8;
 const PR_MS = 60_000;
 const PR_RETRY_MS = 10 * 60_000;
 const READ_CHARS = 4000;
+// The package's skills/, beside src/ and dist/. Not in package.json "pi": an installed package's skills reach every pi, worker threads included.
+export const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 
 const GUIDE = `You coordinate this project for the operator: plan, delegate, track, report. Threads do the work: each is an agent (pi, claude, agy or opencode) in its own git worktree.
 Do or delegate:
@@ -110,7 +114,7 @@ export default function (pi: ExtensionAPI): void {
   function pollPrs(): void {
     if (!home || !ctx || prPoll.inFlight || prPoll.stopped || Date.now() < prPoll.next) return;
     const c = ctx;
-    const todo = listThreads(home).filter((t) => t.meta.state === "open" && t.meta.repo && t.meta.branch).map((t) => ({ id: t.meta.id, repo: t.meta.repo!, worktree: t.meta.worktree ?? t.meta.repo!, branch: t.meta.branch! }));
+    const todo = listThreads(home).filter((t) => t.meta.state === "open" && t.meta.repo && t.meta.branch && !t.meta.host).map((t) => ({ id: t.meta.id, repo: t.meta.repo!, worktree: t.meta.worktree ?? t.meta.repo!, branch: t.meta.branch! }));
     if (!todo.length) return;
     prPoll.inFlight = true;
     prPoll.next = Date.now() + PR_MS;
@@ -178,6 +182,7 @@ export default function (pi: ExtensionAPI): void {
       }
       updateStatus();
       pollPrs();
+      pollRemote(home).catch(() => {}); // a hung host must not hold up local reports
     } catch (err) {
       ctx?.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
     } finally {
@@ -211,6 +216,7 @@ export default function (pi: ExtensionAPI): void {
         repo: Type.Optional(Type.String({ description: "Defaults to pp.json repo" })),
         base: Type.Optional(Type.String({ description: "Base ref, defaults to pp.json base" })),
         worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo; not for agy or opencode (use pi or claude)" })),
+        host: Type.Optional(Type.String({ description: "Run on this pp.json hosts entry through Rex; repo is then a path on that host" })),
       }),
       async execute(_id, p) {
         needHome();
@@ -232,7 +238,9 @@ export default function (pi: ExtensionAPI): void {
       async execute(_id, p) {
         needHome();
         if (p.timeout !== undefined && !(p.timeout > 0 && p.timeout <= MAX_TIMEOUT)) throw new Error(`timeout must be 1 to ${MAX_TIMEOUT} minutes`);
-        const n = startTurn(home!, cfg(), thread(p.thread), p.message, p.timeout ? { timeout: p.timeout } : {});
+        const ref = thread(p.thread);
+        const n = startTurn(home!, cfg(), ref, p.message, p.timeout ? { timeout: p.timeout } : {});
+        if (ref.meta.host) await launch(home!, ref, n);
         return done(`${p.thread} turn ${n} running. Its report will arrive by itself.`);
       },
     });
@@ -322,6 +330,9 @@ export default function (pi: ExtensionAPI): void {
 
   // Registered at load; inert (default rendering) until session_start finds a project home.
   pi.registerToolRenderer((_name, next) => (home ? hiddenRenderers() : next()));
+
+  // Fired after session_start, so only an active coordinator gets the pp-* skills; worker pi threads run with --no-extensions.
+  pi.on("resources_discover", async () => (home ? { skillPaths: [SKILLS] } : {}));
 
   // `/pp [thread [id]]` or ctrl+q shows a thread's current or last turn, live and read-only: nothing reaches the conversation.
   async function watch(c: ExtensionContext, args = ""): Promise<void> {
