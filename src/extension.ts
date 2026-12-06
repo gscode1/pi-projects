@@ -1,7 +1,7 @@
 // The pp pi extension (design §3.2): tools, poller, settle check, project state.
 // Loaded only with `pi -e`, and inert unless the cwd is a project home.
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -16,7 +16,7 @@ import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { ago, guide, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
 import { launch, pollRemote } from "./rex.ts";
-import { changedFiles, fileLines, holdBack, viewLines } from "./view.ts";
+import { changedFiles, changeTree, fileLines, holdBack, viewLines, type Change, type Row } from "./view.ts";
 
 const POLL_MS = 4000;
 const RETRY_MS = 5 * 60_000;
@@ -329,15 +329,54 @@ export default function (pi: ExtensionAPI): void {
     if (filesOf) await view(c, "", [filesOf]);
   }
   // Newest thread first: the file the operator wants was usually just written.
-  const fileItems = (threads: ThreadRef[]) => threads.toReversed().flatMap((t) => changedFiles(t.meta, loadConfig(home!).base).map((f) => ({ value: f, label: `${t.meta.id} · ${relative(t.meta.worktree!, f)}` })));
+  const changesOf = (threads: ThreadRef[]) => threads.toReversed().flatMap((t) => changedFiles(t.meta, loadConfig(home!).base));
+  const TREE_OPEN_MAX = 30; // more changed files than this and the folders start collapsed
+  // A collapsible tree of the changed files, each tagged with its threads (* = uncommitted). Resolves with the pick, or undefined on Esc.
+  function pickChange(c: ExtensionContext, changes: Change[], title: string): Promise<Change[] | undefined> {
+    return c.ui.custom<Change[] | undefined>((tui, theme, keys, done) => {
+      const collapsed = new Set(changes.length > TREE_OPEN_MAX ? changeTree(changes, new Set()).flatMap((r) => (r.dir ? [r.dir] : [])) : []);
+      let at = 0;
+      return {
+        render(w) {
+          const rows = changeTree(changes, collapsed);
+          const h = Math.max(1, tui.terminal.rows - 2);
+          const top = Math.max(0, Math.min(at - Math.floor(h / 2), rows.length - h));
+          const line = (r: Row, i: number) => {
+            const tags = (r.changes ?? []).map((x) => `${x.thread}${x.dirty ? "*" : ""}`).join(" ");
+            const text = `${"  ".repeat(r.depth)}${r.dir ? (collapsed.has(r.dir) ? "▸ " : "▾ ") : "  "}${r.name}${r.dir ? "/" : ""}${tags ? `  ${theme.fg("dim", tags)}` : ""}`;
+            return i === at ? theme.bg("selectedBg", truncateToWidth(text, w, "…", true)) : truncateToWidth(text, w, "…", true);
+          };
+          const body = rows.slice(top, top + h).map((r, i) => line(r, top + i));
+          const bar = (l: string) => theme.bg("selectedBg", truncateToWidth(` ${l} `, w, "…", true));
+          return [bar(theme.fg("accent", theme.bold(`${title} · ${changes.length} changed`))), ...body, ...Array<string>(h - body.length).fill(" ".repeat(w)), bar(theme.fg("dim", "↑↓ move · Enter open or fold · ←→ fold · * uncommitted · Esc closes"))];
+        },
+        handleInput(d) {
+          const rows = changeTree(changes, collapsed);
+          const r = rows[at];
+          if (keys.matches(d, "tui.select.cancel") || matchesKey(d, "ctrl+q")) return done(undefined);
+          if (keys.matches(d, "tui.select.up")) at = Math.max(0, at - 1);
+          else if (keys.matches(d, "tui.select.down")) at = Math.min(rows.length - 1, at + 1);
+          else if (r?.dir && (keys.matches(d, "tui.select.confirm") || matchesKey(d, "left") || matchesKey(d, "right"))) {
+            const fold = keys.matches(d, "tui.select.confirm") ? !collapsed.has(r.dir) : matchesKey(d, "left");
+            if (fold) collapsed.add(r.dir);
+            else collapsed.delete(r.dir);
+          } else if (r?.changes && keys.matches(d, "tui.select.confirm")) return done(r.changes);
+          tui.requestRender();
+        },
+        invalidate() {},
+      };
+    }, { overlay: true, overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 } });
+  }
   async function view(c: ExtensionContext, path: string, threads = openThreads()): Promise<void> {
     if (!home || c.mode !== "tui") return c.ui.notify("pp: not active in this session", "warning");
     if (path) return void (await viewer(c, { file: resolve(home, path), title: path }));
-    const items = fileItems(threads);
-    if (!items.length) return c.ui.notify("pp: no changed files in open local threads", "warning");
-    const label = items.length === 1 ? items[0]!.label : await c.ui.select("View file", items.map((i) => i.label));
-    const item = items.find((i) => i.label === label);
-    if (item) await viewer(c, { file: item.value, title: item.label });
+    const changes = changesOf(threads);
+    if (!changes.length) return c.ui.notify("pp: no changed files in open local threads", "warning");
+    const picked = await pickChange(c, changes, threads.length === 1 ? threads[0]!.meta.id : "changed files");
+    // Several threads changed the file: the operator chooses whose version to open.
+    const label = picked && picked.length > 1 ? await c.ui.select(`${picked[0]!.rel} changed by`, picked.map((x) => x.thread)) : picked?.[0]?.thread;
+    const item = picked?.find((x) => x.thread === label);
+    if (item) await viewer(c, { file: item.file, title: `${item.thread} · ${item.rel}${item.dirty ? " *" : ""}` });
   }
   // Resolves with the thread when the operator pressed f to pick one of its files.
   function viewer(c: ExtensionContext, src: ThreadRef | { file: string; title: string }): Promise<ThreadRef | undefined> {
@@ -396,7 +435,7 @@ export default function (pi: ExtensionAPI): void {
   }
   const completions = (prefix: string) => {
     if (!home) return null;
-    if (prefix.startsWith("view ")) return fileItems(openThreads()).map((i) => ({ value: `view ${i.value}`, label: i.label })).filter((i) => i.label.includes(prefix.slice(5).trim()));
+    if (prefix.startsWith("view ")) return changesOf(openThreads()).map((i) => ({ value: `view ${i.file}`, label: `${i.thread} · ${i.rel}` })).filter((i) => i.label.includes(prefix.slice(5).trim()));
     const items = [{ value: "view", label: "view", description: "a file an open thread changed" }, ...openThreads().map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) }))];
     return items.filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix));
   };
