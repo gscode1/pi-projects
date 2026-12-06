@@ -29,6 +29,15 @@ const wake = (home: string, name: string, at: string, note: string, thread?: str
   writeJson(join(paths.wakes(home), name), { at, note, ...(thread ? { thread } : {}) });
 };
 
+test("a report within the prompt's 4000 characters arrives whole, a longer one keeps its start", () => {
+  const home = tempDir();
+  thread(home, 1, { final: `OUTCOME ${"y".repeat(3892)}` });
+  thread(home, 2, { final: `OUTCOME ${"y".repeat(4992)}` });
+  const [a, b] = claimNew(home);
+  assert.ok(a!.text.endsWith(`OUTCOME ${"y".repeat(3892)}`));
+  assert.match(b!.text, /\nOUTCOME y+…$/);
+});
+
 test("claims each result and due wake once, re-reports until handled", () => {
   const home = tempDir();
   thread(home, 1, { turns: 2, final: "x".repeat(5000) });
@@ -36,7 +45,7 @@ test("claims each result and due wake once, re-reports until handled", () => {
   wake(home, "2.json", "2999-01-01T00:00:00Z", "later");
   const first = claimNew(home);
   assert.deepEqual(first.map((r) => r.id), ["threads/t1-x/turns/1", "threads/t1-x/turns/2", "wakes/1.json"]);
-  assert.match(first[0]!.text, /^t1 turn 1 finished \(exit 0, 4 min, \$0\.50\)\.\n…x{2000}$/);
+  assert.match(first[0]!.text, /^t1 turn 1 finished \(exit 0, 4 min, \$0\.50\)\.\nx{4000}…$/);
   assert.deepEqual(claimNew(home), [], "a second poller claims nothing");
   assert.equal(unhandled(home).length, 3);
   markHandled(home, ["threads/t1-x/turns/1", "wakes/1.json"]);

@@ -13,7 +13,7 @@ export interface Report {
   text: string;
 }
 
-const FINAL_CHARS = 2000;
+const FINAL_CHARS = 4000; // the limit the thread prompt gives agents
 
 const marker = (home: string, id: string, kind: "reported" | "handled"): string =>
   id.endsWith(".json") ? join(home, `${id}.${kind}`) : join(home, id, kind);
@@ -25,8 +25,8 @@ function resultReport(home: string, threadId: string, id: string): Report | null
   const took = ago(Date.parse(r.endedAt) - Date.parse(r.startedAt));
   const cost = r.usage?.cost ? `, $${r.usage.cost.toFixed(2)}` : "";
   const how = r.error ? `failed: ${r.error}` : "finished";
-  // The summary is usually at the end of the final message.
-  const final = r.final.length > FINAL_CHARS ? `…${r.final.slice(-FINAL_CHARS)}` : r.final;
+  // Agents put the outcome first, so a cut keeps the beginning.
+  const final = r.final.length > FINAL_CHARS ? `${r.final.slice(0, FINAL_CHARS)}…` : r.final;
   return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}` };
 }
 
