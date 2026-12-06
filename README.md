@@ -1,6 +1,6 @@
 # pi-projects
 
-Projects for coding agents, in a terminal. You get one long-running [pi](https://pi.dev) chat per project, the *coordinator*. It hands goals to *threads*, each run by a coding *agent* (pi, Claude Code or agy) in its own git worktree, and tells you when they finish.
+Projects for coding agents, in a terminal. You get one long-running [pi](https://pi.dev) chat per project, the *coordinator*. It hands goals to *threads*, each run by a coding *agent* (pi, Claude Code, agy or opencode) in its own git worktree, and tells you when they finish.
 
 One entry point: you don't open a new session per feature or bug fix. Everything for the project goes through that single coordinator chat, one ongoing conversation. You say what you want; the coordinator starts a *thread* per goal, tracks its *turns*, and reports back in the same chat.
 
@@ -22,7 +22,7 @@ Status: v0.1, early. Design: [docs/design.md](https://github.com/gscode1/pi-proj
 
 - macOS or Linux (not Windows), Node 24.2+, git.
 - [pi](https://pi.dev) 1.8.0 on your `PATH`, logged in to a model provider (`/login` in pi, or an API key). Other pi versions are untested.
-- For threads, the agent CLIs you want to use, each installed and logged in: `pi`, [`claude`](https://claude.com/claude-code) (Claude Code), `agy`.
+- For threads, the agent CLIs you want to use, each installed and logged in: `pi`, [`claude`](https://claude.com/claude-code) (Claude Code), `agy`, [`opencode`](https://opencode.ai).
 - Optional: [`gh`](https://cli.github.com), logged in, for a PR and CI dot next to each thread.
 
 ## Install
@@ -71,7 +71,7 @@ pi-projects chat ~/projects/shop --model <provider>/<model>
 
 The home also holds `AGENTS.md` (yours), `MEMORY.md` and `memory/`, `NOW.md` (the coordinator's short list of current goals) and `threads/`. `.pi/settings.json` lists the coordinator's tools in `defaultTools`.
 
-The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Thread agents also run without your MCP servers and pi extensions; `agentArgs` in `pp.json` opts back in per agent. For an MCP server: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>`; agy a `--settings` JSON whose `permissions.deny` lists what stays blocked (for example `mcp(other/*)`), because it replaces the default `mcp(*)` deny.
+The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Thread agents also run without your MCP servers and pi extensions; `agentArgs` in `pp.json` opts back in per agent. For an MCP server: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>`; agy a `--settings` JSON whose `permissions.deny` lists what stays blocked (for example `mcp(other/*)`), because it replaces the default `mcp(*)` deny. opencode threads run without your global opencode config (plugins and MCP servers included); a repo's own `opencode.json` still applies.
 
 ## Customize it
 
@@ -120,13 +120,13 @@ The thread's worktree is on the host, beside its repo. The agent commits and pus
 
 ## Limits and known gaps
 
-- Agents run unattended with no sandbox. Claude may only edit inside its worktree. pi and agy are told to stay there but are not confined, and agy runs with `--dangerously-skip-permissions`. Run it on a machine and repos where that is acceptable.
+- Agents run unattended with no sandbox. Claude may only edit inside its worktree. pi, agy and opencode are told to stay there but are not confined; agy runs with `--dangerously-skip-permissions` and opencode with `--auto`. Run it on a machine and repos where that is acceptable.
 - `pp.json` can run commands (`setup`), so `chat` refuses a home that `init` did not create on this machine, for instance one that came with a clone. The same goes for a home whose `pp.json` changed since it was trusted (a pull, a merged PR). It prints the command that trusts the current `pp.json` once you have read it. Only `pp.json` is checked: review other changes to `.pp/` in pull requests as you would review code.
 - One coordinator per project home.
 - Nothing polls while the coordinator's pi is not running. Finished turns wait on disk and are reported when you start `pi-projects chat` again.
 - No notifications: you follow the coordinator in its terminal.
-- Not supported yet: opencode and Codex agents, Windows, automatic session rotation (use `/new` yourself when the chat grows), cost caps.
-- agy cannot ignore `AGENTS.md`/`GEMINI.md`, so it cannot run research threads (threads without a worktree).
+- Not supported yet: Codex agents, Windows, automatic session rotation (use `/new` yourself when the chat grows), cost caps.
+- agy and opencode cannot ignore `AGENTS.md`, so they cannot run research threads (threads without a worktree). opencode's `thinking` is a model variant (`<model>#high`), so it needs a `model`.
 
 ## Releasing
 

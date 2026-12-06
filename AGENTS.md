@@ -2,15 +2,15 @@
 
 ## Project
 
-pi-projects: one person, one *project*, one long-running coordinator chat. The coordinator is an ordinary interactive pi 1.8.0 session (usually in a Rex pane) with the `pp` extension loaded. It delegates goals to *threads*. A thread is a goal worked on by a coding *agent* (pi, Claude Code or agy; opencode later) with its own session id and git worktree. Each *turn* is one detached headless CLI run that resumes the agent's own session, writes `result.json` and exits. The extension polls for finished turns and due wakes and wakes the coordinator. There is no daemon and no database; the project home is plain files. Stack: TypeScript (Node). License: MIT.
+pi-projects: one person, one *project*, one long-running coordinator chat. The coordinator is an ordinary interactive pi 1.8.0 session (usually in a Rex pane) with the `pp` extension loaded. It delegates goals to *threads*. A thread is a goal worked on by a coding *agent* (pi, Claude Code, agy or opencode) with its own session id and git worktree. Each *turn* is one detached headless CLI run that resumes the agent's own session, writes `result.json` and exits. The extension polls for finished turns and due wakes and wakes the coordinator. There is no daemon and no database; the project home is plain files. Stack: TypeScript (Node). License: MIT.
 
-Status: built and in use: pi, claude and agy agents; opencode not yet. `docs/design.md` is the one design page; read it first. Use its terms in code (project home, coordinator, thread, turn, agent, wake, `pp.json`, `pp-run`). Do not invent synonyms.
+Status: built and in use: pi, claude, agy and opencode agents. `docs/design.md` is the one design page; read it first. Use its terms in code (project home, coordinator, thread, turn, agent, wake, `pp.json`, `pp-run`). Do not invent synonyms.
 
 The previous attempt is `gscode1/pi-projects-old`. It is a reference for ideas and wording only. Do not copy its architecture (`projectd`, the SQLite store, RPC children, cards) or its process.
 
 ## Keep it small
 
-- Size budget: about 2,150 lines of source and about 1,250 lines of tests (`docs/design.md` §6). Exceeding it needs an explicit operator decision.
+- Size budget: about 2,250 lines of source and about 1,300 lines of tests (`docs/design.md` §6). Exceeding it needs an explicit operator decision.
 - Only the guarantees in `docs/design.md` §4 are enforced in code. Everything else is prompt guidance in the coordinator's `AGENTS.md` and the extension's system-prompt addition. Before adding a code-enforced rule, a state, a file format or a tool, ask whether a sentence of guidance would do.
 - One design page and a short decision list at its end (§8). No separate decision log, no multi-round adversarial reviews.
 - No abstraction with only one implementation. Agent adapters are a plain table, one entry per agent.

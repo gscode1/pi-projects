@@ -37,3 +37,12 @@ test("agy: deltas joined per step, a tool step shown once, stderr and an error r
   );
   assert.deepEqual(viewLines("agy", out), ["npm warn x", "hello [2J", "→ run_command ls", "✗ quota"]);
 });
+
+test("opencode: text parts, tool calls, a failed tool and an error event", { timeout: 5000 }, () => {
+  const out = jsonl(
+    { type: "text", part: { text: "Checking." } },
+    { type: "tool_use", part: { tool: "bash", state: { status: "error", input: { command: "ls" }, error: "denied" } } },
+    { type: "error", error: { message: "quota" } },
+  );
+  assert.deepEqual(viewLines("opencode", out), ["Checking.", "→ bash ls", "✗ denied", "✗ quota"]);
+});

@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agents, claudeSessionExists } from "../src/agents.ts";
+import { agents, claudeSessionExists, newSessionId } from "../src/agents.ts";
 import { fixture, tempDir } from "./helpers.ts";
 
-const parse = (agent: "pi" | "claude" | "agy", name: string) => agents[agent].parse(readFileSync(fixture(name), "utf8"));
+const parse = (agent: "pi" | "claude" | "agy" | "opencode", name: string) => agents[agent].parse(readFileSync(fixture(name), "utf8"));
 
 test("pi: final text, usage and a model error despite exit 0", () => {
   const ok = parse("pi", "pi-ok");
@@ -75,4 +75,23 @@ test("agy: answer, error and the id of a killed run", () => {
   assert.match(parse("agy", "agy-error").error ?? "", /not found/);
   const killed = parse("agy", "agy-killed");
   assert.deepEqual([killed.completed, killed.sessionId], [false, "c0ffee-2"]);
+});
+
+test("opencode: env first, thinking as the model variant, a ses_ id, the prompt after --", () => {
+  const a = agents.opencode.argv({ sessionId: "ses_1", prompt: "-x", model: "p/m", thinking: "high", extra: ["--agent", "build"] });
+  assert.deepEqual(a.slice(0, 4), ["env", "OPENCODE_CONFIG_DIR=/var/empty", "OPENCODE_DISABLE_FILEWATCHER=1", "opencode"]);
+  assert.deepEqual(a.slice(-8), ["--agent", "build", "--model", "p/m#high", "--session", "ses_1", "--", " -x"]);
+  assert.match(newSessionId("opencode"), /^ses_[0-9a-f]{32}$/);
+  assert.equal(newSessionId("agy"), "");
+});
+
+// Real output of an anthropic/claude-haiku-5-5 turn (two tool calls, then the answer) and of the free-limit error.
+test("opencode: last step's text, summed usage, an error event, and a run killed mid-step", () => {
+  const ok = parse("opencode", "opencode-ok");
+  assert.deepEqual([ok.final, ok.error, ok.completed, ok.usage?.input, ok.usage?.output], ["done-1", null, true, 29211, 141]);
+  assert.ok((ok.usage?.cost ?? 0) > 0.0014);
+  const bad = parse("opencode", "opencode-error");
+  assert.deepEqual([bad.completed, bad.error], [true, "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."]);
+  const killed = agents.opencode.parse(readFileSync(fixture("opencode-ok"), "utf8").split("\n").slice(0, 6).join("\n"));
+  assert.deepEqual([killed.completed, killed.final], [false, "done-1"]);
 });

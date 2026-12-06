@@ -41,6 +41,12 @@ export function viewLines(agent: AgentName, out: string): string[] {
         if (c.type === "tool_result" && c.is_error) items.push(failed(Array.isArray(c.content) ? texts(c.content).join(" ") : c.content));
       }
       if (e.type === "result" && e.is_error) items.push(failed(`${e.subtype}: ${e.result ?? ""}`));
+    } else if (agent === "opencode") {
+      const p = (e.part ?? {}) as Json;
+      const s = (p.state ?? {}) as Json;
+      if (e.type === "text") items.push(String(p.text));
+      if (e.type === "tool_use") items.push(tool(p.tool, s.input), ...(s.status === "error" ? [failed(s.error)] : []));
+      if (e.type === "error") items.push(failed((e.error as Json | undefined)?.message ?? "opencode error"));
     } else {
       const s = e.step_update as Json | undefined;
       // agy streams a response in deltas and repeats a tool step per state change.
