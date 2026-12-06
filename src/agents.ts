@@ -101,7 +101,7 @@ export const agents: Record<AgentName, Adapter> = {
       "claude", "-p", "--output-format", "stream-json", "--verbose",
       "--strict-mcp-config", "--setting-sources", "project,local",
       "--permission-mode", "dontAsk",
-      "--allowedTools", "Bash,Edit(./**),Write(./**)",
+      "--allowedTools", "Bash,Read,Grep,Glob,Edit(./**),Write(./**)",
       "--disallowedTools", CLAUDE_TOOLS_DENIED,
       ...o.extra,
       ...(o.model ? ["--model", o.model] : []),
