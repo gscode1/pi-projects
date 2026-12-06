@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension, { parseAt } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
@@ -51,6 +51,23 @@ test("inert without the init trust marker", async () => {
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
   assert.deepEqual(pi.tools, []);
+});
+
+test("only an active coordinator gets the pp skills, each with a name and description pi accepts", async () => {
+  const pi = fakePi();
+  const [inert, home] = [tempDir(), tempDir()];
+  await pi.emit("session_start", { reason: "startup" }, inert);
+  assert.deepEqual(await pi.emit("resources_discover", { reason: "startup" }, inert), {});
+  writeJson(paths.config(home), { repo: home });
+  trust(home);
+  await pi.emit("session_start", { reason: "startup" }, home);
+  const dir = ((await pi.emit("resources_discover", { reason: "startup" }, home)) as { skillPaths: string[] }).skillPaths[0]!;
+  // pi's own loader: a malformed frontmatter (a bare ": " in the description) is dropped without an error at runtime.
+  const { skills, diagnostics } = loadSkillsFromDir({ dir, source: "test" });
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(skills.map((s) => s.name).sort(), readdirSync(dir).sort());
+  assert.ok(skills.some((s) => s.name === "pp-host-setup") && skills.every((s) => s.name.startsWith("pp-") && s.description)); // pp-: the operator's own skills load first and win a name clash
+  await pi.emit("session_shutdown", {}, "");
 });
 
 test("re-reports unhandled results at start, marks them handled, nudges once", async () => {
