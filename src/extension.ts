@@ -156,6 +156,11 @@ export default function (pi: ExtensionAPI): void {
       sweepErrors.clear();
       await sweepLost(home, Date.now(), (dir, err) => sweepErrors.set(dir, err.message));
       if (ctx !== c) return; // the session shut down or restarted during the await
+      // Esc clears pi's queue, dropping a queued report with no settle event: resend what never reached the session.
+      if (open.size && ctx.isIdle()) {
+        const inSession = new Set(ctx.sessionManager.getBranch().flatMap((e) => (e.type === "custom_message" && e.customType === "pp-report" ? reportIds(e.details) : [])));
+        report([...open.values()].filter((r) => !inSession.has(r.id)));
+      }
       report(claimNew(home));
       if (retry.failed && open.size && Date.now() >= retry.next && retry.count < MAX_RETRIES && ctx.isIdle()) {
         retry.count++;
