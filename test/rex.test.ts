@@ -1,0 +1,112 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { paths, readJson, writeJson, type Config, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
+import { closeThread, newThread, startTurn, stopThread, threadStatus } from "../src/threads.ts";
+import { launch, pollRemote } from "../src/rex.ts";
+import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
+
+fakeAgentsOnPath();
+const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+
+// Host h1 is a temp dir (its $HOME) with the repo at ~/code; the turn timeout is long, so only the grace test reaches it.
+function project(): { home: string; cfg: Config; host: string; mirror: (ref: ThreadRef) => string } {
+  process.env.FAKE_REX_HOSTS = tempDir();
+  const host = join(process.env.FAKE_REX_HOSTS, "h1");
+  const repo = join(host, "code");
+  mkdirSync(repo, { recursive: true });
+  for (const a of [["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "init"]]) execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo });
+  const home = tempDir();
+  const cfg: Config = { repo: home, base: "main", cap: 5, timeout: 600, agentArgs: {}, coordinatorExtensions: [], hosts: { h1: { repo: "~/code" } } };
+  writeJson(paths.config(home), cfg);
+  return { home, cfg, host, mirror: (ref) => join(host, ".pp-remote", basename(home), relative(home, ref.dir)) };
+}
+
+let clock = Date.now(); // each poll is 30 s later, so the per-host cadence lets it through
+const result = (ref: ThreadRef, n = 1) => readJson<Result>(paths.result(paths.turn(ref.dir, n)));
+async function pulled(home: string, ref: ThreadRef, n = 1): Promise<Result> {
+  for (let i = 0; i < 100 && !result(ref, n); i++) await pollRemote(home, (clock += 30_000)).then(() => new Promise((r) => setTimeout(r, 100)));
+  return result(ref, n)!;
+}
+const newOn = (home: string, cfg: Config, env: Record<string, string>, agent: "pi" | "claude" = "pi") =>
+  withEnv(env, async () => (await newThread(home, cfg, { title: "r", agent, brief: "b", host: "h1" })).ref);
+
+test("a host thread: worktree on the host, results pulled, claude resumed there, close", async () => {
+  const { home, cfg, host } = project();
+  const env = { FAKE_FIXTURE: fixture("claude-ok"), FAKE_ARGV: join(tempDir(), "argv") };
+  const ref = await newOn(home, cfg, env, "claude");
+  assert.equal(ref.meta.worktree, "~/worktrees/code-t1-r");
+  assert.ok(existsSync(join(host, "worktrees", "code-t1-r", ".git")));
+  assert.equal(threadStatus(ref).state, "running");
+  assert.equal((await pulled(home, ref)).final, "HERON-4");
+  mkdirSync(join(host, ".claude", "projects", "p"), { recursive: true });
+  writeFileSync(join(host, ".claude", "projects", "p", `${ref.meta.sessionId}.jsonl`), "");
+  await withEnv(env, () => launch(home, ref, startTurn(home, cfg, ref, "next")));
+  await pulled(home, ref, 2);
+  const runs = readFileSync(env.FAKE_ARGV, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
+  assert.ok(runs[0]!.includes("--session-id") && runs[1]!.includes("--resume"));
+  assert.match(readFileSync(paths.prompt(paths.turn(ref.dir, 1)), "utf8"), /on host h1 in a git worktree[\s\S]*push it at the end of every turn/);
+  writeFileSync(join(host, "worktrees", "code-t1-r", "wip"), "");
+  assert.match(await closeThread(ref), /^t1 closed; host h1: .*uncommitted changes/);
+  const clean = await newOn(home, cfg, { FAKE_FIXTURE: fixture("pi-ok") });
+  await pulled(home, clean);
+  assert.match(await closeThread(clean), /^t2 closed; worktree removed on h1/);
+  assert.ok(!existsSync(join(host, "worktrees", "code-t2-r")));
+  assert.deepEqual(readdirSync(join(host, ".blocks")), [], "no failed block left open");
+});
+
+test("a definite launch failure rolls back both sides; after a dropped connection the turn is kept and never started twice", async () => {
+  const { home, cfg, host, mirror } = project();
+  await assert.rejects(newThread(home, { ...cfg, hosts: { h1: { repo: "~/nope" } } }, { title: "x", agent: "pi", brief: "b", host: "h1" }), /host h1: pi-projects: /);
+  assert.deepEqual([readdirSync(paths.threads(home)), readdirSync(join(host, ".blocks"))], [[".ids"], []]);
+  assert.ok(!existsSync(join(host, ".pp-remote", basename(home), "threads", "t1-x", "turns", "1")));
+  const ref = await newOn(home, cfg, { FAKE_REX_DROP: "launch", FAKE_FIXTURE: fixture("pi-ok") });
+  assert.equal(threadStatus(ref).state, "running");
+  assert.equal((await pulled(home, ref)).final, "PELICAN-7");
+  const hostOp = (dir: string, now: number) => spawnSync(process.execPath, [cli, "remote", "launch", dir, String(now), "main"], { env: { ...process.env, HOME: host }, encoding: "utf8" });
+  assert.match(hostOp(join(mirror(ref), "turns", "1"), Date.now()).stderr, /t2 turn 1 was already started/);
+  mkdirSync(join(mirror(ref), "turns", "9"));
+  assert.match(hostOp(join(mirror(ref), "turns", "9"), Date.now() - 120_000).stderr, /clock differs/);
+  assert.ok(!existsSync(join(mirror(ref), "turns", "9")));
+});
+
+test("stop, a dead host wrapper, a host down past the grace, a hung host, and no rex call without hosts", async () => {
+  const { home, cfg, host, mirror } = project();
+  const slow = { FAKE_SLEEP_MS: "60000" };
+  const [a, b] = [await newOn(home, cfg, slow), await newOn(home, cfg, slow)];
+  const pid = (ref: ThreadRef) => readJson<PidFile>(paths.pid(join(mirror(ref), "turns", "1")));
+  await waitFor(() => pid(a)?.agent !== undefined && pid(b)?.agent !== undefined);
+  assert.match(await stopThread(a), /^t1 stopped on h1/);
+  assert.equal((await pulled(home, a)).error, "stopped by the coordinator");
+  process.kill(pid(b)!.wrapper, "SIGKILL"); // the host sweep finds it lost once its agent is gone too
+  process.kill(-pid(b)!.agent!, "SIGKILL");
+  assert.match((await pulled(home, b)).error ?? "", /^lost: the wrapper died/);
+  const c = await newOn(home, cfg, { FAKE_SLEEP_MS: "1500", FAKE_FIXTURE: fixture("pi-ok") });
+  const deadline = readJson<RunSpec>(paths.run(paths.turn(c.dir, 1)))!.deadline;
+  await withEnv({ FAKE_REX_DOWN: "1" }, () => pollRemote(home, deadline + 16 * 60_000));
+  assert.match(result(c)!.error ?? "", /no result from host h1/);
+  await waitFor(() => existsSync(join(mirror(c), "turns", "1", "result.json")));
+  await pollRemote(home, (clock += 3_600_000));
+  assert.match(result(c)!.error ?? "", /no result from host h1/, "a late remote result does not replace it");
+  const d = await newOn(home, cfg, slow);
+  process.env.FAKE_REX_HANG = "1500";
+  const hung = pollRemote(home, (clock += 60_000));
+  await new Promise((r) => setTimeout(r, 200)); // the hung rex call has started
+  delete process.env.FAKE_REX_HANG;
+  const t = Date.now();
+  await pollRemote(home, (clock += 60_000)); // the host is busy: nothing queues behind the hung call
+  assert.ok(Date.now() - t < 1000);
+  await hung;
+  await stopThread(d);
+  const [local, log] = [tempDir(), join(tempDir(), "log")];
+  writeJson(paths.config(local), { ...cfg, hosts: undefined });
+  await withEnv({ FAKE_REX_LOG: log }, async () => {
+    const { ref } = await newThread(local, cfg, { title: "l", agent: "pi", brief: "b", worktree: false });
+    await waitFor(() => threadStatus(ref).state === "done");
+    await Promise.all([pollRemote(local, (clock += 60_000)), closeThread(ref)]);
+  });
+  assert.ok(!existsSync(log), "without hosts, rex is never called");
+});

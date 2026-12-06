@@ -12,6 +12,7 @@ import {
 } from "./home.ts";
 import { isSameProcess, killTree, agentEnv } from "./proc.ts";
 import { finish, setupDone, spawnWrapper } from "./pp-run.ts";
+import { closeRemote, launch, stopRemote } from "./rex.ts";
 
 export type TurnState = "running" | "done" | "lost";
 
@@ -28,7 +29,7 @@ async function git(cwd: string, args: string[]): Promise<string> {
 // Parallel `worktree add` calls can collide on .git/config's lock; one retry is enough.
 // A failed add can leave its branch behind; it is deleted only if this call created it.
 // --no-track: a branch tracking origin/main makes `git push` fail and hints at pushing to main.
-async function addWorktree(repo: string, branch: string, worktree: string, base: string): Promise<void> {
+export async function addWorktree(repo: string, branch: string, worktree: string, base: string): Promise<void> {
   const remote = /^([^/]+)\//.exec(base)?.[1];
   if (remote) await git(repo, ["fetch", "-q", remote]).catch(() => {}); // offline: a stale base is better than no thread
   const args = ["worktree", "add", "-q", "--no-track", "-b", branch, worktree, base];
@@ -51,6 +52,8 @@ async function addWorktree(repo: string, branch: string, worktree: string, base:
 
 export function turnState(turnDir: string, now = Date.now()): TurnState {
   if (existsSync(paths.result(turnDir))) return "done";
+  // A remote turn's processes are on its host; the remote poll pulls its result (rex.ts).
+  if (readJson<ThreadMeta>(paths.meta(dirname(dirname(turnDir))))?.host) return "running";
   const pid = readJson<PidFile>(paths.pid(turnDir));
   if (!pid) return now - statSync(turnDir).mtimeMs < START_GRACE_MS ? "running" : "lost";
   if (isSameProcess(pid.wrapper, pid.wrapperStart)) return "running";
@@ -103,7 +106,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
       ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
     };
     writeJson(paths.run(dir), spec);
-    spawnWrapper(dir);
+    if (!meta.host) spawnWrapper(dir); // a remote turn is launched by the caller (rex.ts launch), which is async
   } catch (err) {
     rmSync(dir, { recursive: true, force: true });
     throw err;
@@ -120,13 +123,17 @@ export interface NewThread {
   repo?: string;
   base?: string;
   worktree?: boolean;
+  host?: string;
 }
 
 const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "thread";
 
 export function briefPrompt(meta: ThreadMeta, brief: string): string {
+  const push = meta.host
+    ? "Commit your work on this branch and push it at the end of every turn with `git push -u origin HEAD`: the coordinator sees only pushed work. Open a PR only if the brief says so."
+    : "Commit your work on this branch; push or open a PR only if the brief says so; push with `git push -u origin HEAD`.";
   const where = meta.worktree
-    ? `You work in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. Commit your work on this branch; push or open a PR only if the brief says so; push with \`git push -u origin HEAD\`. A \`.pp\` folder in it is a stale copy of the coordinator's project home: do not edit or commit it.`
+    ? `You work ${meta.host ? `on host ${meta.host} ` : ""}in a git worktree of ${meta.repo} on branch ${meta.branch}. Stay in it. ${push} A \`.pp\` folder in it is a stale copy of the coordinator's project home: do not edit or commit it.`
     : "You work in a scratch folder, not a code repository. Git commands here would act on the operator's main checkout: never run commit -a, stash, reset --hard, checkout or clean.";
   return [
     `You are the agent on thread ${meta.id} ("${meta.title}"), started by a coordinator agent. You run headless: nobody can answer a question during a turn, so decide sensibly or stop and ask in your summary.`,
@@ -143,6 +150,9 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
   if (o.agent === "agy" && o.worktree === false) throw new Error("agy has no switch to ignore context files, so it cannot be a research thread (worktree: false); use pi or claude");
   if (o.thinking && !(THINKING as readonly string[]).includes(o.thinking)) throw new Error(`thinking ${JSON.stringify(o.thinking)} is not valid; use ${THINKING.join(", ")}`);
+  const onHost = o.host === undefined ? undefined : cfg.hosts?.[o.host];
+  if (o.host !== undefined && !onHost) throw new Error(`unknown host ${JSON.stringify(o.host)}; pp.json hosts has ${Object.keys(cfg.hosts ?? {}).join(", ") || "none"}`);
+  if (onHost && o.worktree === false) throw new Error("a thread on a host needs a worktree");
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   // base comes from a tool argument: a leading "-" would be read as a git option.
   const base = o.base ?? cfg.base;
@@ -158,13 +168,14 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   const slug = slugify(o.title);
   const dir = join(paths.threads(home), `${id}-${slug}`);
   mkdirSync(dir);
-  const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), ...(o.thinking ? { thinking: o.thinking as Thinking } : {}), sessionId: o.agent === "agy" ? "" : newSessionId(), state: "open", created: new Date().toISOString() };
+  const meta: ThreadMeta = { id, title: o.title, agent: o.agent, ...(o.model ? { model: o.model } : {}), ...(o.thinking ? { thinking: o.thinking as Thinking } : {}), ...(o.host ? { host: o.host } : {}), sessionId: o.agent === "agy" ? "" : newSessionId(), state: "open", created: new Date().toISOString() };
   if (o.worktree !== false) {
-    const repo = resolve(home, o.repo ?? cfg.repo);
+    // A host path stays as written (~ included): the host creates the worktree and expands ~ itself.
+    const repo = onHost ? o.repo ?? onHost.repo : resolve(home, o.repo ?? cfg.repo);
     const worktree = join(dirname(repo), "worktrees", `${basename(repo)}-${id}-${slug}`);
     const branch = `pp/${id}-${slug}`;
     try {
-      await addWorktree(repo, branch, worktree, base);
+      if (!onHost) await addWorktree(repo, branch, worktree, base);
     } catch (err) {
       rmSync(dir, { recursive: true, force: true });
       throw new Error(`git worktree add failed: ${(err as { stderr?: string }).stderr?.trim() || (err as Error).message}`);
@@ -176,10 +187,11 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
     writeFileSync(paths.brief(dir), o.brief);
     const ref = { dir, meta };
     const turn = startTurn(home, cfg, ref, briefPrompt(meta, o.brief), {});
+    if (meta.host) await launch(home, ref, turn, base);
     return { ref, turn };
   } catch (err) {
     // No orphan thread dir or worktree for a thread that never started.
-    if (meta.worktree && meta.repo) {
+    if (meta.worktree && meta.repo && !meta.host) {
       await git(meta.repo, ["worktree", "remove", "--force", meta.worktree]).catch(() => {});
       await git(meta.repo, ["branch", "-D", meta.branch!]).catch(() => {});
     }
@@ -191,6 +203,7 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
 export async function stopThread(ref: ThreadRef): Promise<string> {
   const { turn, state } = threadStatus(ref);
   if (state !== "running") return `${ref.meta.id} has no running turn`;
+  if (ref.meta.host) return stopRemote(ref);
   const dir = paths.turn(ref.dir, turn);
   const pid = readJson<PidFile>(paths.pid(dir));
   if (!pid?.agent) return `${ref.meta.id} turn ${turn} is still starting; try again in a few seconds`;
@@ -205,6 +218,7 @@ export async function closeThread(ref: ThreadRef): Promise<string> {
   if (threadStatus(ref).state === "running") throw new Error(`${meta.id} has a running turn; pp_stop it first`);
   // Closed before the first await: startTurn then refuses a parallel pp_send, whose turn would lose its worktree.
   writeJson(paths.meta(ref.dir), { ...meta, state: "closed" });
+  if (meta.host) return `${meta.id} closed; ${await closeRemote(ref)}`;
   let note = "no worktree";
   if (meta.worktree && meta.repo && existsSync(meta.worktree)) {
     try {
@@ -227,6 +241,7 @@ export async function closeThread(ref: ThreadRef): Promise<string> {
 export async function sweepLost(home: string, now = Date.now(), onError: (turnDir: string, err: Error) => void = () => {}): Promise<string[]> {
   const written: string[] = [];
   for (const ref of listThreads(home)) {
+    if (ref.meta.host) continue; // its host sweeps it (rex.ts)
     // Every turn, not only the last: a pp_send before the first sweep adds a newer turn on top of a lost one.
     for (const turn of listTurns(ref.dir)) {
       const dir = paths.turn(ref.dir, turn);

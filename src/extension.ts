@@ -14,6 +14,7 @@ import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled,
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { ago, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
+import { launch, pollRemote } from "./rex.ts";
 import { holdBack, viewLines } from "./view.ts";
 
 const POLL_MS = 4000;
@@ -110,7 +111,7 @@ export default function (pi: ExtensionAPI): void {
   function pollPrs(): void {
     if (!home || !ctx || prPoll.inFlight || prPoll.stopped || Date.now() < prPoll.next) return;
     const c = ctx;
-    const todo = listThreads(home).filter((t) => t.meta.state === "open" && t.meta.repo && t.meta.branch).map((t) => ({ id: t.meta.id, repo: t.meta.repo!, worktree: t.meta.worktree ?? t.meta.repo!, branch: t.meta.branch! }));
+    const todo = listThreads(home).filter((t) => t.meta.state === "open" && t.meta.repo && t.meta.branch && !t.meta.host).map((t) => ({ id: t.meta.id, repo: t.meta.repo!, worktree: t.meta.worktree ?? t.meta.repo!, branch: t.meta.branch! }));
     if (!todo.length) return;
     prPoll.inFlight = true;
     prPoll.next = Date.now() + PR_MS;
@@ -178,6 +179,7 @@ export default function (pi: ExtensionAPI): void {
       }
       updateStatus();
       pollPrs();
+      pollRemote(home).catch(() => {}); // a hung host must not hold up local reports
     } catch (err) {
       ctx?.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
     } finally {
@@ -211,6 +213,7 @@ export default function (pi: ExtensionAPI): void {
         repo: Type.Optional(Type.String({ description: "Defaults to pp.json repo" })),
         base: Type.Optional(Type.String({ description: "Base ref, defaults to pp.json base" })),
         worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo; not for agy (use pi or claude)" })),
+        host: Type.Optional(Type.String({ description: "Run on this pp.json hosts entry through Rex; repo is then a path on that host" })),
       }),
       async execute(_id, p) {
         needHome();
@@ -232,7 +235,9 @@ export default function (pi: ExtensionAPI): void {
       async execute(_id, p) {
         needHome();
         if (p.timeout !== undefined && !(p.timeout > 0 && p.timeout <= MAX_TIMEOUT)) throw new Error(`timeout must be 1 to ${MAX_TIMEOUT} minutes`);
-        const n = startTurn(home!, cfg(), thread(p.thread), p.message, p.timeout ? { timeout: p.timeout } : {});
+        const ref = thread(p.thread);
+        const n = startTurn(home!, cfg(), ref, p.message, p.timeout ? { timeout: p.timeout } : {});
+        if (ref.meta.host) await launch(home!, ref, n);
         return done(`${p.thread} turn ${n} running. Its report will arrive by itself.`);
       },
     });
