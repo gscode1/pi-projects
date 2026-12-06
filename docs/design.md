@@ -203,7 +203,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 2,460 lines of source, including the copied helpers, and about 1,510 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 2,490 lines of source, including the copied helpers, and about 1,540 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -268,3 +268,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 32. Budgets raised to about 2,450 lines of source and about 1,450 of tests (operator, 2026-12-06). The growth came from the five review fixes: fail reasons, the report cap, the `pp.json` trust notice, the pi version warning and the `init` base check (default `origin/HEAD`'s branch, verified with `git rev-parse`, refused with a hint otherwise).
 33. `pp_wake` takes an optional `command` (#208): it runs in the background and wakes the coordinator as soon as it exits, `at` being the latest time; the guide forbids any bash call over about 20 s. No new tool, file format, state or report kind (proposal: t130). A cap on bash in code was not added. Source 2,424 lines; test budget raised from about 1,450 to about 1,470 (operator, 2026-12-06).
 34. The bug-hunt fixes (#212-#219: trust list only in a real `.git` dir, viewer read guard, Esc-dropped report resend, brief on a fresh session, removed Rex host, stop/deadline cause, PR polling on a missing repo, submodule checkout) put source at 2,449 lines and tests at 1,506; budgets raised to about 2,460 and 1,510 (operator, 2026-12-06).
+35. Bug hunt 2 fixes (#230-#236: every finished turn is reported even with a bad result.json or marker, pp tools refuse a pp.json changed after trust, setup runs in a subshell, pp_stop settles a remote turn its host never received, a command wake is limited to 24 days, init refuses a non-plain base, a thread keeps its own base) put source at 2,483 lines and tests at 1,535; budgets raised to about 2,490 and 1,540 (operator, 2026-12-06).
