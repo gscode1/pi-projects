@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.3.0]
+
+- A failed turn says why: the reason is in `result.error` and the wrapper's output is kept in `wrapper.log`.
+- A thread report keeps its first 4000 characters.
+- An untrusted `pp.json` shows a notice in the chat; `pi-projects trust` trusts it.
+- The chat warns when pi is not 1.8.x.
+- `pi-projects init` checks the base branch and defaults it from `origin/HEAD`.
+- Fixes: flaky sweep test.
+- Size budget raised.
+
 ## [0.2.0]
 
 - opencode and Codex as thread agents, next to pi, Claude Code and agy.
