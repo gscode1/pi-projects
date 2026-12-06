@@ -240,6 +240,7 @@ test("agy: the conversation id from init is kept even when the first turn is kil
   const { home, cfg } = project();
   const argvLog = join(tempDir(), "argv");
   await assert.rejects(() => newThread(home, cfg, { title: "r", agent: "agy", brief: "b", worktree: false }), /use pi or claude/);
+  await assert.rejects(() => newThread(home, cfg, { title: "r", agent: "opencode", brief: "b", worktree: false }), /^Error: opencode has no switch/);
   await assert.rejects(() => newThread(home, cfg, { title: "r", agent: "codex", brief: "b", worktree: false }), /^Error: codex has no switch/);
   const { ref } = await withEnv({ FAKE_FIXTURE: fixture("agy-killed"), FAKE_SLEEP_MS: "60000", FAKE_ARGV: argvLog }, async () => {
     const t = await newThread(home, cfg, { title: "a", agent: "agy", brief: "b" });

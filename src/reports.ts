@@ -9,6 +9,7 @@ import { ago } from "./state.ts";
 export interface Report {
   id: string;
   thread?: string;
+  failed?: boolean;
   text: string;
 }
 
@@ -26,7 +27,7 @@ function resultReport(home: string, threadId: string, id: string): Report | null
   const how = r.error ? `failed: ${r.error}` : "finished";
   // The summary is usually at the end of the final message.
   const final = r.final.length > FINAL_CHARS ? `…${r.final.slice(-FINAL_CHARS)}` : r.final;
-  return { id, thread: threadId, text: `${threadId} turn ${turn} ${how} (${r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}` };
+  return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}` };
 }
 
 function wakeReport(home: string, id: string): Report | null {

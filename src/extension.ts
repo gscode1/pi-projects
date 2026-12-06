@@ -8,7 +8,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { agentLabel, footerLines } from "./footer.ts";
-import { hiddenRenderers } from "./compact.ts";
+import { hiddenRenderers, runMarker } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
@@ -28,7 +28,7 @@ const READ_CHARS = 4000;
 // The package's skills/, beside src/ and dist/. Not in package.json "pi": an installed package's skills reach every pi, worker threads included.
 export const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 
-const GUIDE = `You coordinate this project for the operator: plan, delegate, track, report. Threads do the work: each is an agent (pi, claude, agy or codex) in its own git worktree.
+const GUIDE = `You coordinate this project for the operator: plan, delegate, track, report. Threads do the work: each is an agent (pi, claude, agy, opencode or codex) in its own git worktree.
 Do or delegate:
 - Do it yourself only when it is quick: status, a lookup of one or two tool calls, NOW.md and MEMORY.md, a short draft. Everything else goes to a thread, including code, reviews, debugging, research and reading diffs or logs.
 - Start a thread with pp_thread_new. Brief like a peer: goal and why, constraints, what is known or ruled out, and one line "Done means: ...". Thread agents end with a short report (outcome first, under 4k characters); ask for findings in a file when they are long. One thread per independent goal.
@@ -96,9 +96,11 @@ export default function (pi: ExtensionAPI): void {
   };
 
   // Never awaited: an idle sendMessage waits for the whole run and can throw.
-  function send(customType: string, content: string, ids: string[] = []): void {
+  // Shown as one dim marker line (runMarker); the label is fixed at send time, so it survives the thread.
+  function send(customType: string, content: string, kind: string, list: Report[], ids: string[] = []): void {
     try {
-      Promise.resolve(pi.sendMessage({ customType, content, display: false, details: { ids } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
+      const titles = [...new Set(list.map((r) => r.thread && (oneLine(findThread(home!, r.thread)?.meta.title) || r.thread)).filter(Boolean))];
+      Promise.resolve(pi.sendMessage({ customType, content, display: true, details: { ids, label: [kind, ...titles].join(" · ") } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
     } catch {
       // reported again at the next session start
     }
@@ -107,7 +109,8 @@ export default function (pi: ExtensionAPI): void {
   function report(list: Report[]): void {
     if (!list.length || !home) return;
     for (const r of list) open.set(r.id, r);
-    send("pp-report", formatBatch(list, threadLines(home)), list.map((r) => r.id));
+    const kind = list.some((r) => r.failed) ? "failed" : list.every((r) => r.id.endsWith(".json")) ? "wake" : "report";
+    send("pp-report", formatBatch(list, threadLines(home)), kind, list, list.map((r) => r.id));
   }
 
   // Fire and forget from tick(): one gh call per repo, any failure shows nothing (design §3.2).
@@ -178,7 +181,7 @@ export default function (pi: ExtensionAPI): void {
       if (retry.failed && open.size && Date.now() >= retry.next && retry.count < MAX_RETRIES && ctx.isIdle()) {
         retry.count++;
         retry.next = Date.now() + RETRY_MS;
-        send("pp-retry", "The last run failed before it handled the reports above. Handle them now.");
+        send("pp-retry", "The last run failed before it handled the reports above. Handle them now.", "retry", [...open.values()]);
       }
       updateStatus();
       pollPrs();
@@ -209,13 +212,13 @@ export default function (pi: ExtensionAPI): void {
       description: "Create a thread: an agent in its own git worktree (or none for research), and start its first turn with the brief. The report arrives by itself.",
       parameters: Type.Object({
         title: Type.String(),
-        agent: Type.Union([Type.Literal("pi"), Type.Literal("claude"), Type.Literal("agy"), Type.Literal("codex")]),
+        agent: Type.Union([Type.Literal("pi"), Type.Literal("claude"), Type.Literal("agy"), Type.Literal("opencode"), Type.Literal("codex")]),
         brief: Type.String({ description: "Goal, context, constraints and one line 'Done means: ...'" }),
         model: Type.Optional(Type.String({ description: "Agent model; overrides pp.json agentArgs" })),
-        thinking: Type.Optional(Type.String({ description: "low, medium or high (pi --thinking, claude and agy --effort, codex model_reasoning_effort); overrides agentArgs" })),
+        thinking: Type.Optional(Type.String({ description: "low, medium or high (pi --thinking, claude --effort, agy --effort, opencode model variant, needs model; codex model_reasoning_effort); overrides agentArgs" })),
         repo: Type.Optional(Type.String({ description: "Defaults to pp.json repo" })),
         base: Type.Optional(Type.String({ description: "Base ref, defaults to pp.json base" })),
-        worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo; not for agy or codex (use pi or claude)" })),
+        worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo; not for agy, opencode or codex (use pi or claude)" })),
         host: Type.Optional(Type.String({ description: "Run on this pp.json hosts entry through Rex; repo is then a path on that host" })),
       }),
       async execute(_id, p) {
@@ -330,6 +333,7 @@ export default function (pi: ExtensionAPI): void {
 
   // Registered at load; inert (default rendering) until session_start finds a project home.
   pi.registerToolRenderer((_name, next) => (home ? hiddenRenderers() : next()));
+  for (const type of ["pp-report", "pp-retry"]) pi.registerMessageRenderer(type, runMarker);
 
   // Fired after session_start, so only an active coordinator gets the pp-* skills; worker pi threads run with --no-extensions.
   pi.on("resources_discover", async () => (home ? { skillPaths: [SKILLS] } : {}));

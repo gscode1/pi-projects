@@ -166,6 +166,42 @@ export const agents: Record<AgentName, Adapter> = {
       return { final: String(result.response ?? ""), error, usage, completed: true, sessionId };
     },
   },
+  opencode: {
+    // --standalone: a private server that ends with the run; the shared background service
+    // would escape the kill. --auto approves what is not denied. --session creates a missing one.
+    // An empty config dir drops the operator's plugins and MCP servers (logins are in the data dir);
+    // the file watcher would walk / and $HOME first (40 s).
+    argv: (o) => [
+      "env", "OPENCODE_CONFIG_DIR=/var/empty", "OPENCODE_DISABLE_FILEWATCHER=1",
+      "opencode", "run", "--standalone", "--auto", "--format", "json",
+      ...o.extra,
+      // No effort flag: thinking picks the model's variant, so it needs a model.
+      ...(o.model ? ["--model", o.thinking ? `${o.model}#${o.thinking}` : o.model] : []),
+      "--session", o.sessionId,
+      "--", protect(o.prompt),
+    ],
+    // No end event: the run ends on a step that finished for another reason than a tool call,
+    // or on an error. Each step is a message; the last one with text is the answer.
+    parse: (out) => {
+      let final = "";
+      let msg: unknown;
+      let error: string | null = null;
+      let completed = false;
+      const usage: Usage = { input: 0, output: 0, cost: 0 };
+      for (const e of events(out)) {
+        const p = (e.part ?? {}) as Json;
+        if (e.type === "text") [final, msg] = [p.messageID === msg ? final + String(p.text) : String(p.text), p.messageID];
+        if (e.type === "error") [error, completed] = [String((e.error as Json | undefined)?.message ?? "opencode error"), true];
+        if (e.type !== "step_finish") continue;
+        const t = (p.tokens ?? {}) as Json;
+        usage.input += num(t.input) + num((t.cache as Json | undefined)?.read) + num((t.cache as Json | undefined)?.write);
+        usage.output += num(t.output) + num(t.reasoning);
+        usage.cost = (usage.cost ?? 0) + num(p.cost);
+        completed = p.reason !== "tool-calls";
+      }
+      return { final, error, usage, completed };
+    },
+  },
   codex: {
     // No sandbox: the worktree's .git and the network (push, gh) are outside workspace-write.
     // --ignore-user-config drops the operator's config.toml (MCP servers included); logins stay.
@@ -204,6 +240,7 @@ export const agents: Record<AgentName, Adapter> = {
   },
 };
 
-export function newSessionId(): string {
-  return randomUUID();
+// agy and codex assign the id themselves; opencode requires a "ses" prefix.
+export function newSessionId(agent: AgentName): string {
+  return agent === "agy" || agent === "codex" ? "" : agent === "opencode" ? `ses_${randomUUID().replace(/-/g, "")}` : randomUUID();
 }
