@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -24,6 +25,8 @@ const MAX_ROWS = 8;
 const PR_MS = 60_000;
 const PR_RETRY_MS = 10 * 60_000;
 const READ_CHARS = 4000;
+// The package's skills/, beside src/ and dist/. Not in package.json "pi": an installed package's skills reach every pi, worker threads included.
+export const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 
 const GUIDE = `You coordinate this project for the operator: plan, delegate, track, report. Threads do the work: each is an agent (pi, claude or agy) in its own git worktree.
 Do or delegate:
@@ -327,6 +330,9 @@ export default function (pi: ExtensionAPI): void {
 
   // Registered at load; inert (default rendering) until session_start finds a project home.
   pi.registerToolRenderer((_name, next) => (home ? hiddenRenderers() : next()));
+
+  // Fired after session_start, so only an active coordinator gets the pp-* skills; worker pi threads run with --no-extensions.
+  pi.on("resources_discover", async () => (home ? { skillPaths: [SKILLS] } : {}));
 
   // `/pp [thread [id]]` or ctrl+q shows a thread's current or last turn, live and read-only: nothing reaches the conversation.
   async function watch(c: ExtensionContext, args = ""): Promise<void> {
