@@ -2,9 +2,21 @@
 
 ## [Unreleased]
 
+## [0.2.0]
+
+- opencode and Codex as thread agents, next to pi, Claude Code and agy.
 - `pp-host-setup`: a coordinator skill that sets up a remote host for Rex mode step by step. The README host recipe now points to it.
 - Rex mode (opt-in, not yet verified on a real host): `hosts` in `pp.json` and `pp_thread_new(host)` run a thread on a remote machine through the `rex` CLI. Without `hosts`, nothing changes and Rex is not needed.
 - Thread viewer: stays under the header (thread rows hidden while open), scrolls (Up/Down, PgUp/PgDn), shows failed turns, closes with Ctrl+Q, no longer leaks its timer or runs `ps` per frame. `pp_read` of a running turn returns readable lines.
+- `/pp thread` (and Ctrl+Q, Tab to cycle) watches a thread's turn live in a full-screen overlay.
+- The coordinator chat marks report, wake and retry runs.
+- Footer and `pp_threads` show each thread's agent, model and effort; threads without a label are named after their `agentArgs` model.
+- The project home is a plain folder in the project repo, not a nested git repo; only operator-written files are tracked. A home is trusted by its path and the hash of its `pp.json`.
+- The shortest useful reply is the coordinator default.
+- agy threads get no MCP by default.
+- "worker" is renamed to thread or agent everywhere.
+- Fixes: close/send race, late wrapper start, parse crash, lost `pp_read` label, time-zone-safe liveness, agent logins kept, `CLAUDE_CONFIG_DIR` on resume, exit code in reports.
+- Tag-triggered npm publish workflow with trusted publishing and provenance.
 
 ## [0.1.0]
 
