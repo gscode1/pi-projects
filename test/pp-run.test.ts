@@ -85,3 +85,8 @@ test("output the adapter cannot parse still ends in a result", () => {
   finish(dir, spec, new Date().toISOString(), { exit: 0 });
   assert.match(readJson<Result>(paths.result(dir))?.error ?? "", /could not parse/);
 });
+
+test("a setup that changes directory leaves the agent in the turn's cwd", async () => {
+  const { dir } = await turn("pi", {}, { setup: "mkdir sub && cd sub", argv: ["/bin/sh", "-c", ": > here"] });
+  assert.ok(existsSync(join(dir, "here")));
+});

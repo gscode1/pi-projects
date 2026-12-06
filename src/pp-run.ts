@@ -85,8 +85,9 @@ export async function runTurn(turnDir: string): Promise<void> {
   const startedAt = new Date().toISOString();
   const out = openSync(paths.out(turnDir), "a");
   // The setup command runs in the same process, which then becomes the agent,
-  // so the deadline and the tree kill cover it too.
-  const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n${spec.setup}\n: > "$0"\nexec "$@"`, setupDone(turnDir), ...spec.argv] : spec.argv;
+  // so the deadline and the tree kill cover it too. A subshell, so a `cd` or export in setup can't move the agent
+  // away from the cwd later turns (and the agent's session lookup) use.
+  const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n(\n${spec.setup}\n)\n: > "$0"\nexec "$@"`, setupDone(turnDir), ...spec.argv] : spec.argv;
   // caffeinate -i keeps the spawned pid for the agent and keeps the laptop awake.
   const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...cmd] : cmd;
   const child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env: agentEnv() });
