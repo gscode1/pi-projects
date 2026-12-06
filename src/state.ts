@@ -3,8 +3,16 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { listThreads, listTurns, listWakes, paths, readJson, type Config, type ThreadRef, type WakeRef } from "./home.ts";
-import { agentLabel } from "./footer.ts";
 import { threadStatus } from "./threads.ts";
+
+// Lives here, not in footer.ts: the CLI imports state.ts and must not pull in pi-tui.
+// "claude opus/high": provider prefix ("anthropic/") and a trailing date stamp dropped; unset parts omitted.
+// Without its own model the thread runs the last --model of pp.json agentArgs (extra), as the CLI does.
+export function agentLabel(m: { agent: string; model?: string; thinking?: string; host?: string }, extra: string[] = []): string {
+  const i = extra.lastIndexOf("--model");
+  const model = (m.model ?? (i >= 0 ? extra[i + 1] : undefined))?.split("/").pop()?.replace(/-\d{8}$/, "");
+  return m.agent + (model ? " " + model : "") + (m.thinking ? (model ? "/" : " ") + m.thinking : "") + (m.host ? ` @${m.host}` : "");
+}
 
 const MAX_CHARS = 2000;
 const NOW_CHARS = 1300, NOW_SOFT = 600; // 1300 shown + notice stays within 1,500

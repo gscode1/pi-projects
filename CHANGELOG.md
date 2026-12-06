@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fix `pi-projects` failing right after a global install: the CLI no longer imports `@earendil-works/pi-tui`.
+
 ## [0.3.0]
 
 - A failed turn says why: the reason is in `result.error` and the wrapper's output is kept in `wrapper.log`.

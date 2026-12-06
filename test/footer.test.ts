@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { agentLabel, footerLines } from "../src/footer.ts";
+import { footerLines } from "../src/footer.ts";
+import { agentLabel } from "../src/state.ts";
 
 test("agentLabel: agent, short model and effort; unset parts omitted", { timeout: 5000 }, () => {
   assert.equal(agentLabel({ agent: "claude", model: "opus", thinking: "high" }), "claude opus/high");
