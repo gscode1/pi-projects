@@ -99,6 +99,15 @@ test("init in a repo makes a tracked <repo>/.pp home that chat finds from anywhe
   assert.equal(isTrustedHome(cloned), false);
 });
 
+test("mainCheckout finds a submodule's checkout, from it and from its linked worktree", { timeout: 10_000 }, () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { cwd, encoding: "utf8" });
+  const [sub, sup] = [realpathSync(tempDir()), realpathSync(tempDir())];
+  git(sub, "init", "-q"); git(sub, "commit", "-q", "--allow-empty", "-m", "s"); git(sup, "init", "-q");
+  git(sup, "submodule", "add", "-q", sub, "m"); git(join(sup, "m"), "worktree", "add", "-q", join(sub, "w"));
+  assert.equal(mainCheckout(join(sup, "m")), join(sup, "m"));
+  assert.equal(mainCheckout(join(sub, "w")), join(sup, "m"));
+});
+
 test("the allowlist names every pp tool the extension registers, and chat loads only approved extensions", { timeout: 10_000 }, () => {
   const src = readFileSync(new URL("../src/extension.ts", import.meta.url), "utf8");
   const registered = [...src.matchAll(/name: "(pp_\w+)"/g)].map((m) => m[1]).sort();
