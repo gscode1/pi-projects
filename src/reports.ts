@@ -18,16 +18,21 @@ const FINAL_CHARS = 4000; // the limit the thread prompt gives agents
 const marker = (home: string, id: string, kind: "reported" | "handled"): string =>
   id.endsWith(".json") ? join(home, `${id}.${kind}`) : join(home, id, kind);
 
-function resultReport(home: string, threadId: string, id: string): Report | null {
+function resultReport(home: string, threadId: string, id: string): Report {
   const r = readJson<Result>(join(home, id, "result.json"));
-  if (!r) return null;
   const turn = id.split("/").at(-1);
-  const took = ago(Date.parse(r.endedAt) - Date.parse(r.startedAt));
-  const cost = r.usage?.cost ? `, $${r.usage.cost.toFixed(2)}` : "";
-  const how = r.error ? `failed: ${r.error}` : "finished";
-  // Agents put the outcome first, so a cut keeps the beginning.
-  const final = r.final.length > FINAL_CHARS ? `${r.final.slice(0, FINAL_CHARS)}…` : r.final;
-  return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}` };
+  try {
+    if (r) {
+      const took = ago(Date.parse(r.endedAt) - Date.parse(r.startedAt));
+      const cost = r.usage?.cost ? `, $${r.usage.cost.toFixed(2)}` : "";
+      const how = r.error ? `failed: ${r.error}` : "finished";
+      // Agents put the outcome first, so a cut keeps the beginning.
+      const final = r.final.length > FINAL_CHARS ? `${r.final.slice(0, FINAL_CHARS)}…` : r.final;
+      return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}` };
+    }
+  } catch {}
+  // A torn or foreign result.json still ends the turn, so it is still reported (§4 item 3).
+  return { id, thread: threadId, failed: true, text: `${threadId} turn ${turn} failed: its result.json is empty, unparsable or malformed.` };
 }
 
 function wakeReport(home: string, id: string): Report | null {
@@ -58,8 +63,11 @@ export function claimNew(home: string, now = Date.now()): Report[] {
   const out: Report[] = [];
   for (const c of candidates(home, now)) {
     if (!c.due || existsSync(marker(home, c.id, "reported"))) continue;
-    const r = build(home, c);
-    if (r && mark(marker(home, c.id, "reported"))) out.push(r);
+    // A failing mark must not lose the reports already claimed; this one is retried next tick.
+    try {
+      const r = build(home, c);
+      if (r && mark(marker(home, c.id, "reported"))) out.push(r);
+    } catch {}
   }
   return out;
 }
@@ -75,7 +83,7 @@ export function unhandled(home: string): Report[] {
 export function markHandled(home: string, ids: string[]): void {
   for (const id of ids) {
     if (!id.endsWith(".json")) {
-      mark(marker(home, id, "handled"));
+      if (existsSync(join(home, id))) mark(marker(home, id, "handled")); // a deleted thread has nothing left to mark
       continue;
     }
     // A handled wake is done; deleting it keeps wakes/ the list of pending ones.
