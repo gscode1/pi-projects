@@ -299,3 +299,36 @@ test("one coordinator per home: second is blocked, stale lock taken over, shutdo
   await a.emit("session_shutdown", {}, home);
   assert.equal(existsSync(paths.lock(home)), false);
 });
+
+// A wake with a command is rewritten when the command ends, not when `at` comes.
+async function wakeNote(home: string, until: (n: string) => boolean): Promise<string> {
+  for (let i = 0; i < 100; i++) {
+    const f = readdirSync(paths.wakes(home)).find((n) => n.endsWith(".json"));
+    const note = f ? readJson<{ note: string }>(`${paths.wakes(home)}/${f}`)?.note ?? "" : "";
+    if (until(note)) return note;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error("wake not rewritten");
+}
+
+test("pp_wake command: exit code and tail arrive before at; a command past at is killed; a closed thread is not rewritten", { timeout: 20_000 }, async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  trust(home);
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  await pi.call("pp_wake", { at: "1h", note: "ci", command: "echo green; echo oops >&2; exit 3" });
+  assert.match(await wakeNote(home, (n) => / after \d+ s:/.test(n)), /exit 3 after \d+ s:\ngreen\noops/);
+  rmSync(paths.wakes(home), { recursive: true });
+  await pi.call("pp_wake", { at: new Date(Date.now() + 4000).toISOString(), note: "slow", command: "echo start; sleep 30" });
+  assert.match(await wakeNote(home, (n) => / after \d+ s:/.test(n)), /killed at the latest time after \d+ s:\nstart/);
+  rmSync(paths.wakes(home), { recursive: true });
+  const dir = `${paths.threads(home)}/t1-a`;
+  mkdirSync(dir, { recursive: true });
+  writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
+  await pi.call("pp_wake", { at: "1h", note: "x", thread: "t1", command: "sleep 1" });
+  await pi.call("pp_thread_close", { thread: "t1" });
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual(readdirSync(paths.wakes(home)), []);
+  await pi.emit("session_shutdown", {}, home);
+});
