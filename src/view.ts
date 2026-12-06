@@ -1,5 +1,10 @@
-// Readable lines from a turn's out.jsonl for `/pp thread` (design §3.2): text, tool calls, errors.
-import type { AgentName } from "./home.ts";
+// Readable lines for the viewer (design §3.2): a turn's out.jsonl for `/pp thread` (text, tool calls, errors), a file for `/pp view`.
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Markdown } from "@earendil-works/pi-tui";
+import type { AgentName, ThreadMeta } from "./home.ts";
 
 type Json = Record<string, unknown>;
 
@@ -62,6 +67,19 @@ export function viewLines(agent: AgentName, out: string): string[] {
   }
   return items.flatMap((t) => clean(t).split("\n"));
 }
+
+// Files a thread changed since base: committed, staged, modified or new. Local worktrees only: a Rex thread's files are on its host.
+export function changedFiles(meta: ThreadMeta, base: string): string[] {
+  const wt = meta.worktree;
+  if (!wt || meta.host || !existsSync(wt)) return [];
+  const git = (...args: string[]) => spawnSync("git", ["-C", wt, "-c", "core.quotePath=false", ...args], { encoding: "utf8" }).stdout?.split("\n").filter(Boolean) ?? [];
+  const from = git("merge-base", base, "HEAD")[0] ?? "HEAD";
+  return [...new Set([...git("diff", "--name-only", from), ...git("ls-files", "-o", "--exclude-standard")])].map((f) => join(wt, f)).filter((f) => existsSync(f));
+}
+
+// Markdown renders as in the chat; anything else is plain text.
+export const fileLines = (path: string, text: string, width: number): string[] =>
+  /\.(md|markdown)$/i.test(path) ? [...new Markdown(clean(text), 0, 0, getMarkdownTheme()).render(width)] : clean(text).split("\n");
 
 // `back` counts rows from the end; while scrolled up, rows added since the last render raise it so the view holds still.
 export function holdBack(back: number, prevTotal: number | undefined, total: number, rows: number): number {
