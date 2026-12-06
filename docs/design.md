@@ -203,7 +203,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 2,300 lines of source, including the copied helpers, and about 1,330 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 2,300 lines of source, including the copied helpers, and about 1,360 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -263,4 +263,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 27. opencode added as a fourth agent (#180): pp picks a `ses_` session id, the operator's global opencode config is not loaded, research threads are refused as for agy, and `thinking` becomes the model variant. Checked with real turns (start, resume, deadline kill) on `anthropic/claude-haiku-5-5`. Source budget raised from about 2,150 to about 2,250 lines and tests from about 1,250 to about 1,300 (operator, 2026-12-06).
 28. codex added as a fifth agent (#186): codex assigns the session id (read from `thread.started`, as for agy), the operator's `config.toml` is not loaded, it runs without sandbox, research threads are refused. Checked with real turns (start, resume) through `newThread`/`startTurn` on `gpt-6-luna` at medium effort (codex 0.174.0, 2026-12-06). Fits the budget of decision 27: source 2,220 lines, tests 1,300.
 29. `/pp view [path]` shows a file in the thread viewer overlay, picked from the files open local threads changed since `base` or by path; `f` in the thread viewer picks one of the shown thread's files; markdown renders with pi's `Markdown` component (t114 option B; no external extension). Source budget raised from about 2,250 to about 2,300 lines and tests from about 1,300 to about 1,330 (operator, 2026-12-06).
-30. `<home>/SYSTEM.md`, if present, replaces the built-in guide as `pp_guide`; `pi-projects system [dir]` writes the default there and refuses to overwrite (#193, operator, 2026-12-06). A replaced guide gets no later guide updates. `init` is unchanged and a home made earlier needs `!SYSTEM.md` in its `.gitignore` to commit it. Source 2,295 lines (within budget), tests 1,351 (20 over the 1,330 budget; raising it awaits the operator).
+30. `<home>/SYSTEM.md`, if present, replaces the built-in guide as `pp_guide`; `pi-projects system [dir]` writes the default there and refuses to overwrite (#193, operator, 2026-12-06). A replaced guide gets no later guide updates. `init` is unchanged and a home made earlier needs `!SYSTEM.md` in its `.gitignore` to commit it. Source 2,295 lines (within budget), tests 1,351; test budget raised from about 1,330 to about 1,360 (operator, 2026-12-06).
