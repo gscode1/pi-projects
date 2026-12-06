@@ -50,10 +50,12 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
     parsed = { final: "", error: `could not parse ${spec.agent} output: ${(err as Error).message}`, usage: null, completed: false };
   }
   const timedOut = partial.timedOut ?? false;
-  let error = partial.error ?? parsed.error;
-  if (existsSync(paths.stopped(turnDir)) && !parsed.completed) error = "stopped by the coordinator";
+  // A kill is the cause, not the error agy (ERROR result) or codex prints on SIGTERM; a clean finish still stands.
+  let error = partial.error ?? null;
+  if (!error && existsSync(paths.stopped(turnDir)) && !(parsed.completed && !parsed.error)) error = "stopped by the coordinator";
   if (!error && spec.setup && !existsSync(setupDone(turnDir))) error = `setup failed or timed out; the agent never started (see out.jsonl)${plainTail(out)}`;
   if (!error && timedOut) error = "deadline reached; the turn was killed";
+  error ??= parsed.error;
   if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})${plainTail(out)}`;
   // agy and codex assign their session id; keep it in meta.json even when this turn was killed.
