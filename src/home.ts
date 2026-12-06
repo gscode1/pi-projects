@@ -29,6 +29,7 @@ export interface ThreadMeta {
   repo?: string;
   worktree?: string;
   branch?: string;
+  base?: string; // older threads lack it and use pp.json base
   host?: string; // Rex mode: repo and worktree are paths on this host
   sessionId: string;
   state: "open" | "closed";

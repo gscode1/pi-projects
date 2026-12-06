@@ -229,6 +229,7 @@ test("a new thread's branch does not track the base, so a plain push targets its
   const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "t", agent: "pi", brief: "b" }));
   const out = spawnSync("git", ["config", "--get", `branch.${ref.meta.branch}.merge`], { cwd: cfg.repo, encoding: "utf8" });
   assert.equal(out.stdout, "");
+  assert.equal(readJson<{ base?: string }>(paths.meta(ref.dir))?.base, "main"); // /pp view and a host relaunch use it, not pp.json base
   assert.match(briefPrompt(ref.meta, "b"), /git push -u origin HEAD/);
   assert.match(briefPrompt(ref.meta, "b"), /do not edit or commit it/);
 });

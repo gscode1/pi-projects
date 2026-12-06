@@ -189,14 +189,14 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
       rmSync(dir, { recursive: true, force: true });
       throw new Error(`git worktree add failed: ${(err as { stderr?: string }).stderr?.trim() || (err as Error).message}`);
     }
-    Object.assign(meta, { repo, worktree, branch });
+    Object.assign(meta, { repo, worktree, branch, base });
   }
   try {
     writeJson(paths.meta(dir), meta);
     writeFileSync(paths.brief(dir), o.brief);
     const ref = { dir, meta };
     const turn = startTurn(home, cfg, ref, briefPrompt(meta, o.brief), {});
-    if (meta.host) await launch(home, ref, turn, base);
+    if (meta.host) await launch(home, ref, turn);
     return { ref, turn };
   } catch (err) {
     // No orphan thread dir or worktree for a thread that never started.
