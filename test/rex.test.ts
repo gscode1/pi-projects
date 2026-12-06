@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { paths, readJson, writeJson, type Config, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
@@ -86,6 +86,13 @@ test("stop, a dead host wrapper, a host down past the grace, a hung host, and no
   process.kill(pid(b)!.wrapper, "SIGKILL"); // the host sweep finds it lost once its agent is gone too
   process.kill(-pid(b)!.agent!, "SIGKILL");
   assert.match((await pulled(home, b)).error ?? "", /^lost: the wrapper died/);
+  const f = await newOn(home, cfg, { FAKE_FIXTURE: fixture("pi-ok") });
+  await pulled(home, f);
+  startTurn(home, cfg, f, "next"); // pi died before launch pushed turn 2
+  await assert.rejects(stopThread(f), /t3 turn 2 is not running on h1 yet; it may still be launching/);
+  utimesSync(paths.run(paths.turn(f.dir, 2)), new Date(), new Date(Date.now() - 11 * 60_000));
+  assert.match(await stopThread(f), /^t3 turn 2 is not running on h1/);
+  assert.match(result(f, 2)!.error ?? "", /host h1 never received the turn/);
   const c = await newOn(home, cfg, { FAKE_SLEEP_MS: "1500", FAKE_FIXTURE: fixture("pi-ok") });
   const deadline = readJson<RunSpec>(paths.run(paths.turn(c.dir, 1)))!.deadline;
   await withEnv({ FAKE_REX_DOWN: "1" }, () => pollRemote(home, deadline + 16 * 60_000));
