@@ -3,7 +3,7 @@
 // synchronous, so parallel tool calls cannot interleave there.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { agents, newSessionId } from "./agents.ts";
 import {
@@ -91,7 +91,11 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   // spawn rejects a NUL in argv, which would kill the wrapper and show as "lost" 30 s later.
   if (message.includes("\0")) throw new Error("the message contains a NUL byte; remove it");
   const n = status.turn + 1;
-  if (n > 1) message = `${message}\n\n${REPORT_REMINDER}`;
+  // Every agent prints its first JSON event only once its session exists; a turn that died before
+  // (setup, login, a bad flag) left none, so the next one starts a fresh session and needs the brief.
+  const outs = listTurns(ref.dir).map((t) => paths.out(paths.turn(ref.dir, t)));
+  const started = outs.some((f) => existsSync(f) && /^\{/m.test(readFileSync(f, "utf8")));
+  if (n > 1) message = started ? `${message}\n\n${REPORT_REMINDER}` : `${briefPrompt(meta, readFileSync(paths.brief(ref.dir), "utf8"))}\n\nThe coordinator adds:\n${message}`;
   const dir = paths.turn(ref.dir, n);
   ensureDir(paths.turns(ref.dir));
   mkdirSync(dir); // atomic: the one-turn lock
