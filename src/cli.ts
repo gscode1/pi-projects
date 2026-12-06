@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...]
+// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...] | pi-projects system [dir]
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_DEFAULTS, isHome, loadConfig, lockHolder, paths, readJson, type Config } from "./home.ts";
 import { remote } from "./rex.ts";
+import { GUIDE } from "./state.ts";
 
 const HOME_DIR = ".pp";
 const EXTENSION = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./extension.ts" : "./extension.js", import.meta.url));
@@ -58,7 +59,7 @@ export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.b
   mkdirSync(resolve(dir, "memory"), { recursive: true });
   writeFileSync(paths.config(dir), JSON.stringify({ repo: inRepo ? relative(resolve(dir), resolve(repo)) : resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {}, coordinatorExtensions: CONFIG_DEFAULTS.coordinatorExtensions }, null, 2) + "\n");
   // An allow-list: git tracks only what the operator writes. What the coordinator writes (NOW.md, memory) and machine state stay local.
-  for (const [name, body] of [["AGENTS.md", agentsMd(inRepo ? "the repo that contains this folder" : resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "# Git tracks only the files listed here; the rest of this folder stays on this machine.\n# To commit memory too, add the lines: !MEMORY.md  !memory/  !memory/**\n# To keep everything private, make `*` the only line.\n*\n!.gitignore\n!pp.json\n!AGENTS.md\n!.pi/\n!.pi/settings.json\n"]] as const) {
+  for (const [name, body] of [["AGENTS.md", agentsMd(inRepo ? "the repo that contains this folder" : resolve(repo))], ["MEMORY.md", "# Memory\n\nOne line per lasting fact; details in memory/<topic>.md.\n"], [".gitignore", "# Git tracks only the files listed here; the rest of this folder stays on this machine.\n# To commit memory too, add the lines: !MEMORY.md  !memory/  !memory/**\n# To keep everything private, make `*` the only line.\n*\n!.gitignore\n!pp.json\n!AGENTS.md\n!SYSTEM.md\n!.pi/\n!.pi/settings.json\n"]] as const) {
     if (!existsSync(resolve(dir, name))) writeFileSync(resolve(dir, name), body);
   }
   // Project settings apply only to the coordinator (cwd = home); thread agents run in their own worktrees.
@@ -104,7 +105,16 @@ export function findHome(cwd: string, dir?: string): string {
   return main ? join(main, HOME_DIR) : cwd;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]";
+// Writes the built-in guide for the operator to edit; never overwrites (design §3.2).
+export function writeSystem(dir: string): string {
+  if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
+  const file = paths.system(dir);
+  if (existsSync(file)) throw new Error(`${file} already exists; edit it, or delete it to get the built-in guide back`);
+  writeFileSync(file, GUIDE);
+  return file;
+}
+
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
@@ -128,6 +138,8 @@ function main(argv: string[]): void {
       process.exit(1);
     });
     child.on("exit", (code) => process.exit(code ?? 1));
+  } else if (cmd === "system") {
+    console.log(`wrote ${writeSystem(findHome(process.cwd(), rest[0]))}; it replaces the built-in guide in the next prompt`);
   } else if (cmd === "remote") { // Rex mode: run on a host by the coordinator's machine (design §3.6)
     remote(rest).catch((e: Error) => {
       console.error(`pi-projects: ${e.message}`);

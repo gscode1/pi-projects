@@ -39,11 +39,12 @@ This puts the `pi-projects` command on your `PATH`. `pi-projects chat` loads the
 cd ~/code/myapp                                   # a git repo
 pi-projects init                                  # creates the project home <repo>/.pp, a folder you can commit
 pi-projects chat --model <provider>/<model>       # the coordinator; extra arguments go to pi
+pi-projects system                                # optional: write the built-in guide to .pp/SYSTEM.md to edit it
 ```
 
 Then tell the coordinator what you want, for example "add a --verbose flag and open a PR". It starts a thread, an agent in a new worktree on branch `pp/t<n>-<slug>`, and reports back when the turn ends. You can run `pi-projects chat` from anywhere in the repo.
 
-Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the coordinator reads it at every start. `.pp` is a plain folder in your repo. Commit it: git picks up only your rules and config (`AGENTS.md`, `pp.json`, `.pi/settings.json`). The coordinator's notes (`NOW.md`, `MEMORY.md`, `memory/`) and the threads stay on your machine; `.pp/.gitignore` says how to commit memory too, or put a single `*` in it to keep the whole folder private. Local files have no backup: never run `git clean -x` in the main checkout without `-e .pp`, and add `.pp` to `.dockerignore`. On a fresh clone, or after `pp.json` changes, `pi-projects chat` asks you to trust the home first, because `pp.json` can run a setup command.
+Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the coordinator reads it at every start. `.pp` is a plain folder in your repo. Commit it: git picks up only your rules and config (`AGENTS.md`, `SYSTEM.md`, `pp.json`, `.pi/settings.json`). The coordinator's notes (`NOW.md`, `MEMORY.md`, `memory/`) and the threads stay on your machine; `.pp/.gitignore` says how to commit memory too, or put a single `*` in it to keep the whole folder private. Local files have no backup: never run `git clean -x` in the main checkout without `-e .pp`, and add `.pp` to `.dockerignore`. On a fresh clone, or after `pp.json` changes, `pi-projects chat` asks you to trust the home first, because `pp.json` can run a setup command.
 
 Watch a thread live: press Ctrl+Q or type `/pp` in the coordinator chat and pick one (a single open thread opens directly). `/pp thread` and `/pp threads` do the same; `/pp thread t3` opens one by id, and typing `/pp ` lists the open threads' ids with their titles as completions. It shows the running turn (or the last one) as text, tool calls and errors, updated every second; Tab moves to the next open thread and Esc closes it. Nothing reaches the coordinator's conversation. The raw stream is `.pp/threads/<thread>/turns/<n>/out.jsonl`.
 
@@ -71,7 +72,7 @@ pi-projects chat ~/projects/shop --model <provider>/<model>
 | `coordinatorExtensions` | `["builtin:codemode"]` | the extensions the coordinator's pi loads, besides pp |
 | `hosts` | none | opt-in remote hosts for threads, see [Remote hosts](#remote-hosts-rex-mode) |
 
-The home also holds `AGENTS.md` (yours), `MEMORY.md` and `memory/`, `NOW.md` (the coordinator's short list of current goals) and `threads/`. `.pi/settings.json` lists the coordinator's tools in `defaultTools`.
+The home also holds `AGENTS.md` (yours), an optional `SYSTEM.md` (below), `MEMORY.md` and `memory/`, `NOW.md` (the coordinator's short list of current goals) and `threads/`. `.pi/settings.json` lists the coordinator's tools in `defaultTools`.
 
 The coordinator runs with every other pi extension off, MCP servers included. To opt in to more, add them to `coordinatorExtensions` (for example `"builtin:mcp"`) and add the tools they register to `defaultTools`. Thread agents also run without your MCP servers and pi extensions; `agentArgs` in `pp.json` opts back in per agent. For an MCP server: pi `-e builtin:mcp --tools read,bash,edit,write,mcp__<server>__<tool>`; claude `--mcp-config <absolute file> --allowedTools mcp__<server>__<tool>`; agy a `--settings` JSON whose `permissions.deny` lists what stays blocked (for example `mcp(other/*)`), because it replaces the default `mcp(*)` deny. opencode threads run without your global opencode config (plugins and MCP servers included); a repo's own `opencode.json` still applies. codex threads run without your `~/.codex/config.toml` (MCP servers and default model included); add a server back with `-c mcp_servers.<name>.command="..."`.
 

@@ -4,8 +4,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, isTrustedHome, mainCheckout } from "../src/cli.ts";
-import { loadConfig } from "../src/home.ts";
+import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, isTrustedHome, mainCheckout, writeSystem } from "../src/cli.ts";
+import { loadConfig, paths } from "../src/home.ts";
+import { GUIDE } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
 
 test("init in a repo makes a tracked <repo>/.pp home that chat finds from anywhere in the repo", () => {
@@ -88,4 +89,18 @@ test("chat takes its first argument as the home only when it is one", { timeout:
   const cwd = realpathSync(tempDir());
   const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "chat", "a message"], { cwd, encoding: "utf8" });
   assert.match(r.stderr, new RegExp(`${cwd} has no pp.json`)); // not "<cwd>/a message has no pp.json"
+});
+
+test("system writes the built-in guide to SYSTEM.md and never overwrites it", { timeout: 10_000 }, () => {
+  const home = tempDir();
+  assert.throws(() => writeSystem(home), /has no pp.json/);
+  writeFileSync(paths.config(home), "{}");
+  assert.equal(writeSystem(home), paths.system(home));
+  assert.equal(readFileSync(paths.system(home), "utf8"), GUIDE);
+  writeFileSync(paths.system(home), "mine");
+  assert.throws(() => writeSystem(home), /already exists/);
+  assert.equal(readFileSync(paths.system(home), "utf8"), "mine");
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "system", home], { encoding: "utf8" });
+  assert.notEqual(r.status, 0); // the CLI exits non-zero too
+  assert.match(r.stderr, /already exists/);
 });
