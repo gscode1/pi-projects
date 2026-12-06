@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isSameProcess, processStart } from "./proc.ts";
 
-export type AgentName = "pi" | "claude" | "agy" | "opencode";
+export type AgentName = "pi" | "claude" | "agy" | "opencode" | "codex";
 
 export interface Config {
   repo: string;
@@ -17,7 +17,7 @@ export interface Config {
   hosts?: Record<string, { repo: string; home?: string }>; // Rex mode: rex host label → repo and mirror home there
 }
 
-export const THINKING = ["low", "medium", "high"] as const; // valid for pi --thinking, claude --effort, agy --effort and as an opencode model variant
+export const THINKING = ["low", "medium", "high"] as const; // valid for pi --thinking, claude --effort, agy --effort, codex model_reasoning_effort and as an opencode model variant
 export type Thinking = (typeof THINKING)[number];
 
 export interface ThreadMeta {

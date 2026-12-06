@@ -25,7 +25,7 @@ Steps:
 1. **Collect, in one question with defaults:**
    - the host label and endpoint (for example its Tailscale name);
    - its OS, and whether it is a container;
-   - the agents wanted there (pi, claude, agy, opencode);
+   - the agents wanted there (pi, claude, agy, opencode, codex);
    - the clone URL (default: `git -C <repo> remote get-url origin`);
    - the repo path on the host (default `~/code/<repo name>`).
 2. **Locally:** run `rex version` and `rex hosts list`. The label must be new, or already point at this host.
@@ -34,7 +34,7 @@ Steps:
    - Run `rex -S <label> ls`. Only if no `pp` is listed, run `rex -S <label> new pp --keep-open -- true`.
    - Never create a second one: labels may repeat, and pi-projects then fails with "ambiguous".
    - Every later call runs in this session, and it survives Rex restarts.
-5. **Probe** (pattern above): `uname -sm; df -h ~; node -v; pi --version; command -v npm git gh pi-projects pi claude agy opencode; git config --global user.email; date -u +%s`.
+5. **Probe** (pattern above): `uname -sm; df -h ~; node -v; pi --version; command -v npm git gh pi-projects pi claude agy opencode codex; git config --global user.email; date -u +%s`.
    - Compare the date with a local `date -u +%s`. If they are more than 60 s apart, turns are refused, so the operator enables NTP.
 6. **Storage:** in a container, only a mounted volume survives a restart (check `df -h` and `mount`; the root overlay does not).
    - The repo and the mirror home (`home` in step 12) must be on that volume.
@@ -51,7 +51,7 @@ Steps:
    - pi must be 1.8.0: `npm install -g @earendil-works/pi-coding-agent@1.8.0`. An older pi has no `--session-id`, and every turn fails with "Unknown option".
    - Check: `pi --version`.
 10. **Hand-off (manual):** give the operator the exact steps to do on the host themselves (a Rex window on it, or ssh), then wait:
-    - log in each agent wanted there (`claude`, then `/login`; `pi`, then `/login` or a provider key; agy through its own login; `opencode auth login`);
+    - log in each agent wanted there (`claude`, then `/login`; `pi`, then `/login` or a provider key; agy through its own login; `opencode auth login`; `codex login`, or `codex login --device-auth` on a host without a browser);
     - `gh auth login`, then `gh auth setup-git`, so that `git push` uses it;
     - `git config --global user.name "<name>"` and `git config --global user.email "<email>"`. Threads commit, and without these every commit fails.
 

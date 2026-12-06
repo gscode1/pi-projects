@@ -41,6 +41,13 @@ export function viewLines(agent: AgentName, out: string): string[] {
         if (c.type === "tool_result" && c.is_error) items.push(failed(Array.isArray(c.content) ? texts(c.content).join(" ") : c.content));
       }
       if (e.type === "result" && e.is_error) items.push(failed(`${e.subtype}: ${e.result ?? ""}`));
+    } else if (agent === "codex") {
+      const it = (e.item ?? {}) as Json;
+      if (e.type === "item.completed" && it.type === "agent_message") items.push(String(it.text));
+      if (e.type === "item.started" && it.type === "command_execution") items.push(tool("shell", { c: String(it.command).replace(/^\S+ -lc /, "") }));
+      if (e.type === "item.completed" && it.type === "file_change") items.push(tool("edit", { p: ((it.changes ?? []) as Json[]).map((c) => c.path).join(" ") }));
+      if (e.type === "item.completed" && it.type === "command_execution" && it.exit_code !== 0) items.push(failed(`exit ${it.exit_code}: ${it.aggregated_output}`));
+      if (e.type === "error" || e.type === "turn.failed") items.push(failed(e.message ?? (e.error as Json | undefined)?.message));
     } else if (agent === "opencode") {
       const p = (e.part ?? {}) as Json;
       const s = (p.state ?? {}) as Json;

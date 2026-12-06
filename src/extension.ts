@@ -28,7 +28,7 @@ const READ_CHARS = 4000;
 // The package's skills/, beside src/ and dist/. Not in package.json "pi": an installed package's skills reach every pi, worker threads included.
 export const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 
-const GUIDE = `You coordinate this project for the operator: plan, delegate, track, report. Threads do the work: each is an agent (pi, claude, agy or opencode) in its own git worktree.
+const GUIDE = `You coordinate this project for the operator: plan, delegate, track, report. Threads do the work: each is an agent (pi, claude, agy, opencode or codex) in its own git worktree.
 Do or delegate:
 - Do it yourself only when it is quick: status, a lookup of one or two tool calls, NOW.md and MEMORY.md, a short draft. Everything else goes to a thread, including code, reviews, debugging, research and reading diffs or logs.
 - Start a thread with pp_thread_new. Brief like a peer: goal and why, constraints, what is known or ruled out, and one line "Done means: ...". Thread agents end with a short report (outcome first, under 4k characters); ask for findings in a file when they are long. One thread per independent goal.
@@ -212,13 +212,13 @@ export default function (pi: ExtensionAPI): void {
       description: "Create a thread: an agent in its own git worktree (or none for research), and start its first turn with the brief. The report arrives by itself.",
       parameters: Type.Object({
         title: Type.String(),
-        agent: Type.Union([Type.Literal("pi"), Type.Literal("claude"), Type.Literal("agy"), Type.Literal("opencode")]),
+        agent: Type.Union([Type.Literal("pi"), Type.Literal("claude"), Type.Literal("agy"), Type.Literal("opencode"), Type.Literal("codex")]),
         brief: Type.String({ description: "Goal, context, constraints and one line 'Done means: ...'" }),
         model: Type.Optional(Type.String({ description: "Agent model; overrides pp.json agentArgs" })),
-        thinking: Type.Optional(Type.String({ description: "low, medium or high (pi --thinking, claude --effort, agy --effort, opencode model variant, needs model); overrides agentArgs" })),
+        thinking: Type.Optional(Type.String({ description: "low, medium or high (pi --thinking, claude --effort, agy --effort, opencode model variant, needs model; codex model_reasoning_effort); overrides agentArgs" })),
         repo: Type.Optional(Type.String({ description: "Defaults to pp.json repo" })),
         base: Type.Optional(Type.String({ description: "Base ref, defaults to pp.json base" })),
-        worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo; not for agy or opencode (use pi or claude)" })),
+        worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo; not for agy, opencode or codex (use pi or claude)" })),
         host: Type.Optional(Type.String({ description: "Run on this pp.json hosts entry through Rex; repo is then a path on that host" })),
       }),
       async execute(_id, p) {

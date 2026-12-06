@@ -148,7 +148,7 @@ export function briefPrompt(meta: ThreadMeta, brief: string): string {
 
 export async function newThread(home: string, cfg: Config, o: NewThread): Promise<{ ref: ThreadRef; turn: number }> {
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
-  if ((o.agent === "agy" || o.agent === "opencode") && o.worktree === false) throw new Error(`${o.agent} has no switch to ignore context files, so it cannot be a research thread (worktree: false); use pi or claude`);
+  if ((o.agent === "agy" || o.agent === "opencode" || o.agent === "codex") && o.worktree === false) throw new Error(`${o.agent} has no switch to ignore context files, so it cannot be a research thread (worktree: false); use pi or claude`);
   if (o.thinking && !(THINKING as readonly string[]).includes(o.thinking)) throw new Error(`thinking ${JSON.stringify(o.thinking)} is not valid; use ${THINKING.join(", ")}`);
   const onHost = o.host === undefined ? undefined : cfg.hosts?.[o.host];
   if (o.host !== undefined && !onHost) throw new Error(`unknown host ${JSON.stringify(o.host)}; pp.json hosts has ${Object.keys(cfg.hosts ?? {}).join(", ") || "none"}`);

@@ -46,3 +46,13 @@ test("opencode: text parts, tool calls, a failed tool and an error event", { tim
   );
   assert.deepEqual(viewLines("opencode", out), ["Checking.", "→ bash ls", "✗ denied", "✗ quota"]);
 });
+
+test("codex: messages, shell commands without the shell, edits, a failed command and a failed turn", { timeout: 5000 }, () => {
+  const out = jsonl(
+    { type: "item.started", item: { type: "command_execution", command: "/bin/zsh -lc \"npm test\"" } },
+    { type: "item.completed", item: { type: "command_execution", exit_code: 1, aggregated_output: "1 failing" } },
+    { type: "item.completed", item: { type: "file_change", changes: [{ path: "a.ts" }, { path: "b.ts" }] } },
+    { type: "item.completed", item: { type: "agent_message", text: "Fixed." } }, { type: "turn.failed", error: { message: "quota" } },
+  );
+  assert.deepEqual(viewLines("codex", out), ['→ shell "npm test"', "✗ exit 1: 1 failing", "→ edit a.ts b.ts", "Fixed.", "✗ quota"]);
+});

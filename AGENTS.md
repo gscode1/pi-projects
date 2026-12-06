@@ -2,9 +2,9 @@
 
 ## Project
 
-pi-projects: one person, one *project*, one long-running coordinator chat. The coordinator is an ordinary interactive pi 1.8.0 session (usually in a Rex pane) with the `pp` extension loaded. It delegates goals to *threads*. A thread is a goal worked on by a coding *agent* (pi, Claude Code, agy or opencode) with its own session id and git worktree. Each *turn* is one detached headless CLI run that resumes the agent's own session, writes `result.json` and exits. The extension polls for finished turns and due wakes and wakes the coordinator. There is no daemon and no database; the project home is plain files. Stack: TypeScript (Node). License: MIT.
+pi-projects: one person, one *project*, one long-running coordinator chat. The coordinator is an ordinary interactive pi 1.8.0 session (usually in a Rex pane) with the `pp` extension loaded. It delegates goals to *threads*. A thread is a goal worked on by a coding *agent* (pi, Claude Code, agy, opencode or Codex) with its own session id and git worktree. Each *turn* is one detached headless CLI run that resumes the agent's own session, writes `result.json` and exits. The extension polls for finished turns and due wakes and wakes the coordinator. There is no daemon and no database; the project home is plain files. Stack: TypeScript (Node). License: MIT.
 
-Status: built and in use: pi, claude, agy and opencode agents. `docs/design.md` is the one design page; read it first. Use its terms in code (project home, coordinator, thread, turn, agent, wake, `pp.json`, `pp-run`). Do not invent synonyms.
+Status: built and in use: pi, claude, agy, opencode and codex agents. `docs/design.md` is the one design page; read it first. Use its terms in code (project home, coordinator, thread, turn, agent, wake, `pp.json`, `pp-run`). Do not invent synonyms.
 
 The previous attempt is `gscode1/pi-projects-old`. It is a reference for ideas and wording only. Do not copy its architecture (`projectd`, the SQLite store, RPC children, cards) or its process.
 
