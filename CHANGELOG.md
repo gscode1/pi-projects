@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.3.2]
+
+- Claude Code threads may use Read, Grep and Glob outside their working directory.
+- `pp_wake` takes an optional `command`: it runs in the background and wakes the coordinator when it exits.
+- Coordinator guide: no bash call longer than about 20 s; use a background wake instead.
+
 ## [0.3.1]
 
 - Fix `pi-projects` failing right after a global install: the CLI no longer imports `@earendil-works/pi-tui`.
