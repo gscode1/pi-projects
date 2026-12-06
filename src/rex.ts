@@ -113,11 +113,12 @@ export async function pollRemote(home: string, now = Date.now()): Promise<void> 
 }
 
 async function pollHost(home: string, host: string, dirs: string[], now: number): Promise<void> {
-  const remote = mirror(home, host);
-  await run(host, "sweep", remote(home)).catch(() => {}); // the host writes results for its own lost turns
+  // A host removed from pp.json is never called again; its turns get the lost verdict below.
+  const remote = loadConfig(home).hosts?.[host] ? mirror(home, host) : undefined;
+  if (remote) await run(host, "sweep", remote(home)).catch(() => {}); // the host writes results for its own lost turns
   for (const dir of dirs) {
     if (!existsSync(dir)) continue; // rolled back by a failed launch
-    await rex(host, ["cp", "-r", `:${remote(dir)}`, dirname(dir)]).catch(() => {}); // out.jsonl, pid, result.json
+    if (remote) await rex(host, ["cp", "-r", `:${remote(dir)}`, dirname(dir)]).catch(() => {}); // out.jsonl, pid, result.json
     const metaFile = paths.meta(dirname(dirname(dir)));
     const meta = readJson<ThreadMeta>(metaFile);
     const result = readJson<Result>(paths.result(dir));
@@ -130,6 +131,7 @@ async function pollHost(home: string, host: string, dirs: string[], now: number)
 
 export async function stopRemote(ref: ThreadRef): Promise<string> {
   const host = ref.meta.host!;
+  if (!loadConfig(homeOf(ref)).hosts?.[host]) throw new Error(`host ${host} is not in pp.json hosts, so the turn cannot be stopped there; it is marked lost 15 min after its deadline`);
   await serial(host, () => run(host, "stop", mirror(homeOf(ref), host)(ref.dir)));
   return `${ref.meta.id} stopped on ${host}; its report follows within about a minute`;
 }

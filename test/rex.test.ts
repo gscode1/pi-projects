@@ -103,6 +103,11 @@ test("stop, a dead host wrapper, a host down past the grace, a hung host, and no
   assert.ok(Date.now() - t < 1000);
   await hung;
   await stopThread(d);
+  const e = await newOn(home, cfg, { FAKE_SLEEP_MS: "1500" });
+  writeJson(paths.config(home), { ...cfg, hosts: {} }); // h1 removed while e runs
+  await assert.rejects(stopThread(e), /host h1 is not in pp.json hosts, so the turn cannot be stopped there/);
+  await pollRemote(home, readJson<RunSpec>(paths.run(paths.turn(e.dir, 1)))!.deadline + 20 * 60_000); // past the poll after c's grace
+  assert.match(result(e)!.error ?? "", /no result from host h1/);
   const [local, log] = [tempDir(), join(tempDir(), "log")];
   writeJson(paths.config(local), { ...cfg, hosts: undefined });
   await withEnv({ FAKE_REX_LOG: log }, async () => {
