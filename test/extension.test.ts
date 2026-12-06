@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { execFileSync } from "node:child_process";
 import { initTheme, loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension, { parseAt } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
+import { GUIDE } from "../src/state.ts";
 import { tempDir, trust } from "./helpers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
@@ -95,6 +96,11 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   const options = { sections, contextFiles };
   await pi.emit("before_agent_start", { systemPromptOptions: options }, home);
   assert.deepEqual(Object.keys(sections), ["pp_guide", "pp_now", "pp_threads"]);
+  assert.equal(sections.pp_guide, GUIDE, "no SYSTEM.md: the built-in guide");
+  writeFileSync(paths.system(home), "my guide");
+  await pi.emit("before_agent_start", { systemPromptOptions: options }, home);
+  assert.equal(sections.pp_guide, "my guide", "SYSTEM.md replaces it, read at each prompt build");
+  rmSync(paths.system(home));
   assert.deepEqual(options.contextFiles.map((f) => f.path), [`${home}/AGENTS.md`, "/elsewhere/.pi/agent/AGENTS.md"], "the repo's AGENTS.md above the home is dropped");
   const msg = { role: "custom", customType: "pp-report", details: pi.sent[0]!.details };
   const settle = (outcome: string) => pi.emit("agent_before_settle", { outcome, entries: [], context: { contextMessages: [msg], pendingMessages: [] } }, home);
