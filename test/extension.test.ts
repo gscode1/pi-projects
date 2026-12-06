@@ -223,14 +223,7 @@ test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to t
 test("/pp view: files open local threads changed since base, from a picker, f in the thread viewer or a path; markdown rendered, opens at the top", async () => {
   initTheme("dark"); // pi's Markdown theme reads the global theme, as in the running app
   const [home, wt] = [tempDir(), tempDir()];
-  const git = (...a: string[]) => execFileSync("git", ["-C", wt, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { stdio: "ignore" });
-  git("init", "-q", "-b", "main");
-  writeFileSync(`${wt}/a.txt`, "a\n");
-  for (const a of [["add", "."], ["commit", "-qm", "a"], ["switch", "-qc", "work"]]) git(...a);
-  writeFileSync(`${wt}/new.md`, "# Title\n\nSome *text*.\n");
-  for (const a of [["add", "."], ["commit", "-qm", "b"]]) git(...a);
-  writeFileSync(`${wt}/a.txt`, `# plain\n${Array.from({ length: 20 }, (_, n) => n).join("\n")}\n`);
-  writeFileSync(`${wt}/c.txt`, "c\n");
+  execFileSync("sh", ["-c", "git init -q -b main && echo a > a.txt && COMMIT && git switch -qc work && printf '# Title\\n\\nSome *text*.\\n' > new.md && COMMIT && (echo '# plain'; seq 0 19) > a.txt && echo c > c.txt".replaceAll("COMMIT", "git add . && git -c user.name=t -c user.email=t@t commit -qm x")], { cwd: wt });
   writeJson(paths.config(home), { repo: home, base: "main" });
   trust(home);
   for (const [id, host] of [["t1", undefined], ["t2", "studio"]]) { // t2 runs on a Rex host: its files are not here
@@ -239,25 +232,20 @@ test("/pp view: files open local threads changed since base, from a picker, f in
   }
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
-  const [seen, picks]: [string[], string[][]] = [[], []];
-  type View = { render(w: number): string[]; handleInput(d: string): void; dispose(): void };
-  const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: (r?: unknown) => void) => View) => {
+  const seen: string[] = [];
+  const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: (r?: unknown) => void) => { render(w: number): string[]; handleInput(d: string): void; dispose(): void }) => {
     let [closed, out] = [false, undefined as unknown];
-    const view: View = make({ requestRender() {}, terminal: { rows: 6 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, (r) => void ([closed, out] = [true, r], view.dispose()));
+    const view = make({ requestRender() {}, terminal: { rows: 6 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, (r) => void ([closed, out] = [true, r], view.dispose()));
     seen.push(view.render(200).map((l) => l.replace(/\x1b\[[0-9;]*m/g, "").trim()).filter(Boolean).join("|"));
     for (const key of ["f", "tui.select.cancel"]) if (!closed) view.handleInput(key); // f picks files in the thread viewer only
     return out;
   };
-  const ui = { custom, select: async (_t: string, rows: string[]) => (picks.push(rows), rows.find((r) => r.endsWith("new.md")) ?? rows[0]), notify: (m: string) => void seen.push(m) };
+  const ui = { custom, select: async (_t: string, rows: string[]) => (seen.push(rows.join(", ")), rows.find((r) => r.endsWith("new.md")) ?? rows[0]), notify: (m: string) => void seen.push(m) };
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui });
-  const pp = pi.command();
-  for (const args of ["view", `view ${wt}/a.txt`, "view nope.md"]) await pp.handler(args, { mode: "tui", ui });
-  const files = ["t1 · a.txt", "t1 · new.md", "t1 · c.txt"];
-  assert.deepEqual(picks.slice(1), [files, files]);
-  const md = "t1 · new.md|Title|Some text.|↑↓ scroll · Esc or Ctrl+Q closes";
-  assert.deepEqual(seen, ["t1 turn 0 none · pi · x|↑↓ scroll · f files · Tab next thread · Esc or Ctrl+Q closes", md, md, `${wt}/a.txt|# plain|0|1|2|↓ 18 more · ↑↓ scroll · Esc or Ctrl+Q closes`, "nope.md: not found|↑↓ scroll · Esc or Ctrl+Q closes"]);
-  assert.deepEqual(pp.getArgumentCompletions("view new"), [{ value: `view ${wt}/new.md`, label: "t1 · new.md" }]);
-  assert.deepEqual(pp.getArgumentCompletions("v"), [{ value: "view", label: "view", description: "a file an open thread changed" }]);
+  for (const args of ["view", `view ${wt}/a.txt`, "view nope.md"]) await pi.command().handler(args, { mode: "tui", ui });
+  const [hint, files] = ["↑↓ scroll · Esc or Ctrl+Q closes", "t1 · a.txt, t1 · new.md, t1 · c.txt"];
+  assert.deepEqual(seen, ["t1 · x · pi · none, t2 · x · pi · none", `t1 turn 0 none · pi · x|↑↓ scroll · f files · Tab next thread · Esc or Ctrl+Q closes`, files, `t1 · new.md|Title|Some text.|${hint}`, files, `t1 · new.md|Title|Some text.|${hint}`, `${wt}/a.txt|# plain|0|1|2|↓ 18 more · ${hint}`, `nope.md: not found|${hint}`]);
+  assert.deepEqual(["view new", "v"].map(pi.command().getArgumentCompletions), [[{ value: `view ${wt}/new.md`, label: "t1 · new.md" }], [{ value: "view", label: "view", description: "a file an open thread changed" }]]);
   await pi.emit("session_shutdown", {}, home);
 });
 
