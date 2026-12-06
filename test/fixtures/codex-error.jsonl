@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a24a88-addc-7073-b58a-4f53fa6efe97"}
+{"type":"turn.started"}
+{"type":"error","message":"Reconnecting... 1/5"}
+{"type":"turn.failed","error":{"message":"usage limit reached"}}

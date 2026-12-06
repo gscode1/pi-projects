@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { agents, claudeSessionExists, newSessionId } from "../src/agents.ts";
 import { fixture, tempDir } from "./helpers.ts";
 
-const parse = (agent: "pi" | "claude" | "agy" | "opencode", name: string) => agents[agent].parse(readFileSync(fixture(name), "utf8"));
+const parse = (agent: "pi" | "claude" | "agy" | "opencode" | "codex", name: string) => agents[agent].parse(readFileSync(fixture(name), "utf8"));
 
 test("pi: final text, usage and a model error despite exit 0", () => {
   const ok = parse("pi", "pi-ok");
@@ -94,4 +94,18 @@ test("opencode: last step's text, summed usage, an error event, and a run killed
   assert.deepEqual([bad.completed, bad.error], [true, "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."]);
   const killed = agents.opencode.parse(readFileSync(fixture("opencode-ok"), "utf8").split("\n").slice(0, 6).join("\n"));
   assert.deepEqual([killed.completed, killed.final], [false, "done-1"]);
+});
+
+// codex-ok is a real run of codex 0.174.0; codex-error is built from its event types.
+test("codex: no id until its first event, resume once known, thread model and effort as -c after agentArgs; parsing", () => {
+  const first = agents.codex.argv({ sessionId: "", prompt: "-x", model: "m", thinking: "high", extra: ["-c", 'model="other"'] });
+  assert.deepEqual(first, ["codex", "exec", "--json", "--ignore-user-config", "--dangerously-bypass-approvals-and-sandbox", "-c", 'model="other"', "-c", 'model="m"', "-c", 'model_reasoning_effort="high"', " -x"]);
+  const next = agents.codex.argv({ sessionId: "c1", prompt: "p", extra: [] });
+  assert.deepEqual([newSessionId("codex"), ...next.slice(0, 3), ...next.slice(-2)], ["", "codex", "exec", "resume", "c1", "p"]);
+  const ok = parse("codex", "codex-ok");
+  assert.deepEqual([ok.final, ok.error, ok.completed, ok.sessionId, ok.usage], ["done-1", null, true, "01a24a88-addc-7073-b58a-4f53fa6efe97", { input: 28783, output: 56 }]);
+  const bad = parse("codex", "codex-error");
+  assert.deepEqual([bad.completed, bad.error], [true, "usage limit reached"]);
+  const killed = agents.codex.parse(readFileSync(fixture("codex-ok"), "utf8").split("\n").slice(0, 3).join("\n"));
+  assert.deepEqual([killed.completed, killed.sessionId, killed.usage], [false, "01a24a88-addc-7073-b58a-4f53fa6efe97", null]);
 });

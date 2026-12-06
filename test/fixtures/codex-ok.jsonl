@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"01a24a88-addc-7073-b58a-4f53fa6efe97"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"/bin/zsh -lc \"pwd && printf 'PELICAN' > hello.txt && git diff -- hello.txt\"","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"/bin/zsh -lc \"pwd && printf 'PELICAN' > hello.txt && git diff -- hello.txt\"","aggregated_output":"/tmp/cxsmoke.ygf7\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"done-1"}}
+{"type":"turn.completed","usage":{"input_tokens":28783,"cached_input_tokens":24832,"cache_write_input_tokens":0,"output_tokens":56,"reasoning_output_tokens":0}}

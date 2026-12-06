@@ -121,7 +121,7 @@ async function pollHost(home: string, host: string, dirs: string[], now: number)
     const metaFile = paths.meta(dirname(dirname(dir)));
     const meta = readJson<ThreadMeta>(metaFile);
     const result = readJson<Result>(paths.result(dir));
-    if (result?.sessionId && meta && !meta.sessionId) writeJson(metaFile, { ...meta, sessionId: result.sessionId }); // agy
+    if (result?.sessionId && meta && !meta.sessionId) writeJson(metaFile, { ...meta, sessionId: result.sessionId }); // agy, codex
     const spec = readJson<RunSpec>(paths.run(dir));
     if (result || !spec || now < spec.deadline + GRACE_MS) continue;
     finish(dir, spec, new Date(statSync(paths.run(dir)).mtimeMs).toISOString(), { lost: true, error: `lost: no result from host ${host} by 15 min after the deadline` });
