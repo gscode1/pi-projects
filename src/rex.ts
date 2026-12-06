@@ -132,7 +132,18 @@ async function pollHost(home: string, host: string, dirs: string[], now: number)
 export async function stopRemote(ref: ThreadRef): Promise<string> {
   const host = ref.meta.host!;
   if (!loadConfig(homeOf(ref)).hosts?.[host]) throw new Error(`host ${host} is not in pp.json hosts, so the turn cannot be stopped there; it is marked lost 15 min after its deadline`);
-  await serial(host, () => run(host, "stop", mirror(homeOf(ref), host)(ref.dir)));
+  const turn = listTurns(ref.dir).at(-1)!, dir = paths.turn(ref.dir, turn), home = homeOf(ref);
+  try {
+    await serial(host, () => run(host, "stop", mirror(home, host)(ref.dir)));
+  } catch (err) {
+    // A pi that died mid-launch leaves a turn the host never got; else it would hold a cap slot until deadline + 15 min.
+    if (!/no thread at|has no running turn/.test((err as Error).message)) throw err;
+    // Another pi in this home may still be pushing it; a launch's Rex calls time out well before 10 min.
+    if (Date.now() - statSync(paths.run(dir)).mtimeMs < 10 * 60_000) throw new Error(`${ref.meta.id} turn ${turn} is not running on ${host} yet; it may still be launching, try again in 10 min`);
+    await serial(host, () => pollHost(home, host, [dir], Date.now())); // a result the host has but the poller has not pulled yet wins
+    if (!existsSync(paths.result(dir))) finish(dir, readJson<RunSpec>(paths.run(dir))!, new Date(statSync(paths.run(dir)).mtimeMs).toISOString(), { lost: true, error: `lost: host ${host} never received the turn` });
+    return `${ref.meta.id} turn ${turn} is not running on ${host}; its report follows`;
+  }
   return `${ref.meta.id} stopped on ${host}; its report follows within about a minute`;
 }
 
