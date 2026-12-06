@@ -36,9 +36,15 @@ const gitCommonDir = (cwd: string): string | null => {
   return r.status === 0 ? r.stdout.trim() : null;
 };
 
+// The common dir's parent is wrong in a submodule (<super>/.git/modules/m) and with --separate-git-dir.
 export const mainCheckout = (cwd: string): string | null => {
-  const common = gitCommonDir(cwd);
-  return common && dirname(common);
+  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"], { cwd, encoding: "utf8" });
+  if (r.status !== 0) return null;
+  const [gitDir, common, top] = r.stdout.trim().split("\n");
+  if (gitDir === common) return top!;
+  // A linked worktree: a submodule's common dir names its checkout in core.worktree; a --separate-git-dir one names none, so it stays unknown.
+  const sub = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: common!, encoding: "utf8" });
+  return sub.status === 0 ? sub.stdout.trim() : dirname(common!);
 };
 
 // The coordinator's tool allowlist; the operator edits it per project in .pp/.pi/settings.json.
