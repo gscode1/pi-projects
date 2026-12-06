@@ -1,5 +1,6 @@
 // GitHub PR and CI state for the footer (design §3.2). Best effort: any failure means "show nothing".
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 
 export type Mark = "red" | "yellow" | "green" | "merged" | "closed" | "";
 export interface Pr { number: number; state: string; headRefName: string; statusCheckRollup?: Check[] | null }
@@ -42,8 +43,8 @@ export function listPrs(repo: string, branch: string): Promise<Pr[]> {
   });
 }
 
-// A missing cwd also gives ENOENT, so check which program failed to spawn.
-export const ghMissing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === "ENOENT" && (e as NodeJS.ErrnoException).path === "gh";
+// A missing cwd also gives ENOENT with path "gh", so only an existing cwd means gh itself is missing.
+export const ghMissing = (e: unknown, cwd: string): boolean => (e as NodeJS.ErrnoException).code === "ENOENT" && existsSync(cwd);
 
 export interface PrDot { text: string; mark: Mark }
 export interface PollThread { id: string; repo: string; worktree: string; branch: string }
@@ -65,7 +66,7 @@ export async function pollPrs(threads: PollThread[], list = listPrs): Promise<{ 
       const all = matchAll(prs, branches);
       if (all.length) found.set(t.id, all.map((p) => ({ text: `#${p.number}`, mark: p.state === "MERGED" ? "merged" : p.state === "CLOSED" ? "closed" : mark(p.statusCheckRollup) })));
     } catch (err) {
-      if (ghMissing(err)) return { found, failed: true, stop: true };
+      if (ghMissing(err, t.repo)) return { found, failed: true, stop: true };
       failed = true;
     }
   }
