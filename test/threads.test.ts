@@ -179,8 +179,11 @@ test("a failed setup is reported as such and rerun on the next turn", async () =
   const { ref, turn } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, { ...cfg, setup }, { title: "s", agent: "pi", brief: "b" }));
   assert.match((await result(ref, turn)).error ?? "", /setup failed/);
   writeFileSync(flag, "");
-  const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => startTurn(home, { ...cfg, setup }, ref, "again"));
+  const argvLog = join(tempDir(), "argv");
+  const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () => startTurn(home, { ...cfg, setup }, ref, "again"));
   assert.equal((await result(ref, n)).error, null);
+  // The failed setup never started the agent, so this turn opens its session and gets the brief.
+  assert.match(JSON.parse(readFileSync(argvLog, "utf8")).at(-1), /thread t1[\s\S]*Brief:\nb\n\nThe coordinator adds:\nagain$/);
   assert.ok(existsSync(join(ref.dir, "setup-done")));
 });
 
