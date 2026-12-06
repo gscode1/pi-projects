@@ -64,7 +64,7 @@ pi-projects chat ~/projects/shop --model <provider>/<model>
 | Key | Default | Meaning |
 |---|---|---|
 | `repo` | the repo you ran `init` in | the code repo; worktrees go in a `worktrees/` folder beside it |
-| `base` | the branch `origin/HEAD` points to, else `origin/main` | the ref new worktrees branch from; `init` checks it exists (`--base <ref>` overrides) |
+| `base` | `origin/main`; `init` writes the branch `origin/HEAD` points to | the ref new worktrees branch from, a plain ref name; `init` checks it exists (`--base <ref>` overrides) |
 | `setup` | none | a shell command run in each new worktree before the first agent turn, e.g. `npm ci` |
 | `cap` | `3` | most thread turns running at once |
 | `timeout` | `60` | minutes per turn; the coordinator can override it per turn |

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { CONFIG_DEFAULTS, isHome, loadConfig, lockHolder, paths, readJson, type Config } from "./home.ts";
 import { remote } from "./rex.ts";
 import { GUIDE } from "./state.ts";
+import { checkPlainRef } from "./threads.ts";
 
 const HOME_DIR = ".pp";
 const EXTENSION = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./extension.ts" : "./extension.js", import.meta.url));
@@ -71,6 +72,7 @@ export function init(dir: string, repo: string, given?: string): void {
   if (isHome(dir)) throw new Error(`${dir} is already a project home`);
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
   const base = given ?? defaultBase(repo);
+  checkPlainRef(base);
   // Fail here, not at the first thread with a raw git error.
   if (spawnSync("git", ["rev-parse", "--verify", "--quiet", `${base}^{commit}`], { cwd: repo }).status !== 0) {
     throw new Error(`base ${base} does not exist in ${repo} (no such branch, no origin, or no commits yet); pass --base <ref> with a ref that exists, for instance --base master`);

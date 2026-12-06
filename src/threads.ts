@@ -150,6 +150,11 @@ export function briefPrompt(meta: ThreadMeta, brief: string): string {
   ].join("\n");
 }
 
+// Shared with init, so init refuses a base that every pp_thread_new would refuse later.
+export function checkPlainRef(base: string): void {
+  if (!/^[\w.][\w./-]*$/.test(base) || base.includes("..")) throw new Error(`base ${JSON.stringify(base)} is not a plain ref name`);
+}
+
 export async function newThread(home: string, cfg: Config, o: NewThread): Promise<{ ref: ThreadRef; turn: number }> {
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
   if ((o.agent === "agy" || o.agent === "opencode" || o.agent === "codex") && o.worktree === false) throw new Error(`${o.agent} has no switch to ignore context files, so it cannot be a research thread (worktree: false); use pi or claude`);
@@ -160,7 +165,7 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   // base comes from a tool argument: a leading "-" would be read as a git option.
   const base = o.base ?? cfg.base;
-  if (!/^[\w.][\w./-]*$/.test(base) || base.includes("..")) throw new Error(`base ${JSON.stringify(base)} is not a plain ref name`);
+  checkPlainRef(base);
   ensureDir(paths.threads(home));
   // Claim the number atomically: another pi in this home may pick the same max + 1,
   // and differently titled dirs would not collide on their own.

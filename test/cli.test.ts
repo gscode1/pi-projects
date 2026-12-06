@@ -19,6 +19,7 @@ test("init writes a base that exists: origin/HEAD's branch, or a clear refusal",
   init(join(clone, ".pp"), clone);
   assert.equal(loadConfig(join(clone, ".pp")).base, "origin/master");
   assert.throws(() => init(join(clone, "x"), clone, "origin/nope"), /base origin\/nope does not exist.*--base/);
+  assert.throws(() => init(join(clone, "x"), clone, "origin/master~1"), /not a plain ref name/);
   const bare = realpathSync(tempDir()); // no origin, no commits
   git(bare, "init", "-q", "-b", "master");
   assert.throws(() => init(join(bare, ".pp"), bare), /base origin\/main does not exist/);
