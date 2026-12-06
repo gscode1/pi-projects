@@ -27,7 +27,10 @@ async function git(cwd: string, args: string[]): Promise<string> {
 
 // Parallel `worktree add` calls can collide on .git/config's lock; one retry is enough.
 // A failed add can leave its branch behind; it is deleted only if this call created it.
+// --no-track: a branch tracking origin/main makes `git push` fail and hints at pushing to main.
 async function addWorktree(repo: string, branch: string, worktree: string, base: string): Promise<void> {
+  const remote = /^([^/]+)\//.exec(base)?.[1];
+  if (remote) await git(repo, ["fetch", "-q", remote]).catch(() => {}); // offline: a stale base is better than no thread
   const args = ["worktree", "add", "-q", "--no-track", "-b", branch, worktree, base];
   const existed = await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).then(() => true, () => false);
   const dropBranch = () => (existed ? Promise.resolve() : git(repo, ["branch", "-D", branch]).then(() => {}, () => {}));
@@ -160,16 +163,7 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
     const repo = resolve(home, o.repo ?? cfg.repo);
     const worktree = join(dirname(repo), "worktrees", `${basename(repo)}-${id}-${slug}`);
     const branch = `pp/${id}-${slug}`;
-    const remote = /^([^/]+)\//.exec(base)?.[1];
     try {
-      if (remote) {
-        try {
-          await git(repo, ["fetch", "-q", remote]);
-        } catch {
-          // offline: a stale base is better than no thread
-        }
-      }
-      // --no-track: a branch tracking origin/main makes `git push` fail and hints at pushing to main.
       await addWorktree(repo, branch, worktree, base);
     } catch (err) {
       rmSync(dir, { recursive: true, force: true });
