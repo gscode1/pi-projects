@@ -265,12 +265,12 @@ test("/pp view: files open local threads changed since base, from a picker, f in
   initTheme("dark"); // pi's Markdown theme reads the global theme, as in the running app
   const [home, wt] = [tempDir(), tempDir()];
   execFileSync("sh", ["-c", "git init -q -b main && echo a > a.txt && COMMIT && git switch -qc work && printf '# Title\\n\\nSome *text*.\\n' > new.md && COMMIT && (echo '# plain'; seq 0 19) > a.txt && echo c > c.txt".replaceAll("COMMIT", "git add . && git -c user.name=t -c user.email=t@t commit -qm x")], { cwd: wt });
-  writeJson(paths.config(home), { repo: home, base: "main" });
+  writeJson(paths.config(home), { repo: home, base: "nope" }); // the thread's own base wins
   trust(home);
   writeFileSync(`${home}/locked.md`, "x", { mode: 0 }); // unreadable: an error header, not a throw from the timer
   for (const [id, host] of [["t1", undefined], ["t2", "studio"]]) { // t2 runs on a Rex host: its files are not here
     mkdirSync(`${paths.threads(home)}/${id}-a`, { recursive: true });
-    writeJson(paths.meta(`${paths.threads(home)}/${id}-a`), { id, title: "x", agent: "pi", sessionId: "s", state: "open", created: "", worktree: wt, host });
+    writeJson(paths.meta(`${paths.threads(home)}/${id}-a`), { id, title: "x", agent: "pi", sessionId: "s", state: "open", created: "", worktree: wt, base: "main", host });
   }
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);

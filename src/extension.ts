@@ -345,7 +345,7 @@ export default function (pi: ExtensionAPI): void {
     if (filesOf) await view(c, "", [filesOf]);
   }
   // Newest thread first: the file the operator wants was usually just written.
-  const changesOf = (threads: ThreadRef[]) => threads.toReversed().flatMap((t) => changedFiles(t.meta, loadConfig(home!).base));
+  const changesOf = (threads: ThreadRef[]) => threads.toReversed().flatMap((t) => changedFiles(t.meta, t.meta.base ?? loadConfig(home!).base));
   const TREE_OPEN_MAX = 30; // more changed files than this and the folders start collapsed
   // A collapsible tree of the changed files, each tagged with its threads (* = uncommitted). Resolves with the pick, or undefined on Esc.
   function pickChange(c: ExtensionContext, changes: Change[], title: string): Promise<Change[] | undefined> {

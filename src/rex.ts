@@ -69,7 +69,7 @@ const homeOf = (ref: ThreadRef): string => dirname(dirname(ref.dir));
 // Pushes meta.json and the turn dir (prompt, run.json) in one atomic cp, then starts the wrapper on
 // the host. Only a definite failure rolls the local turn back. If the connection drops during the
 // start, the turn may be running, so it is kept: the host sweep or the grace settles it.
-export async function launch(home: string, ref: ThreadRef, turn: number, base = loadConfig(home).base): Promise<void> {
+export async function launch(home: string, ref: ThreadRef, turn: number, base = ref.meta.base ?? loadConfig(home).base): Promise<void> {
   const host = ref.meta.host!;
   const dir = paths.turn(ref.dir, turn);
   const stage = mkdtempSync(join(tmpdir(), "pp-rex-"));
