@@ -60,10 +60,12 @@ test("a host thread: worktree on the host, results pulled, claude resumed there,
 
 test("a definite launch failure rolls back both sides; after a dropped connection the turn is kept and never started twice", async () => {
   const { home, cfg, host, mirror } = project();
-  await assert.rejects(newThread(home, { ...cfg, hosts: { h1: { repo: "~/nope" } } }, { title: "x", agent: "pi", brief: "b", host: "h1" }), /host h1: pi-projects: /);
+  await assert.rejects(newThread(home, { ...cfg, hosts: { h1: { repo: "~/nope" } } }, { title: "x", agent: "pi", brief: "b", host: "h1" }), /host h1: pi-projects: no repo at .*nope on this host/);
   assert.deepEqual([readdirSync(paths.threads(home)), readdirSync(join(host, ".blocks"))], [[".ids"], []]);
   assert.ok(!existsSync(join(host, ".pp-remote", basename(home), "threads", "t1-x", "turns", "1")));
-  const ref = await newOn(home, cfg, { FAKE_REX_DROP: "launch", FAKE_FIXTURE: fixture("pi-ok") });
+  const flaky = join(tempDir(), "flaky"); // the push is reported cut off once, then retried
+  const ref = await newOn(home, cfg, { FAKE_REX_DROP: "launch", FAKE_REX_FLAKY_CP: flaky, FAKE_FIXTURE: fixture("pi-ok") });
+  assert.ok(existsSync(flaky));
   assert.equal(threadStatus(ref).state, "running");
   assert.equal((await pulled(home, ref)).final, "PELICAN-7");
   const hostOp = (dir: string, now: number) => spawnSync(process.execPath, [cli, "remote", "launch", dir, String(now), "main"], { env: { ...process.env, HOME: host }, encoding: "utf8" });

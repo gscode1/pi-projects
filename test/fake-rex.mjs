@@ -3,6 +3,7 @@
 // `run --wait -- pi-projects ...` runs src/cli.ts there; a failed or --keep-open block stays in .blocks/ until closed.
 // FAKE_REX_LOG: append argv as a JSON line. FAKE_REX_DOWN=1: no server. FAKE_REX_HANG=<ms>: hang, then
 // drop. FAKE_REX_DROP=<op>: run a command with that word, then drop the connection (empty stdout, exit 4).
+// FAKE_REX_FLAKY_CP=<file>: the first cp copies, then reports it was cut off (seen on a real host).
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -22,6 +23,7 @@ if (cmd === "cp") { // like rex: no parents are created; a directory that exists
   const [from, to] = dest.startsWith(":") ? [src, onHost(dest)] : [onHost(src), dest];
   if (!existsSync(from) || !existsSync(to)) exit(1, `${existsSync(from) ? dest : src} not found`);
   cpSync(from, join(to, basename(from)), { recursive: true, preserveTimestamps: true });
+  if (env.FAKE_REX_FLAKY_CP && !existsSync(env.FAKE_REX_FLAKY_CP)) (appendFileSync(env.FAKE_REX_FLAKY_CP, ""), exit(1, "the copy was cut off before it finished; nothing was changed"));
 } else if (cmd === "run") {
   const [prog, ...args] = rest.slice(rest.indexOf("--") + 1);
   const id = `block:${process.pid}`;

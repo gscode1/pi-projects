@@ -81,7 +81,9 @@ export async function launch(home: string, ref: ThreadRef, turn: number, base = 
       cpSync(dir, paths.turn(t, turn), { recursive: true, preserveTimestamps: true });
       writeJson(paths.meta(t), { ...ref.meta, host: undefined }); // on the host it is a local thread
       await run(host, "mkdir", remote(home)); // cp does not create parents
-      await rex(host, ["cp", "-r", join(stage, "threads"), `:${remote(home)}`]);
+      // Retried once: Rex reported a completed push as cut off (observed once on a real host); a repeat merges the same files.
+      const push = () => rex(host, ["cp", "-r", join(stage, "threads"), `:${remote(home)}`]);
+      await push().catch(push);
       pushed = true;
       await run(host, "launch", remote(dir), String(Date.now()), base);
     });
@@ -172,6 +174,7 @@ export async function remote([op, path = "", now, base = ""]: string[]): Promise
     // Deadlines and the start grace are absolute times, so the clocks must agree.
     if (!(Math.abs(Number(now) - Date.now()) <= SKEW_MS)) throw new Error("the host's clock differs from the coordinator's by more than a minute; sync it (NTP)");
     if (existsSync(paths.result(dir))) throw new Error("the host swept an earlier start of this turn that had failed; send again");
+    if (!existsSync(ref.meta.repo)) throw new Error(`no repo at ${ref.meta.repo} on this host; clone it there first`); // git would say "spawn git ENOENT"
     if (!existsSync(ref.meta.worktree)) await addWorktree(ref.meta.repo, meta.branch!, ref.meta.worktree, base);
     const spec = readJson<RunSpec>(paths.run(dir))!;
     // The coordinator checked for a claude session on its own machine; the session lives here.
