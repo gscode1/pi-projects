@@ -1,6 +1,6 @@
 # pi-projects: design
 
-Status: accepted 2026-12-05; built and in use for pi, claude and agy agents (opencode not yet). This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
+Status: accepted 2026-12-05; built and in use for pi, claude and agy agents (opencode not yet). Rex mode (threads on remote hosts, §3.6) is opt-in and not yet verified on a real host. This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
 
 ## 1. Goal
 
@@ -59,7 +59,7 @@ Non-goals for v1:
 ### 3.2 The `pp` pi extension (the only "app")
 
 - **Tools:**
-  - `pp_thread_new(title, agent, brief, model?, thinking?, repo?, base?, worktree=true)`: creates the thread folder `threads/t<n>-<slug>/` and the worktree `<repo parent>/worktrees/<repo>-t<n>-<slug>` on branch `pp/t<n>-<slug>` (or none, for research threads, which run in the thread folder with the agent's context-file loading off: pi `--no-context-files`, claude `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, so the home's `AGENTS.md` is not their rules), and starts turn 1. Turn 1's wrapper runs the project `setup` command in the worktree before the agent, so the coordinator never waits for it and the deadline covers it. A successful setup writes `setup-done` in the thread folder; until it exists every turn reruns setup, and a turn whose setup fails ends with the error "setup failed".
+  - `pp_thread_new(title, agent, brief, model?, thinking?, repo?, base?, worktree=true, host?)`: creates the thread folder `threads/t<n>-<slug>/` and the worktree `<repo parent>/worktrees/<repo>-t<n>-<slug>` on branch `pp/t<n>-<slug>` (or none, for research threads, which run in the thread folder with the agent's context-file loading off: pi `--no-context-files`, claude `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, so the home's `AGENTS.md` is not their rules), and starts turn 1. Turn 1's wrapper runs the project `setup` command in the worktree before the agent, so the coordinator never waits for it and the deadline covers it. A successful setup writes `setup-done` in the thread folder; until it exists every turn reruns setup, and a turn whose setup fails ends with the error "setup failed".
   - `pp_send(thread, message, timeout?)`: starts the next turn, resuming the session. It **refuses if the thread already has a running turn** or the concurrency cap is reached.
   - `pp_status([thread])`, `pp_read(thread, turn?)` (the last 4k characters; of the viewer's readable lines for a running turn), `pp_stop(thread)` (writes a `stopped` marker, then kills the turn's tree; its result says it was stopped).
   - `pp_thread_close(thread)`: marks the thread closed, drops its pending wakes, removes the worktree only if it is clean, and keeps the branch.
@@ -136,14 +136,14 @@ Non-goals for v1:
 
 ```
 <project-home>/                    default <repo>/.pp, a plain folder; git tracks only the operator's files
-  pp.json                          { repo (".." for <repo>/.pp), base, setup, cap, timeout, agentArgs, coordinatorExtensions }
+  pp.json                          { repo (".." for <repo>/.pp), base, setup, cap, timeout, agentArgs, coordinatorExtensions, hosts }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   MEMORY.md                        one line per fact; details in memory/<topic>.md
   NOW.md                           coordinator-owned: only actionable lines: goals in progress, asks not yet threads, what waits on the operator (at most 600 chars; 1,500 hard cap including notice)
   memory/
   wakes/<ts>.json                  pending wakes (local) (claimed with a reported marker)
   threads/<id>-<slug>/
-    meta.json                      agent, model, thinking, repo, worktree, branch, session id, state
+    meta.json                      agent, model, thinking, repo, worktree, branch, host, session id, state
     brief.md                       goal and "done means"
     turns/<n>/{prompt.md,run.json,pid,out.jsonl,result.json,stopped,reported,handled}
 ```
@@ -159,6 +159,17 @@ Non-goals for v1:
 - Desktop and phone: the Rex pane (Rex app on mobile, `rex -S` for remote hosts).
 - No push notifications in v1 (operator decision 2026-12-05). Add one later only if Rex alone proves not enough.
 
+### 3.6 Rex mode (threads on remote hosts, opt-in)
+
+- **Opt-in:** `pp.json` `hosts: { <rex host label>: { repo, home? } }` and `pp_thread_new(..., host)`. Without `hosts` no new code runs and Rex is not needed; all remote code is in `src/rex.ts` and is reached only for a thread with `meta.host`. `worktree: false` is refused on a host.
+- **Mirror:** the host keeps a mirror of the project home at `home` (default `~/.pp-remote/<repo name>`), same layout. There the thread is an ordinary local thread (its `meta.json` without `host`), so the host runs the existing code: `addWorktree` (with its fetch), `spawnWrapper`, pp-run, `sweepLost`, `stopThread` and `closeThread`. `meta.repo` and `meta.worktree` are paths on the host; `~` is kept as written and expanded there (Rex passes argv quoted).
+- **Calls:** every call is `rex -S <host> --autostart=false run --wait --keep-open --focus=false -s pp -- pi-projects remote <op> <path> [now base]` through the host's login shell (where node, pi-projects and the agents are on `PATH`; never `--shell=none`), or `rex cp -r`. A `block:` line on stdout means the host ran the op and the exit code is its own; an empty stdout is Rex's or the transport's error (exit 1, 3 or 4), so the host is unreachable and may or may not have run it. Every block is kept open, read on failure (its screen is the error message) and closed: without `--keep-open`, a block that fails after its first moments closes itself and loses its screen (observed, Rex 0.1.0-preview.27). The operator creates the session `pp` once per host; a missing session is an error that names the command. All calls to one host go through one promise chain; `run` has a 60 s and `cp` a 120 s timeout.
+- **Turn start:** `startTurn` is unchanged except that it does not spawn for a host; the caller then awaits `launch`: `remote mkdir`, one atomic `rex cp` of `meta.json` and the turn dir (prompt, `run.json`), then `remote launch`. The host refuses clock skew over 60 s and a turn dir that already has `pid` or `out.jsonl`, creates the worktree if missing, drops `setup` once `setup-done` exists there, picks claude's `--resume`/`--session-id` by its own session files, and spawns the wrapper (on Linux under a Rex systemd service, through `systemd-run --user --scope` when that works, because systemd kills a service's whole cgroup on restart and `setsid` does not leave it). A failure there removes the remote turn dir. Locally, a definite failure (a cp error or a non-zero op) removes the turn dir and fails the tool; a dropped connection after the push keeps the turn as running, since its wrapper may be running, and the host sweep or the grace settles it.
+- **Poll:** fire-and-forget from the tick, per host at most every 30 s and never two at once: `remote sweep` (the host's `sweepLost`), then one `rex cp` pull per remote turn without a local result (out.jsonl, pid, result.json; atomic). The poller is the only local writer of a remote result. If a turn still has none 15 minutes after its deadline (host down, asleep or rebooted), the poller writes a lost result ("no result from host h"); a later remote result stays on the host. An agy session id in a pulled result is copied to the local `meta.json`.
+- **Stop and close:** `remote stop` and `remote close` run `stopThread` and `closeThread` on the host. On an unreachable host, close still closes the thread locally and says that the worktree is left there.
+- **Shown:** a remote turn is running until its result is pulled (no local pid check); `@host` in the thread rows and state lines; no PR dot (its branches are on the host). The thread prompt tells the agent to push at the end of every turn: the coordinator sees only pushed work.
+- **Needs a real host before merge:** a turn surviving a Rex restart (Linux: `systemctl --user restart` with and without the scope), a reboot mid-turn, the login `PATH`, latency and time-to-fail over Tailscale, `ps -o lstart` on Linux, `gh` push from a turn, no leaked blocks.
+
 ## 4. Enforced in code (only these)
 
 1. One git worktree per thread (when the thread has a worktree). The branch is kept; nothing is force-pushed or deleted automatically, and the worktree is removed only when clean, on close.
@@ -168,6 +179,8 @@ Non-goals for v1:
 5. A per-turn wall-clock deadline that kills the process group.
 6. Every coordinator run started by the operator or by a wake, and every report and nudge, carries the current project state derived from files.
 7. One coordinator per project home. The extension takes `coordinator.lock` (pid plus process start time) at session start and releases it at shutdown; a dead or pid-reused holder is taken over (removing the stale lock is serialised by `coordinator.lock.taking`, so two starters cannot both win), and `/new` and `/reload` keep it. A session that finds a live holder stays inert (no polling, no reports) and shows its pid in the status line; `pi-projects chat` refuses to start.
+
+For a thread on a host (Rex mode, §3.6) these differ: (1) the worktree is created and removed on the host by the same code and clean rule; (2) the host writes one result as above, and locally there is one result, from an atomic pull or the poller's lost verdict at deadline + 15 min, which can be wrong for a host that comes back later; liveness is pid plus start time on the host, seen up to 30 s late; (3) reports arrive up to 30 s late; (4) a remote turn without a local result counts as running toward the project-wide cap, also while its host is unreachable; (5) the host's wrapper enforces the deadline, and if it dies, the orphaned agent is killed only by the host sweep, that is while the coordinator polls and reaches the host; the absolute deadline assumes the clocks agree (a launch with more than 60 s of skew is refused).
 
 Everything else is prompt guidance in `AGENTS.md` and the extension's system-prompt addition (`pp_guide`): do only quick tasks (status, a lookup of one or two tool calls, NOW.md, a short draft) and delegate the rest, the shortest useful reply by default (outcome plus any decision needed; no method, detail lists or restated reports) at goal level (no thread ids or branch names), one short line before the first tool call of a run (tool calls are hidden, so the chat would look frozen), when to delegate, how to brief ("done means"), rewrite `NOW.md` whole (very concise, only actionable lines: goals in progress, asks not yet threads, what waits on the operator; no status, history or standing rules; done entries deleted) when the operator gives or changes a goal or a report finishes one, never read diffs or logs itself (start a thread), asking the operator with options, PR ownership, evidence before merging (`gh pr checks`), one retry of a failed turn, model and thinking by difficulty, routine progress in one line, memory hygiene. Thread prompts ask for a short final report (at most 15 lines; long detail goes in a file) because reports and `pp_read` cut at 4k characters. Wording is borrowed from Orca's bot and worker preambles.
 
@@ -186,7 +199,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 1,900 lines of source, including the copied helpers, and about 1,100 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 2,100 lines of source, including the copied helpers, and about 1,250 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -195,7 +208,8 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
   - timeout kill;
   - the one-turn-per-thread lock;
   - the settle check: one nudge per result, no continuation after an error or abort, the retry limit, re-report of unhandled results at startup;
-  - `renderState`: the size cap, closed threads omitted, the thread lines in report and nudge.
+  - `renderState`: the size cap, closed threads omitted, the thread lines in report and nudge;
+  - Rex mode, with a fake `rex` that maps each host to a temp dir: launch, pull, resume, rollback, a dropped or hung connection, a down host, stop and close.
 
   One manual smoke run per real agent, and a manual amnesia test: a fresh session on a project mid-work is asked "what's next?" and must name every open thread's next step.
 
@@ -239,3 +253,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 21. A home is trusted by its path and the sha256 of its `pp.json`, not by path alone: a `pp.json` that changed after trust (pull, merged PR) is untrusted until the operator trusts it again (§3.4). `AGENTS.md` is not hashed (operator, 2026-12-05). Source went from 1,852 to 1,855 lines, slightly over the 1,850 budget, accepted by the operator.
 22. Source budget raised from about 1,850 to about 1,900 lines; tests stay at about 1,000 (operator, 2026-12-05). Source was at 1,861 after the model/effort footer change.
 23. Test budget raised from about 1,000 to about 1,100 lines, after regression tests for real bugs (operator, 2026-12-05).
+24. Rex mode: threads can run on remote hosts through the `rex` CLI, opt-in per project (`hosts`) and per thread (`host`); local mode is unchanged and needs no Rex (§3.6). From the t107 spike and the t108 review: a mirror home on the host that reuses the local code, the poller as the only local writer, a definite vs ambiguous launch, the operator creates the session `pp`, no version check, the absolute deadline with a skew check. Source budget raised from about 1,900 to about 2,100 lines and tests from about 1,100 to about 1,250 (operator, 2026-12-06).
