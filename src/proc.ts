@@ -1,5 +1,5 @@
 // Process helpers for detached thread turns (design §3.3).
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 
 // from pi-tick run-registry.mjs: EPERM proves the pid exists; only ESRCH means gone.
 export function isPidAlive(pid: number): boolean {
@@ -89,6 +89,25 @@ export async function killTree(root: number, graceMs = 5000): Promise<void> {
   while (Date.now() < until && anyGroupAlive(groups)) await new Promise((r) => setTimeout(r, 100));
   for (const g of treeGroups(root)) groups.add(g);
   signalGroups(groups, "SIGKILL");
+}
+
+// Runs `command` in its own process group and calls `done` once, when it ends: `how` is
+// "exit 0", "killed" (SIGTERM shortly before `latest`) or the spawn error, `out` its last
+// 2,000 output characters. A pi restart loses the result (design §3.2).
+export function runWatch(command: string, cwd: string, latest: number, done: (how: string, out: string) => void): void {
+  let out = "";
+  let killed = false;
+  const keep = (b: Buffer) => void (out = `${out}${b}`.slice(-2000));
+  const child = spawn("/bin/sh", ["-c", command], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.on("data", keep);
+  child.stderr.on("data", keep);
+  // The margin lets the poller deliver the wake by `latest`.
+  const timer = setTimeout(() => {
+    killed = true;
+    void killTree(child.pid!, 1000);
+  }, Math.max(0, latest - Date.now() - 2000));
+  child.once("error", (err) => (clearTimeout(timer), done(`failed to start: ${err.message}`, out)));
+  child.once("close", (code, signal) => (clearTimeout(timer), done(killed ? "killed at the latest time" : signal ? `signal ${signal}` : `exit ${code}`, out)));
 }
 
 // Thread agents must not believe they are nested in the coordinator's agent, and git

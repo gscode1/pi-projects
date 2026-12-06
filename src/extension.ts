@@ -10,11 +10,12 @@ import { Type } from "typebox";
 import { footerLines } from "./footer.ts";
 import { hiddenRenderers, runMarker } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
-import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, type AgentName, type Result, type ThreadRef } from "./home.ts";
+import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, writeJson, type AgentName, type Result, type ThreadRef, type Wake } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { agentLabel, ago, guide, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
+import { runWatch } from "./proc.ts";
 import { launch, pollRemote } from "./rex.ts";
 import { changedFiles, changeTree, fileLines, holdBack, viewLines, type Change, type Row } from "./view.ts";
 
@@ -291,11 +292,12 @@ export default function (pi: ExtensionAPI): void {
     pi.registerTool({
       name: "pp_wake",
       label: "Wake",
-      description: "Wake the coordinator later with a note, e.g. to check CI. With thread, it is that thread's next step.",
+      description: "Wake the coordinator later with a note. With command: run it in the background now and wake as soon as it exits, with its exit code and output tail; at is then the latest time. With thread, it is that thread's next step.",
       parameters: Type.Object({
         at: Type.String({ description: 'Relative ("30m", "2h", "1d") or an ISO time' }),
         note: Type.String(),
         thread: Type.Optional(Type.String()),
+        command: Type.Optional(Type.String({ description: "Shell command, run from the project home" })),
       }),
       async execute(_id, p) {
         needHome();
@@ -303,8 +305,17 @@ export default function (pi: ExtensionAPI): void {
         const at = parseAt(p.at);
         ensureDir(paths.wakes(home!));
         const file = join(paths.wakes(home!), `${at.getTime()}-${randomUUID().slice(0, 8)}.json`);
-        writeFileSync(file, JSON.stringify({ at: at.toISOString(), note: p.note, ...(p.thread ? { thread: p.thread } : {}) }, null, 2) + "\n");
-        return done(`wake set for ${at.toISOString()}`);
+        const wake: Wake = { at: at.toISOString(), note: p.command ? `${p.note}\n\`${p.command}\` has not reported; check it yourself` : p.note, ...(p.thread ? { thread: p.thread } : {}) };
+        writeFileSync(file, JSON.stringify(wake, null, 2) + "\n");
+        if (p.command) {
+          const started = Date.now();
+          runWatch(p.command, home!, at.getTime(), (how, out) => {
+            // Gone: its thread was closed. Reported: the wake was claimed already.
+            if (!existsSync(file) || existsSync(`${file}.reported`)) return;
+            writeJson(file, { ...wake, at: new Date().toISOString(), note: `${p.note}\n\`${p.command}\` ${how} after ${Math.round((Date.now() - started) / 1000)} s:\n${out.trim() || "(no output)"}` });
+          });
+        }
+        return done(`wake set for ${at.toISOString()}${p.command ? "; command started" : ""}`);
       },
     });
   }
