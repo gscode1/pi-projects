@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hiddenRenderers } from "../src/compact.ts";
+import { hiddenRenderers, runMarker } from "../src/compact.ts";
 
 test("call and result render nothing, collapsed or expanded", () => {
   const r = hiddenRenderers();
@@ -11,4 +11,13 @@ test("call and result render nothing, collapsed or expanded", () => {
   for (const expanded of [false, true]) {
     assert.deepEqual(r.renderResult!(res, { expanded, isPartial: false }, theme, {} as never).render(80), []);
   }
+});
+
+test("run marker: one line with label and time, the date when not today, cut to width", () => {
+  const theme = { fg: (_: string, s: string) => s } as never;
+  const at = new Date(2020, 0, 2, 8, 5).getTime();
+  const draw = (timestamp: number, w: number) => runMarker({ role: "custom", customType: "pp-report", content: "", display: true, details: { label: "report · a" }, timestamp }, { expanded: false, outputPad: 1 } as never, theme)!.render(w);
+  assert.deepEqual(draw(at, 80), [" ── report · a · 2020-01-02 08:05"]);
+  assert.match(draw(Date.now(), 80)[0]!, /^ ── report · a · \d\d:\d\d$/);
+  assert.equal(draw(at, 10).length, 1);
 });

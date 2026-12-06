@@ -15,12 +15,13 @@ function fakePi() {
   const handlers = new Map<string, Handler>();
   const tools: string[] = [];
   const run = new Map<string, (id: string, p: unknown) => Promise<{ content: { text: string }[] }>>();
-  const sent: { customType: string; content: string; details: { ids: string[] } }[] = [];
+  const sent: { customType: string; content: string; display: boolean; details: { ids: string[]; label: string } }[] = [];
   const shortcuts = new Map<string, (ctx: unknown) => Promise<void>>();
   let command = { getArgumentCompletions: (_prefix: string): { value: string; label: string; description: string }[] | null => null, handler: async (_args: string, _ctx: unknown) => {} };
   const api = {
     on: (name: string, h: Handler) => void handlers.set(name, h),
     registerToolRenderer: () => {},
+    registerMessageRenderer: () => {},
     registerCommand: (_name: string, c: typeof command) => void (command = c),
     registerShortcut: (key: string, s: { handler: (ctx: unknown) => Promise<void> }) => void shortcuts.set(key, s.handler),
     registerTool: (t: { name: string; execute: (id: string, p: unknown) => Promise<{ content: { text: string }[] }> }) => {
@@ -86,6 +87,8 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   assert.equal(pi.tools.length, 7);
   assert.equal(pi.sent.length, 1);
   assert.match(pi.sent[0]!.content, /^t1 turn 1 finished[\s\S]*done[\s\S]*t1 "a" \(pi\): idle/);
+  assert.equal(pi.sent[0]!.display, true);
+  assert.equal(pi.sent[0]!.details.label, "report · a");
   const sections: Record<string, string> = {};
   const contextFiles = [`${dirname(home)}/AGENTS.md`, `${home}/AGENTS.md`, "/elsewhere/.pi/agent/AGENTS.md"].map((path) => ({ path, content: "" }));
   const options = { sections, contextFiles };
@@ -116,6 +119,7 @@ test("a fired wake is not a next step", async () => {
   await pi.emit("session_start", { reason: "startup" }, home);
   const [first] = pi.sent;
   assert.ok(first, "wake reported");
+  assert.equal(first.details.label, "wake · a");
   const msg = { role: "custom", customType: "pp-report", details: first.details };
   const r = (await pi.emit("agent_before_settle", { outcome: "completed", entries: [], context: { contextMessages: [msg], pendingMessages: [] } }, home)) as { entries: { content: string }[] };
   assert.match(r.entries[0]!.content, /^t1 has no next step/);
