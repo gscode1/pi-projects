@@ -75,13 +75,37 @@ export function viewLines(agent: AgentName, out: string): string[] {
   return items.flatMap((t) => clean(t).split("\n"));
 }
 
-// Files a thread changed since base: committed, staged, modified or new. Local worktrees only: a Rex thread's files are on its host.
-export function changedFiles(meta: ThreadMeta, base: string): string[] {
+export type Change = { thread: string; rel: string; file: string; dirty: boolean };
+export type Row = { depth: number; name: string; dir?: string; changes?: Change[] }; // a folder has `dir`, a file its `changes` (one per thread)
+
+// Files a thread changed since base. dirty: not committed yet (staged, modified or new). Local worktrees only: a Rex thread's files are on its host.
+export function changedFiles(meta: ThreadMeta, base: string): Change[] {
   const wt = meta.worktree;
   if (!wt || meta.host || !existsSync(wt)) return [];
   const git = (...args: string[]) => spawnSync("git", ["-C", wt, "-c", "core.quotePath=false", ...args], { encoding: "utf8" }).stdout?.split("\n").filter(Boolean) ?? [];
   const from = git("merge-base", base, "HEAD")[0] ?? "HEAD";
-  return [...new Set([...git("diff", "--name-only", from), ...git("ls-files", "-o", "--exclude-standard")])].map((f) => join(wt, f)).filter((f) => existsSync(f));
+  const dirty = new Set([...git("diff", "--name-only", "HEAD"), ...git("ls-files", "-o", "--exclude-standard")]);
+  return [...new Set([...git("diff", "--name-only", from), ...dirty])].map((rel) => ({ thread: meta.id, rel, file: join(wt, rel), dirty: dirty.has(rel) })).filter((c) => existsSync(c.file));
+}
+
+// Folder tree of the changes, folders first; a file changed by several threads is one row. Folders in `collapsed` hide their content.
+export function changeTree(changes: Change[], collapsed: ReadonlySet<string>): Row[] {
+  const byPath = new Map<string, Change[]>();
+  for (const c of changes) byPath.set(c.rel, [...(byPath.get(c.rel) ?? []), c]);
+  const rows: Row[] = [];
+  const walk = (paths: string[], dir: string, depth: number) => {
+    const names = [...new Set(paths.map((p) => p.slice(dir.length).split("/")[0]!))];
+    const isDir = (n: string) => paths.some((p) => p.startsWith(`${dir}${n}/`));
+    for (const n of names.sort((a, b) => Number(isDir(b)) - Number(isDir(a)) || a.localeCompare(b))) {
+      if (!isDir(n)) rows.push({ depth, name: n, changes: byPath.get(dir + n) });
+      else {
+        rows.push({ depth, name: n, dir: `${dir}${n}/` });
+        if (!collapsed.has(`${dir}${n}/`)) walk(paths.filter((p) => p.startsWith(`${dir}${n}/`)), `${dir}${n}/`, depth + 1);
+      }
+    }
+  };
+  walk([...byPath.keys()], "", 0);
+  return rows;
 }
 
 // Markdown renders as in the chat; anything else is plain text.

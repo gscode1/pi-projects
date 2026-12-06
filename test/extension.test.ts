@@ -198,9 +198,9 @@ test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to t
   await pi.emit("session_start", { reason: "startup" }, home);
   const heads: string[] = [];
   let [closed, lastRender] = [0, 0];
-  type View = { render(w: number): string[]; handleInput(d: string): void; dispose(): void };
+  type View = { render(w: number): string[]; handleInput(d: string): void; dispose?(): void };
   const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: () => void) => View) => {
-    const view: View = make({ requestRender() {}, terminal: { rows: 20 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, () => void (closed++, view.dispose()));
+    const view: View = make({ requestRender() {}, terminal: { rows: 20 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, () => void (closed++, view.dispose?.()));
     assert.deepEqual(pi.rows(), []); // the thread rows would push the header off the screen
     lastRender = view.render(80).length;
     for (const key of ["x", "tui.input.tab", "tui.select.up", "tui.select.pageDown", "tui.select.cancel"]) {
@@ -239,18 +239,20 @@ test("/pp view: files open local threads changed since base, from a picker, f in
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, home);
   const seen: string[] = [];
-  const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: (r?: unknown) => void) => { render(w: number): string[]; handleInput(d: string): void; dispose(): void }) => {
+  const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: (r?: unknown) => void) => { render(w: number): string[]; handleInput(d: string): void; dispose?(): void }) => {
     let [closed, out] = [false, undefined as unknown];
-    const view = make({ requestRender() {}, terminal: { rows: 6 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, (r) => void ([closed, out] = [true, r], view.dispose()));
+    const view = make({ requestRender() {}, terminal: { rows: 6 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, (r) => void ([closed, out] = [true, r], view.dispose?.()));
     seen.push(view.render(200).map((l) => l.replace(/\x1b\[[0-9;]*m/g, "").trim()).filter(Boolean).join("|"));
-    for (const key of ["f", "tui.select.cancel"]) if (!closed) view.handleInput(key); // f picks files in the thread viewer only
+    const tree = seen.at(-1)!.includes(" changed|"); // the tree picker: down to new.md, then open it
+    for (const key of tree ? ["tui.select.down", "tui.select.down", "tui.select.confirm"] : ["f", "tui.select.cancel"]) if (!closed) view.handleInput(key); // f picks files in the thread viewer only
     return out;
   };
-  const ui = { custom, select: async (_t: string, rows: string[]) => (seen.push(rows.join(", ")), rows.find((r) => r.endsWith("new.md")) ?? rows[0]), notify: (m: string) => void seen.push(m) };
+  const ui = { custom, select: async (_t: string, rows: string[]) => rows[0], notify: (m: string) => void seen.push(m) };
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui });
   for (const args of ["view", `view ${wt}/a.txt`, "view nope.md"]) await pi.command().handler(args, { mode: "tui", ui });
-  const [hint, files] = ["↑↓ scroll · Esc or Ctrl+Q closes", "t1 · a.txt, t1 · new.md, t1 · c.txt"];
-  assert.deepEqual(seen, ["t1 · x · pi · none, t2 · x · pi · none", `t1 turn 0 none · pi · x|↑↓ scroll · f files · Tab next thread · Esc or Ctrl+Q closes`, files, `t1 · new.md|Title|Some text.|${hint}`, files, `t1 · new.md|Title|Some text.|${hint}`, `${wt}/a.txt|# plain|0|1|2|↓ 18 more · ${hint}`, `nope.md: not found|${hint}`]);
+  const [hint, files] = ["↑↓ scroll · Esc or Ctrl+Q closes", "t1 · 3 changed|a.txt  t1*|c.txt  t1*|new.md  t1|↑↓ move · Enter open or fold · ←→ fold · * uncommitted · Esc closes"];
+  const all = files.replace("t1 ·", "changed files ·");
+  assert.deepEqual(seen, [`t1 turn 0 none · pi · x|↑↓ scroll · f files · Tab next thread · Esc or Ctrl+Q closes`, files, `t1 · new.md|Title|Some text.|${hint}`, all, `t1 · new.md|Title|Some text.|${hint}`, `${wt}/a.txt|# plain|0|1|2|↓ 18 more · ${hint}`, `nope.md: not found|${hint}`]);
   assert.deepEqual(["view new", "v"].map(pi.command().getArgumentCompletions), [[{ value: `view ${wt}/new.md`, label: "t1 · new.md" }], [{ value: "view", label: "view", description: "a file an open thread changed" }]]);
   await pi.emit("session_shutdown", {}, home);
 });

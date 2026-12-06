@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { viewLines } from "../src/view.ts";
+import { changeTree, viewLines } from "../src/view.ts";
 
 const jsonl = (...events: unknown[]) => events.map((e) => JSON.stringify(e)).join("\n") + "\n";
 
@@ -55,4 +55,14 @@ test("codex: messages, shell commands without the shell, edits, a failed command
     { type: "item.completed", item: { type: "agent_message", text: "Fixed." } }, { type: "turn.failed", error: { message: "quota" } },
   );
   assert.deepEqual(viewLines("codex", out), ['→ shell "npm test"', "✗ exit 1: 1 failing", "→ edit a.ts b.ts", "Fixed.", "✗ quota"]);
+});
+
+test("changeTree: folders first and sorted, one row per path with every thread's tag, collapsed folders hide their files", { timeout: 5000 }, () => {
+  const c = (thread: string, rel: string, dirty = false) => ({ thread, rel, file: `/w/${thread}/${rel}`, dirty });
+  const changes = [c("t1", "src/a.ts"), c("t2", "src/a.ts", true), c("t1", "README.md"), c("t2", "src/lib/b.ts")];
+  const rows = changeTree(changes, new Set());
+  assert.deepEqual(rows.map((r) => `${r.depth}${r.dir ? "d" : "f"} ${r.name}`), ["0d src", "1d lib", "2f b.ts", "1f a.ts", "0f README.md"]);
+  assert.deepEqual(rows[3]!.changes!.map((x) => [x.thread, x.dirty]), [["t1", false], ["t2", true]]);
+  assert.deepEqual(changeTree(changes, new Set(["src/"])).map((r) => r.name), ["src", "README.md"]);
+  assert.deepEqual(changeTree(changes, new Set(["src/lib/"])).map((r) => r.name), ["src", "lib", "a.ts", "README.md"]);
 });
