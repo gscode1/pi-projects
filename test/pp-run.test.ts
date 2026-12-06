@@ -49,6 +49,12 @@ test("the deadline kills the whole tree, including a group that ignores SIGTERM"
   await waitFor(() => !isPidAlive(agent) && !isPidAlive(child));
 });
 
+test("a failing agent's plain-text error ends up in result.error", async () => {
+  const { dir, result } = await turn("pi", { FAKE_STDERR: "Error: login expired", FAKE_EXIT: "1" });
+  assert.match(result.error ?? "", /ended without a final event \(exit 1\): Error: login expired/);
+  assert.ok(existsSync(join(dir, "wrapper.log")));
+});
+
 test("an agent that cannot start still gets a result", async () => {
   const { result } = await turn("pi", {}, { argv: ["/nonexistent/agent"] });
   assert.match(result.error ?? "", /could not start|ended without/);

@@ -100,7 +100,7 @@ Non-goals for v1:
   - The groups are listed before SIGTERM: once the agent dies, its children belong to pid 1 and can't be found. The agent pid is in `turns/<n>/pid`, so the poller can kill a turn whose wrapper died. A process that daemonizes itself still escapes.
   - After a *normal* exit the wrapper does not kill leftovers: the groups can't be listed any more, and a snapshot taken beforehand would be code for something the thread prompt already forbids ("do not leave background tasks running"). A dev server an agent leaves behind keeps running until the operator or coordinator stops it; only the deadline and `pp_stop` kill the tree.
 - **Turn allocation:** `mkdir turns/<n>` is atomic and is the lock. Two concurrent turns on one session are not refused by pi or claude: they fork it silently, and the next resume follows the last-written branch. So a turn counts as lost only when its process is gone. Tool calls can run in parallel, but the cap check, `mkdir` and spawn in `startTurn` are synchronous, so no other call can interleave there and no mutex is needed.
-- **Output:** stdout and stderr go to `turns/<n>/out.jsonl`.
+- **Output:** stdout and stderr go to `turns/<n>/out.jsonl`. The wrapper's own output goes to `turns/<n>/wrapper.log`. When a turn ends without a final event or setup fails, the last few non-JSON lines of `out.jsonl` (an expired login, a bad flag) are appended to `result.error`.
   - The extension writes `run.json` (agent, argv, cwd, session id, deadline) and starts `node pp-run.js <turn dir>`; the wrapper writes `pid` (its own and the agent's pid with start times).
   - On exit the wrapper writes `result.json`: exit code or signal, final message, error, session id, usage, start and end time, `timedOut`, `lost`.
   - The exit code is not enough: pi exits 0 on a model error (last assistant message has `stopReason: "error"`), and claude's `result` line can say `subtype: "success"` with `is_error: true`. A killed run has no terminal event (pi `agent_end`, claude `result`). claude's `total_cost_usd` is cumulative over the session; this turn's cost is the sum of `model_usage_since_last_result[*].costUSD`.
@@ -149,7 +149,7 @@ Non-goals for v1:
   threads/<id>-<slug>/
     meta.json                      agent, model, thinking, repo, worktree, branch, host, session id, state
     brief.md                       goal and "done means"
-    turns/<n>/{prompt.md,run.json,pid,out.jsonl,result.json,stopped,reported,handled}
+    turns/<n>/{prompt.md,run.json,pid,out.jsonl,wrapper.log,result.json,stopped,reported,handled}
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
