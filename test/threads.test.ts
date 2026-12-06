@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
@@ -109,28 +109,36 @@ test("the sweep writes a lost result, and kills an orphaned agent at its deadlin
   const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "a", agent: "pi", brief: "b", worktree: false }));
   await result(ref, 1);
   const dead = spawnSync(process.execPath, ["-e", "console.log(process.pid)"], { encoding: "utf8" }).stdout.trim();
-  const orphan = spawnSync(process.execPath, ["-e", "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});c.unref();console.log(c.pid)"], { encoding: "utf8" }).stdout.trim();
-  // Turn 2: wrapper and agent gone, output on disk. Turn 3 in a second thread: agent outlived its wrapper.
-  const fake = (r: ThreadRef, n: number, agent: number, deadline: number) => {
-    const dir = paths.turn(r.dir, n);
-    mkdirSync(dir, { recursive: true });
-    writeJson(paths.run(dir), { agent: "pi", argv: [], cwd: dir, sessionId: r.meta.sessionId, deadline, graceMs: 200 });
-    writeJson(paths.pid(dir), { wrapper: Number(dead), wrapperStart: null, agent, agentStart: null });
-    return dir;
-  };
-  const lostDir = fake(ref, 2, Number(dead), Date.now() + 60_000);
-  copyFileSync(fixture("pi-killed"), paths.out(lostDir));
-  const other = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "b", agent: "pi", brief: "b", worktree: false }));
-  await result(other.ref, 1);
-  const orphanDir = fake(other.ref, 2, Number(orphan), Date.now() + 60_000);
-  assert.deepEqual(await sweepLost(home), [lostDir], "an orphan before its deadline still counts as running");
-  const lost = readJson<Result>(paths.result(lostDir))!;
-  assert.equal(lost.lost, true);
-  assert.match(lost.error ?? "", /^lost/);
-  assert.deepEqual(await sweepLost(home, Date.now() + 120_000), [orphanDir]);
-  assert.equal(readJson<Result>(paths.result(orphanDir))!.timedOut, true);
-  assert.match(readJson<Result>(paths.result(orphanDir))!.error ?? "", /^deadline reached/);
-  await waitFor(() => !isPidAlive(Number(orphan)));
+  // Spawned by the test itself, not via a short-lived middle process: no reparenting window in which the pid can look dead.
+  const orphanProc = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+  orphanProc.unref();
+  const orphan = String(orphanProc.pid);
+  try {
+    // Turn 2: wrapper and agent gone, output on disk. Turn 3 in a second thread: agent outlived its wrapper.
+    const fake = (r: ThreadRef, n: number, agent: number, deadline: number) => {
+      const dir = paths.turn(r.dir, n);
+      mkdirSync(dir, { recursive: true });
+      writeJson(paths.run(dir), { agent: "pi", argv: [], cwd: dir, sessionId: r.meta.sessionId, deadline, graceMs: 200 });
+      writeJson(paths.pid(dir), { wrapper: Number(dead), wrapperStart: null, agent, agentStart: null });
+      return dir;
+    };
+    const lostDir = fake(ref, 2, Number(dead), Date.now() + 60_000);
+    copyFileSync(fixture("pi-killed"), paths.out(lostDir));
+    const other = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "b", agent: "pi", brief: "b", worktree: false }));
+    await result(other.ref, 1);
+    const orphanDir = fake(other.ref, 2, Number(orphan), Date.now() + 60_000);
+    assert.equal(isPidAlive(Number(orphan)), true, "the orphan is up before the first sweep");
+    assert.deepEqual(await sweepLost(home), [lostDir], "an orphan before its deadline still counts as running");
+    const lost = readJson<Result>(paths.result(lostDir))!;
+    assert.equal(lost.lost, true);
+    assert.match(lost.error ?? "", /^lost/);
+    assert.deepEqual(await sweepLost(home, Date.now() + 120_000), [orphanDir]);
+    assert.equal(readJson<Result>(paths.result(orphanDir))!.timedOut, true);
+    assert.match(readJson<Result>(paths.result(orphanDir))!.error ?? "", /^deadline reached/);
+    await waitFor(() => !isPidAlive(Number(orphan)));
+  } finally {
+    try { process.kill(Number(orphan), "SIGKILL"); } catch {} // the sweep should have, but never leak it
+  }
 });
 
 test("the sweep also covers an older lost turn under a newer one, and a turn with no run.json", async () => {
