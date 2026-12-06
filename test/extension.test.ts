@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { execFileSync } from "node:child_process";
+import { initTheme, loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension, { parseAt } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
@@ -202,7 +203,7 @@ test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to t
     }
   };
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { select: async (_title: string, rows: string[]) => rows[1], custom } });
-  const hint = "↑↓ scroll · Tab next thread · Esc or Ctrl+Q closes";
+  const hint = "↑↓ scroll · f files · Tab next thread · Esc or Ctrl+Q closes";
   const t3 = `t3 turn 0 none · pi · title t3|${hint}`;
   assert.equal(lastRender, 20); // the overlay fills the screen
   assert.deepEqual(heads, [t3, t3, `t1 turn 1 failed: deadline reached · pi · title t1|line 12|line 29|${hint}`, `t1 turn 1 failed: deadline reached · pi · title t1|line 11|line 28|↓ 1 more · ${hint}`, `t1 turn 1 failed: deadline reached · pi · title t1|line 12|line 29|${hint}`]);
@@ -216,6 +217,35 @@ test("ctrl+q and /pp open the thread viewer on the picked thread, Tab moves to t
   const notes: string[] = [];
   await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui: { notify: (m: string) => void notes.push(m) } });
   assert.deepEqual(notes, ["pp: no open threads"]);
+  await pi.emit("session_shutdown", {}, home);
+});
+
+test("/pp view: files open local threads changed since base, from a picker, f in the thread viewer or a path; markdown rendered, opens at the top", async () => {
+  initTheme("dark"); // pi's Markdown theme reads the global theme, as in the running app
+  const [home, wt] = [tempDir(), tempDir()];
+  execFileSync("sh", ["-c", "git init -q -b main && echo a > a.txt && COMMIT && git switch -qc work && printf '# Title\\n\\nSome *text*.\\n' > new.md && COMMIT && (echo '# plain'; seq 0 19) > a.txt && echo c > c.txt".replaceAll("COMMIT", "git add . && git -c user.name=t -c user.email=t@t commit -qm x")], { cwd: wt });
+  writeJson(paths.config(home), { repo: home, base: "main" });
+  trust(home);
+  for (const [id, host] of [["t1", undefined], ["t2", "studio"]]) { // t2 runs on a Rex host: its files are not here
+    mkdirSync(`${paths.threads(home)}/${id}-a`, { recursive: true });
+    writeJson(paths.meta(`${paths.threads(home)}/${id}-a`), { id, title: "x", agent: "pi", sessionId: "s", state: "open", created: "", worktree: wt, host });
+  }
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  const seen: string[] = [];
+  const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: (r?: unknown) => void) => { render(w: number): string[]; handleInput(d: string): void; dispose(): void }) => {
+    let [closed, out] = [false, undefined as unknown];
+    const view = make({ requestRender() {}, terminal: { rows: 6 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, (r) => void ([closed, out] = [true, r], view.dispose()));
+    seen.push(view.render(200).map((l) => l.replace(/\x1b\[[0-9;]*m/g, "").trim()).filter(Boolean).join("|"));
+    for (const key of ["f", "tui.select.cancel"]) if (!closed) view.handleInput(key); // f picks files in the thread viewer only
+    return out;
+  };
+  const ui = { custom, select: async (_t: string, rows: string[]) => (seen.push(rows.join(", ")), rows.find((r) => r.endsWith("new.md")) ?? rows[0]), notify: (m: string) => void seen.push(m) };
+  await pi.shortcuts.get("ctrl+q")!({ mode: "tui", ui });
+  for (const args of ["view", `view ${wt}/a.txt`, "view nope.md"]) await pi.command().handler(args, { mode: "tui", ui });
+  const [hint, files] = ["↑↓ scroll · Esc or Ctrl+Q closes", "t1 · a.txt, t1 · new.md, t1 · c.txt"];
+  assert.deepEqual(seen, ["t1 · x · pi · none, t2 · x · pi · none", `t1 turn 0 none · pi · x|↑↓ scroll · f files · Tab next thread · Esc or Ctrl+Q closes`, files, `t1 · new.md|Title|Some text.|${hint}`, files, `t1 · new.md|Title|Some text.|${hint}`, `${wt}/a.txt|# plain|0|1|2|↓ 18 more · ${hint}`, `nope.md: not found|${hint}`]);
+  assert.deepEqual(["view new", "v"].map(pi.command().getArgumentCompletions), [[{ value: `view ${wt}/new.md`, label: "t1 · new.md" }], [{ value: "view", label: "view", description: "a file an open thread changed" }]]);
   await pi.emit("session_shutdown", {}, home);
 });
 

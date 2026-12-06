@@ -5,6 +5,7 @@
 ## [0.2.0]
 
 - opencode and Codex as thread agents, next to pi, Claude Code and agy.
+- `/pp view [path]`: read a file a thread changed (picked from a list, or `f` in the thread viewer) or any path, in the viewer overlay; markdown is rendered.
 - `pp-host-setup`: a coordinator skill that sets up a remote host for Rex mode step by step. The README host recipe now points to it.
 - Rex mode (opt-in, not yet verified on a real host): `hosts` in `pp.json` and `pp_thread_new(host)` run a thread on a remote machine through the `rex` CLI. Without `hosts`, nothing changes and Rex is not needed.
 - Thread viewer: stays under the header (thread rows hidden while open), scrolls (Up/Down, PgUp/PgDn), shows failed turns, closes with Ctrl+Q, no longer leaks its timer or runs `ps` per frame. `pp_read` of a running turn returns readable lines.
