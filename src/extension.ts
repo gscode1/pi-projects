@@ -20,6 +20,7 @@ import { launch, pollRemote } from "./rex.ts";
 import { changedFiles, changeTree, fileLines, holdBack, viewLines, type Change, type Row } from "./view.ts";
 
 const POLL_MS = 4000;
+const UNTRUSTED = "pp.json is not trusted or changed; run pi-projects trust";
 const RETRY_MS = 5 * 60_000;
 const MAX_RETRIES = 3;
 const MAX_ROWS = 8;
@@ -153,6 +154,8 @@ export default function (pi: ExtensionAPI): void {
     const c = ctx;
     ticking = true;
     try {
+      // pp.json is re-read at each use, so one changed since session_start (a pull) pauses pp until trusted again.
+      if (!isTrustedHome(home)) return void c.ui.setStatus("pp", `pp: paused, ${UNTRUSTED}`);
       sweepErrors.clear();
       await sweepLost(home, Date.now(), (dir, err) => sweepErrors.set(dir, err.message));
       if (ctx !== c) return; // the session shut down or restarted during the await
@@ -179,6 +182,7 @@ export default function (pi: ExtensionAPI): void {
 
   const needHome = () => {
     if (!home) throw new Error("not in a project home");
+    if (!isTrustedHome(home)) throw new Error(UNTRUSTED);
   };
 
   function registerTools(): void {
@@ -470,7 +474,7 @@ export default function (pi: ExtensionAPI): void {
     if (!isTrustedHome(c.cwd)) {
       home = null; // a new session elsewhere must not keep the old home
       ctx = null;
-      if (c.hasUI && isHome(c.cwd)) c.ui.setStatus("pp", "pp: not active, pp.json is not trusted or changed; run pi-projects trust");
+      if (c.hasUI && isHome(c.cwd)) c.ui.setStatus("pp", `pp: not active, ${UNTRUSTED}`);
       return;
     }
     const other = takeLock(c.cwd);
