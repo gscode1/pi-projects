@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -36,9 +36,10 @@ function fakePi() {
   const status: (string | undefined)[] = [];
   let widget: string[] = [];
   const labels: string[] = [];
-  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, ui: { theme: { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
+  const branch: unknown[] = []; // the session's entries, as ctx.sessionManager.getBranch() gives them
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, sessionManager: { getBranch: () => branch }, ui: { theme: { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
-  return { emit, tools, sent, shortcuts, command: () => command, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
+  return { emit, tools, sent, branch, shortcuts, command: () => command, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
 
 test("inert without pp.json", async () => {
@@ -121,6 +122,29 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   assert.match(r.entries[0]!.content, /^t1 has no next step/);
   assert.equal(await settle("completed"), undefined);
   await pi.emit("session_shutdown", {}, home);
+});
+
+test("a report dropped from pi's queue (Esc) is resent at the next idle tick, once it is in the session no more", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const home = tempDir();
+    writeJson(paths.config(home), { repo: home });
+    trust(home);
+    mkdirSync(paths.wakes(home), { recursive: true });
+    writeJson(`${paths.wakes(home)}/1-a.json`, { at: "2020-01-01T00:00:00Z", note: "n" });
+    const pi = fakePi();
+    await pi.emit("session_start", { reason: "startup" }, home);
+    const poll = async () => { mock.timers.tick(4000); await new Promise((r) => setTimeout(r, 100)); };
+    await poll();
+    await poll();
+    assert.equal(pi.sent.length, 2, "claimed, then resent: it never reached the session");
+    pi.branch.push({ type: "custom_message", customType: "pp-report", details: pi.sent[1]!.details });
+    await poll();
+    assert.equal(pi.sent.length, 2);
+    await pi.emit("session_shutdown", {}, home);
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("a fired wake is not a next step", async () => {
