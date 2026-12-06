@@ -16,12 +16,12 @@ One entry point: you don't open a new session per feature or bug fix. Everything
 
 *How it fits together: one coordinator chat, many threads.*
 
-Status: v0.1, early. Design: [docs/design.md](https://github.com/gscode1/pi-projects/blob/main/docs/design.md).
+Status: v0.2, in use. Design: [docs/design.md](https://github.com/gscode1/pi-projects/blob/main/docs/design.md).
 
 ## Requirements
 
 - macOS or Linux (not Windows), Node 24.2+, git.
-- [pi](https://pi.dev) 1.8.0 on your `PATH`, logged in to a model provider (`/login` in pi, or an API key). Other pi versions are untested.
+- [pi](https://pi.dev) 1.8.0 on your `PATH`, logged in to a model provider (`/login` in pi, or an API key). Other pi versions are untested; `pi-projects chat` warns when pi is not 1.8.x.
 - For threads, the agent CLIs you want to use, each installed and logged in: `pi`, [`claude`](https://claude.com/claude-code) (Claude Code), `agy`, [`opencode`](https://opencode.ai), [`codex`](https://developers.openai.com/codex/cli) (Codex CLI).
 - Optional: [`gh`](https://cli.github.com), logged in, for a PR and CI dot next to each thread.
 

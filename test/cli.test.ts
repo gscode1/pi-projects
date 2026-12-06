@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, isTrustedHome, mainCheckout, writeSystem } from "../src/cli.ts";
+import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, isTrustedHome, mainCheckout, piVersionWarning, writeSystem } from "../src/cli.ts";
 import { loadConfig, paths } from "../src/home.ts";
 import { GUIDE } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
@@ -103,4 +103,11 @@ test("system writes the built-in guide to SYSTEM.md and never overwrites it", { 
   const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), "system", home], { encoding: "utf8" });
   assert.notEqual(r.status, 0); // the CLI exits non-zero too
   assert.match(r.stderr, /already exists/);
+});
+
+test("piVersionWarning is silent on pi 1.8.x and names any other version", { timeout: 5000 }, () => {
+  assert.equal(piVersionWarning("1.8.0\n"), null);
+  assert.equal(piVersionWarning("1.8.3"), null);
+  assert.match(piVersionWarning("1.9.0\n")!, /pi 1\.9\.0 found, pi 1\.8\.x expected/);
+  assert.match(piVersionWarning("")!, /unknown version/);
 });
