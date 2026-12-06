@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3.1]
+
 - Fix `pi-projects` failing right after a global install: the CLI no longer imports `@earendil-works/pi-tui`.
+- CI packs the package and runs the CLI from a global install as a smoke test.
 
 ## [0.3.0]
 
