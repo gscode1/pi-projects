@@ -3,7 +3,7 @@
 // FAKE_FIXTURE: a jsonl file to print; FAKE_SLEEP_MS: stay alive that long;
 // FAKE_ESCAPE: write the pid of a child in its own process group that ignores
 // SIGTERM (like an agent's Bash tool command); FAKE_EXIT: exit code;
-// FAKE_ARGV: append argv as a JSON line.
+// FAKE_STDERR: text to print on stderr; FAKE_ARGV: append argv as a JSON line.
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -14,6 +14,7 @@ if (env.FAKE_ESCAPE) {
   writeFileSync(env.FAKE_ESCAPE, String(c.pid));
 }
 if (env.FAKE_FIXTURE) process.stdout.write(readFileSync(env.FAKE_FIXTURE, "utf8"));
+if (env.FAKE_STDERR) process.stderr.write(env.FAKE_STDERR + "\n");
 const done = () => process.exit(Number(env.FAKE_EXIT ?? 0));
 if (env.FAKE_SLEEP_MS) setTimeout(done, Number(env.FAKE_SLEEP_MS));
 else done();

@@ -2,7 +2,7 @@
 // `node pp-run.js <turnDir>`; runs the agent from run.json in its own process
 // group, enforces the deadline and writes exactly one result.json.
 import { spawn } from "node:child_process";
-import { existsSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents, type Parsed } from "./agents.ts";
@@ -18,10 +18,19 @@ const WRAPPER = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./pp-ru
 // Starts the wrapper detached so it outlives the coordinator, its pane and pi. `prefix`: Rex mode's systemd scope.
 export function spawnWrapper(turnDir: string, prefix: string[] = []): number {
   const [cmd, ...args] = [...prefix, process.execPath, WRAPPER, turnDir];
-  const child = spawn(cmd!, args, { detached: true, stdio: "ignore", cwd: turnDir, env: agentEnv() });
+  // The wrapper's own crashes go to wrapper.log, not nowhere.
+  const log = openSync(join(turnDir, "wrapper.log"), "a");
+  const child = spawn(cmd!, args, { detached: true, stdio: ["ignore", log, log], cwd: turnDir, env: agentEnv() });
+  closeSync(log);
   child.on("error", () => {}); // a spawn failure leaves the turn without a pid; the sweep reports it lost
   child.unref();
   return child.pid ?? 0;
+}
+
+// Agents print login, flag and setup failures as plain text, which the parsers skip; the last few lines say why.
+function plainTail(out: string): string {
+  const lines = out.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("{"));
+  return lines.length ? `: ${lines.slice(-5).join(" | ").slice(-600)}` : "";
 }
 
 // Also used by the poller for a lost turn; whoever writes first wins.
@@ -43,10 +52,10 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   const timedOut = partial.timedOut ?? false;
   let error = partial.error ?? parsed.error;
   if (existsSync(paths.stopped(turnDir)) && !parsed.completed) error = "stopped by the coordinator";
-  if (!error && spec.setup && !existsSync(setupDone(turnDir))) error = "setup failed or timed out; the agent never started (see out.jsonl)";
+  if (!error && spec.setup && !existsSync(setupDone(turnDir))) error = `setup failed or timed out; the agent never started (see out.jsonl)${plainTail(out)}`;
   if (!error && timedOut) error = "deadline reached; the turn was killed";
   if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
-  if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})`;
+  if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})${plainTail(out)}`;
   // agy and codex assign their session id; keep it in meta.json even when this turn was killed.
   const sessionId = spec.sessionId || parsed.sessionId || "";
   const metaFile = paths.meta(dirname(dirname(turnDir)));
