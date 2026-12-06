@@ -51,6 +51,10 @@ export function chatArgs(extensions: string[], extra: string[]): string[] {
   return ["--no-extensions", ...[...extensions, EXTENSION].flatMap((e) => ["-e", e]), ...extra];
 }
 
+// Reporting relies on pi 1.8 hooks (agent_before_settle, design §3.2); other versions are untested, so warn but still start.
+export const piVersionWarning = (version: string): string | null =>
+  /^1\.8\./.test(version.trim()) ? null : `pi-projects: warning: pi ${version.trim() || "(unknown version)"} found, pi 1.8.x expected; reports may not arrive`;
+
 export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.base): void {
   if (isHome(dir)) throw new Error(`${dir} is already a project home`);
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
@@ -132,6 +136,8 @@ function main(argv: string[]): void {
     checkHome(dir);
     const other = lockHolder(dir);
     if (other) throw new Error(`a coordinator (pid ${other}) already runs ${dir}`);
+    const warning = piVersionWarning(spawnSync("pi", ["--version"], { encoding: "utf8" }).stdout ?? "");
+    if (warning) console.error(warning);
     const child = spawn("pi", chatArgs(loadConfig(dir).coordinatorExtensions, rest), { cwd: dir, stdio: "inherit" });
     child.on("error", (e) => {
       console.error(`pi-projects: cannot run pi: ${e.message}`);
