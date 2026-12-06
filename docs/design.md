@@ -1,6 +1,6 @@
 # pi-projects: design
 
-Status: accepted 2026-12-05; built and in use for pi, claude and agy agents (opencode not yet). Rex mode (threads on remote hosts, §3.6) is opt-in and not yet verified on a real host. This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
+Status: accepted 2026-12-05; built and in use for pi, claude and agy agents (opencode not yet). Rex mode (threads on remote hosts, §3.6) is opt-in and checked on one Linux host (a container without systemd). This is the one design page; decisions are listed in section 8. Drafted with Fable's review; its claims about the pi 1.8 docs, macOS `setsid`, `opencode --standalone` and `pi --session-id` were checked locally.
 
 ## 1. Goal
 
@@ -168,7 +168,7 @@ Non-goals for v1:
 - **Poll:** fire-and-forget from the tick, per host at most every 30 s and never two at once: `remote sweep` (the host's `sweepLost`), then one `rex cp` pull per remote turn without a local result (out.jsonl, pid, result.json; atomic). The poller is the only local writer of a remote result. If a turn still has none 15 minutes after its deadline (host down, asleep or rebooted), the poller writes a lost result ("no result from host h"); a later remote result stays on the host. An agy session id in a pulled result is copied to the local `meta.json`.
 - **Stop and close:** `remote stop` and `remote close` run `stopThread` and `closeThread` on the host. On an unreachable host, close still closes the thread locally and says that the worktree is left there.
 - **Shown:** a remote turn is running until its result is pulled (no local pid check); `@host` in the thread rows and state lines; no PR dot (its branches are on the host). The thread prompt tells the agent to push at the end of every turn: the coordinator sees only pushed work.
-- **Needs a real host before merge:** a turn surviving a Rex restart (Linux: `systemctl --user restart` with and without the scope), a reboot mid-turn, the login `PATH`, latency and time-to-fail over Tailscale, `ps -o lstart` on Linux, `gh` push from a turn, no leaked blocks.
+- **Checked on a real host** (2026-12-06, `k8s-sandbox`: a gVisor pod, aarch64, Ubuntu 24.04, node 22, no systemd): the login `PATH`, a pi turn that commits and pushes, pi resuming on turn 2, claude's `--resume` swap, stop, clean close, a definite launch failure with its captured message, `ps -o lstart` liveness, no leaked blocks. A poll takes about 0.7 s; a 39 MB pull 4 s. Once, `rex cp` reported a completed push as cut off, so the push is retried once (a repeat merges the same files). **Not yet:** a turn surviving a Rex restart (Linux under systemd: with and without the scope), a reboot mid-turn, use over Tailscale, a macOS host.
 
 ## 4. Enforced in code (only these)
 
