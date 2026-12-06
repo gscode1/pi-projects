@@ -66,6 +66,10 @@ test("a stop marker does not override a turn that completed", async () => {
   assert.equal(result.final, "PELICAN-7");
 });
 
+test("a stop wins over the error agy prints when it is killed", async () => {
+  assert.equal((await turn("agy", { FAKE_FIXTURE: fixture("agy-error") }, {}, true)).result.error, "stopped by the coordinator");
+});
+
 test("a turn the sweep already settled as lost does not start its agent", async () => {
   const dir = tempDir();
   writeJson(paths.run(dir), { agent: "pi", argv: ["pi", "-p", "hi"], cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000 });
