@@ -66,6 +66,11 @@ test("a home whose pp.json changed shows a notice instead of going silent, until
   await pi.emit("session_start", { reason: "startup" }, home);
   assert.deepEqual(pi.tools, []);
   assert.match(pi.status[0] ?? "", /not active.*pi-projects trust/);
+  trust(home);
+  await pi.emit("session_start", { reason: "startup" }, home);
+  writeJson(paths.config(home), { repo: home, setup: "changed again" }); // a pull while the coordinator runs
+  await assert.rejects(pi.call("pp_status", {}), /pi-projects trust/);
+  await pi.emit("session_shutdown", {}, home);
 });
 
 test("only an active coordinator gets the pp skills, each with a name and description pi accepts", async () => {
