@@ -9,18 +9,35 @@ import { loadConfig, paths } from "../src/home.ts";
 import { GUIDE } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
 
+test("init writes a base that exists: origin/HEAD's branch, or a clear refusal", () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+  const origin = realpathSync(tempDir());
+  git(origin, "init", "-q", "-b", "master");
+  git(origin, "commit", "-q", "--allow-empty", "-m", "base");
+  const clone = join(realpathSync(tempDir()), "c");
+  git(origin, "clone", "-q", origin, clone);
+  init(join(clone, ".pp"), clone);
+  assert.equal(loadConfig(join(clone, ".pp")).base, "origin/master");
+  assert.throws(() => init(join(clone, "x"), clone, "origin/nope"), /base origin\/nope does not exist.*--base/);
+  const bare = realpathSync(tempDir()); // no origin, no commits
+  git(bare, "init", "-q", "-b", "master");
+  assert.throws(() => init(join(bare, ".pp"), bare), /base origin\/main does not exist/);
+  assert.equal(existsSync(join(bare, ".pp")), false);
+});
+
 test("init in a repo makes a tracked <repo>/.pp home that chat finds from anywhere in the repo", () => {
   const repo = realpathSync(tempDir()); // git reports /private/var on macOS
   const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
   git(repo, "init", "-q", "-b", "main");
-  init(join(repo, ".pp"), repo);
+  git(repo, "commit", "-q", "--allow-empty", "-m", "base");
+  init(join(repo, ".pp"), repo, "main");
   assert.deepEqual(JSON.parse(readFileSync(join(repo, ".pp", ".pi", "settings.json"), "utf8")), { hideThinkingBlock: true, defaultTools: COORDINATOR_TOOLS });
   const settings = join(repo, ".pp", ".pi", "settings.json");
   writeFileSync(settings, '{"custom":1}\n');
   rmSync(join(repo, ".pp", "pp.json")); // init refuses a real home; this simulates a re-run on a half-made one
-  init(join(repo, ".pp"), repo);
+  init(join(repo, ".pp"), repo, "main");
   assert.equal(readFileSync(settings, "utf8"), '{"custom":1}\n');
-  init(join(tempDir(), "elsewhere"), repo); // an explicit home outside the repo keeps an absolute repo path
+  init(join(tempDir(), "elsewhere"), repo, "main"); // an explicit home outside the repo keeps an absolute repo path
   assert.equal(JSON.parse(readFileSync(join(repo, ".pp", "pp.json"), "utf8")).repo, ".."); // portable: .pp is tracked
   assert.equal(resolve(join(repo, ".pp"), loadConfig(join(repo, ".pp")).repo), repo);
   assert.deepEqual(loadConfig(join(repo, ".pp")).coordinatorExtensions, ["builtin:codemode"]);
@@ -38,7 +55,7 @@ test("init in a repo makes a tracked <repo>/.pp home that chat finds from anywhe
   mkdirSync(join(repo, ".pp", "sub"));
   assert.equal(findHome(join(repo, ".pp", "sub")), join(repo, ".pp"));
   git(repo, "commit", "-q", "-m", "i");
-  assert.throws(() => init(join(repo, ".pp"), repo), /already a project home/);
+  assert.throws(() => init(join(repo, ".pp"), repo, "main"), /already a project home/);
   checkHome(join(repo, ".pp"));
   // A thread worktree has its own copy of the tracked .pp: never the home, and chat from inside it finds the real one.
   const wt = realpathSync(tempDir());

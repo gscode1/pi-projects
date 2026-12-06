@@ -55,9 +55,20 @@ export function chatArgs(extensions: string[], extra: string[]): string[] {
 export const piVersionWarning = (version: string): string | null =>
   /^1\.8\./.test(version.trim()) ? null : `pi-projects: warning: pi ${version.trim() || "(unknown version)"} found, pi 1.8.x expected; reports may not arrive`;
 
-export function init(dir: string, repo: string, base: string = CONFIG_DEFAULTS.base): void {
+// The branch origin/HEAD points to (origin/master on a master repo), else the default.
+function defaultBase(repo: string): string {
+  const head = spawnSync("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { cwd: repo, encoding: "utf8" });
+  return head.status === 0 && head.stdout.trim() ? head.stdout.trim() : CONFIG_DEFAULTS.base;
+}
+
+export function init(dir: string, repo: string, given?: string): void {
   if (isHome(dir)) throw new Error(`${dir} is already a project home`);
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
+  const base = given ?? defaultBase(repo);
+  // Fail here, not at the first thread with a raw git error.
+  if (spawnSync("git", ["rev-parse", "--verify", "--quiet", `${base}^{commit}`], { cwd: repo }).status !== 0) {
+    throw new Error(`base ${base} does not exist in ${repo} (no such branch, no origin, or no commits yet); pass --base <ref> with a ref that exists, for instance --base master`);
+  }
   // A home inside the repo is tracked with it, so pp.json must not hold a path that only exists on this machine.
   const inRepo = !relative(resolve(repo), resolve(dir)).startsWith("..");
   mkdirSync(resolve(dir, "memory"), { recursive: true });
