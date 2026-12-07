@@ -449,7 +449,7 @@ test("thread viewer: [ and ] step through turns, G or ] past the last follows th
   const seen: string[] = [];
   const custom = async (make: (tui: unknown, theme: unknown, keys: unknown, done: () => void) => { render(w: number): string[]; handleInput(d: string): void; dispose?(): void }) => {
     const v = make({ requestRender() {}, terminal: { rows: 4 } }, { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, { matches: (d: string, k: string) => d === k }, () => {});
-    for (const key of ["", "[", "[", "g", "]", "[", "G", "b", "b"]) {
+    for (const key of ["", "[", "\x1b[91u", "g", "]", "[", "\x1b[103:71;2u", "b", "b"]) { // CSI-u: [ and G as the Kitty protocol may send them
       v.handleInput(key);
       seen.push(v.render(200).map((l) => l.trim()).filter(Boolean).slice(0, 3).join("|"));
     }

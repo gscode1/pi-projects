@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { isToolCallEventType, type ExtensionAPI, type ExtensionContext, type ThemeColor } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { decodePrintableKey, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { footerLines, threadRow, type RowState } from "./footer.ts";
 import { hiddenRenderers, runMarker } from "./compact.ts";
@@ -544,11 +544,12 @@ export default function (pi: ExtensionAPI): void {
           const t = "file" in ref ? null : ref;
           if (t && matchesKey(d, "f")) return done(t);
           if (t && keys.matches(d, "tui.input.tab")) [ref, back, total, turn] = [openThreads().find((_t, i, a) => a[i - 1]?.meta.id === t.meta.id) ?? openThreads()[0] ?? t, 0, undefined, 0];
-          if (t && (d === "[" || d === "]")) [turn, back, total] = [d === "[" ? Math.max(1, shown - 1) : shown + 1, 0, undefined];
+          const k = decodePrintableKey(d) ?? d; // some terminals send even plain keys as CSI-u under the Kitty protocol
+          if (t && (k === "[" || k === "]")) [turn, back, total] = [k === "[" ? Math.max(1, shown - 1) : shown + 1, 0, undefined];
           if (matchesKey(d, "b") && (t || from)) [ref, back, total, from] = t ? [{ file: paths.brief(t.dir), title: `${t.meta.id} brief` }, Infinity, undefined, t] : [from!, 0, undefined, undefined];
           back += keys.matches(d, "tui.select.up") ? 1 : keys.matches(d, "tui.select.down") ? -1 : keys.matches(d, "tui.select.pageUp") ? rows() : keys.matches(d, "tui.select.pageDown") ? -rows() : 0;
-          if (d === "g" || matchesKey(d, "home")) back = Infinity; // holdBack clamps it to the top
-          if (d === "G" || matchesKey(d, "end")) [back, turn] = [0, 0];
+          if (k === "g" || matchesKey(d, "home")) back = Infinity; // holdBack clamps it to the top
+          if (k === "G" || matchesKey(d, "end")) [back, turn] = [0, 0];
           load();
         },
         dispose: () => void (clearInterval(timer), (watching = false), updateStatus()), // pi also disposes without done(): /reload, session switch
