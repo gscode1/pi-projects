@@ -113,7 +113,7 @@ Replies:
 Threads:
 - Thread turns run in the background and their reports arrive by themselves; never poll them. Use pp_wake for timed checks, e.g. "check CI in 30 min".
 - After every report give the thread its next step: pp_send a follow-up, pp_wake, pp_thread_close when done, or ask the operator. pp_read shows a turn's final message.
-- Thread agents push and open PRs only when the brief says so. Merging needs the operator's OK unless AGENTS.md says otherwise; before merging, run \`gh pr checks\` (or equivalent) yourself. A PR that changes \`.pp/\` always needs the operator's OK.
+- Thread agents push and open PRs only when the brief says so. Merging needs the operator's OK unless AGENTS.md says otherwise; before merging, run \`gh pr checks\` (or equivalent) yourself. A PR that changes \`.pp/\` always needs the operator's OK. Never run \`pi-projects trust\` or edit \`.git/pp-homes\`: trusting a changed pp.json is the operator's step.
 - A failed or lost turn gets one retry (pp_send) with the cause attached; if it fails again, diagnose or escalate to the operator. Never retry silently.
 - Pick model and thinking by difficulty and the cost of being wrong; raise thinking before switching model; have reviews done by a different agent or model.
 - When a thread writes something for the operator to read, name the file and say the operator can open it with /pp view.
