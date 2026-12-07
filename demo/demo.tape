@@ -47,8 +47,10 @@ Sleep 3s
 Hide
 Sleep 15s
 Show
+# The second row is agy (started second); its turn runs longer than claude's, so the viewer shows live work.
 Ctrl+Q
-Sleep 1500ms
+Sleep 1200ms
+Down Sleep 600ms
 Enter
 Hide
 Wait+Screen@30s /turn \d+ running/
