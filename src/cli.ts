@@ -187,6 +187,8 @@ function main(argv: string[]): void {
     console.log(`trusted ${dir}`);
   } else if (cmd === "system") {
     console.log(`wrote ${writeSystem(findHome(process.cwd(), rest[0]))}; it replaces the built-in guide in the next prompt`);
+  } else if (cmd === "--version") { // ../package.json from both src/ and dist/
+    console.log(readJson<{ version: string }>(fileURLToPath(new URL("../package.json", import.meta.url)))?.version);
   } else if (cmd === "remote") { // Rex mode: run on a host by the coordinator's machine (design §3.6)
     remote(rest).catch((e: Error) => {
       console.error(`pi-projects: ${e.message}`);
