@@ -10,10 +10,10 @@ The previous attempt is `gscode1/pi-projects-old`. It is a reference for ideas a
 
 ## Keep it small
 
-- Size budget: about 2,970 lines of source and about 2,330 lines of tests (`docs/design.md` §6). Exceeding it needs an explicit operator decision.
+- Size budget: about 2,770 lines of source and about 2,530 lines of tests (`docs/design.md` §6; the pinned `@gscode1/agent-adapters` does not count). Exceeding it needs an explicit operator decision.
 - Only the guarantees in `docs/design.md` §4 are enforced in code. Everything else is prompt guidance in the coordinator's `AGENTS.md` and the extension's system-prompt addition. Before adding a code-enforced rule, a state, a file format or a tool, ask whether a sentence of guidance would do.
 - One design page and a short decision list at its end (§8). No separate decision log, no multi-round adversarial reviews.
-- No abstraction with only one implementation. Agent adapters are a plain table, one entry per agent.
+- No abstraction with only one implementation. Agent adapters are `@gscode1/agent-adapters`' plain table (pinned exactly); pi-projects adds only policy args (`src/agents.ts`). A gap in the package is an issue there, not a local patch.
 - Code copied from pi-tick is marked `// from pi-tick <file>` and counts toward the budget.
 
 ## Toolchain
