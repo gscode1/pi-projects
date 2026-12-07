@@ -3,8 +3,9 @@ import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, read
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isSameProcess, processStart } from "./proc.ts";
+import type { AgentName, Thinking, Usage } from "./agents.ts";
 
-export type AgentName = "pi" | "claude" | "agy" | "opencode" | "codex";
+export type { AgentName, Thinking, Usage };
 
 export interface Config {
   repo: string;
@@ -17,8 +18,7 @@ export interface Config {
   hosts?: Record<string, { repo: string; home?: string }>; // Rex mode: rex host label → repo and mirror home there
 }
 
-export const THINKING = ["low", "medium", "high"] as const; // valid for pi --thinking, claude --effort, agy --effort, codex model_reasoning_effort and as an opencode model variant
-export type Thinking = (typeof THINKING)[number];
+export const THINKING: readonly Thinking[] = ["low", "medium", "high"]; // valid for pi --thinking, claude --effort, agy --effort, codex model_reasoning_effort and as an opencode model variant
 
 export interface ThreadMeta {
   id: string;
@@ -54,12 +54,6 @@ export interface PidFile {
   wrapperStart: string | null;
   agent?: number;
   agentStart?: string | null;
-}
-
-export interface Usage {
-  input: number;
-  output: number;
-  cost?: number;
 }
 
 export interface Result {

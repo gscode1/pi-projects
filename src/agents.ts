@@ -3,7 +3,16 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { THINKING, type AgentName, type Thinking, type Usage } from "./home.ts";
+
+// No pi-projects imports: print-mode argv and parse are meant to be shared (docs/midturn-pp-send.md §8).
+export type AgentName = "pi" | "claude" | "agy" | "opencode" | "codex";
+export type Thinking = "low" | "medium" | "high";
+
+export interface Usage {
+  input: number;
+  output: number;
+  cost?: number;
+}
 
 export interface Parsed {
   final: string;
