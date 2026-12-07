@@ -121,6 +121,10 @@ To set up a host, ask the coordinator ("set up the host studio for threads"). It
 
 The thread's worktree is on the host, beside its repo. The agent commits and pushes there: you see its work once it is pushed. Each turn's output and result are pulled every 30 s, so reports come up to 30 s late. If the host stays unreachable until 15 minutes after a turn's deadline, the turn is reported lost. Closing a thread on a host that is down closes it locally and leaves its worktree there. Remote threads show `@<host>` but no PR dot.
 
+## Troubleshooting
+
+- **`a coordinator (pid <n>) already runs <dir>`:** only one coordinator may run per project home. Kill the other coordinator (`kill <pid>`) or, if the pid is gone (`ps -p <pid>` is empty), delete `<home>/coordinator.lock` and start again.
+
 ## Limits and known gaps
 
 - Agents run unattended with no sandbox. Claude may only edit inside its worktree. pi, agy, opencode and codex are told to stay there but are not confined; agy runs with `--dangerously-skip-permissions`, opencode with `--auto` and codex with `--dangerously-bypass-approvals-and-sandbox`. Run it on a machine and repos where that is acceptable.
