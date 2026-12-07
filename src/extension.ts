@@ -16,7 +16,7 @@ import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { agentLabel, ago, guide, renderState, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
 import { runWatch } from "./proc.ts";
-import { launch, pollRemote } from "./rex.ts";
+import { hostErrors, launch, pollRemote } from "./rex.ts";
 import { changedFiles, changeTree, fileLines, holdBack, viewLines, type Change, type Row } from "./view.ts";
 
 const POLL_MS = 4000;
@@ -147,6 +147,7 @@ export default function (pi: ExtensionAPI): void {
     if (unreported.has("wake")) parts.push("wake unreported");
     if (unreadable.length) parts.push(`unreadable: ${unreadable.join(", ")}`);
     if (claimErrors.size) parts.push(`report error: ${[...claimErrors].map(([id, e]) => `${id}: ${e}`).join("; ")}`);
+    for (const [h, e] of hostErrors) parts.push(`host ${h}: ${e}`);
     if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
     // Status text is flattened to one line by pi, so thread rows go in a widget below the editor.
     ctx.ui.setWidget("pp", rows.length && !watching ? [...rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? [`+${rows.length - MAX_ROWS} more`] : [])] : undefined, { placement: "belowEditor" });

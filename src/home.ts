@@ -166,6 +166,8 @@ export function loadConfig(home: string): Config {
   if (!Array.isArray(cfg.coordinatorExtensions) || !cfg.coordinatorExtensions.every((e) => typeof e === "string")) throw bad("coordinatorExtensions", "an array of strings");
   for (const [h, v] of Object.entries(cfg.hosts ?? {})) {
     if (typeof v?.repo !== "string" || !["string", "undefined"].includes(typeof v.home)) throw bad(`hosts.${h}`, 'an object with a string "repo" and an optional string "home"');
+    // A relative path would resolve against the Rex session's directory and put the worktree inside the checkout.
+    if (!/^~?\//.test(v.repo)) throw bad(`hosts.${h}.repo`, "absolute or start with ~/");
   }
   return cfg;
 }
