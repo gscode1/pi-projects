@@ -1,6 +1,6 @@
 # Mid-turn `pp_send`: implementation document
 
-Status: phase 1 built (t191, 2026-12-07; design.md §3.2, §3.3, decision 45); phases 2 and 3 not built (t184, agy switched to ACP in t186, 2026-12-07). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
+Status: phase 1 built (t191, 2026-12-07; design.md §3.2, §3.3, decision 45); phase 2 built (t196, 2026-12-07; design.md §3.3, decision 46); phase 3 not built (t184, agy switched to ACP in t186, 2026-12-07). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
 t176 (`steering.md`), t177 runs, the t179 review (`midturn-review.md`) and the t182 gap check
 (`midturn-gap.md`), all in the coordinator's `.pp/memory/`, and the opencode steer spike (2026-12-07). When a phase ships, its parts go into
 `docs/design.md` (§3.2 `pp_send`, §3.3 flags table, §4 if a guarantee changes, §6, §8) in the same PR;
@@ -33,7 +33,7 @@ turn's report as not confirmed read.
 |---|---|---|---|
 | pi | accepted (phase 1) | after the current tool batch, before the next model call | refused: host thread, old turn, turn ending |
 | claude | accepted (phase 1) | after the current tool result | same |
-| opencode | accepted (phase 2), proven 2026-12-07 | before the next model call, after the running tool ends | same |
+| opencode | accepted (phase 2, built t196) | before the next model call, after the running tool ends | same |
 | agy | accepted (phase 3), ACP | after the current tool | same |
 | codex | refused: "codex exec has no input channel" | — | hint: pp_stop, then pp_send after its report |
 
@@ -129,7 +129,7 @@ confirms the k-th delivery (agy and opencode confirm differently, §3.3, §3.4).
   unless it outlives the 60 s grace (§5 item 1).
 - `--resume` and `--session-id` both work with stream-json input (t182).
 
-### 3.3 opencode 2.4.4 (phase 2, proven 2026-12-07)
+### 3.3 opencode 2.4.4 (phase 2, built in t196; design.md §3.3 is the current description)
 
 Spike result: 21 of 21 mid-turn deliveries on paid DeepSeek (`deepseek-flash`, `deepseek-v4-pro`)
 and on opencode's free model, each read before the next model step of the same `run`. The t182
@@ -340,7 +340,7 @@ turn starts), and the MCP probe of §7.2 risk 1 (read-only `list_spaces` only).
 | Phase | Scope | Source | Tests | Gate |
 |---|---|---|---|---|
 | 1 | pi + claude + common (§5) | ~120 | ~125 | operator start (D1); run it for a few days before phase 2 |
-| 2 | opencode private serve + HTTP steer, inbox receipts, shutdown order | ~45 | ~40 | phase 1 in daily use |
+| 2 | opencode private serve + HTTP steer, inbox receipts, shutdown order. **Built in t196: about 71 source / 62 test lines** (3,000 / 2,341), over the budget; also empties the server's inbox before `run` (design decision 46) | ~45 | ~40 | phase 1 in daily use |
 | 3 | agy ACP: ~15-line JSON-RPC `request` helper, client sequence, parser (last `session/prompt` `result`), viewer branch, argv without `--settings` | ~53 | ~50 | phase 2 shipped; budget approved 2026-12-07 |
 | — | codex app-server, Rex hosts (~20 / ~25) | — | — | §7.3 |
 | — | potok fixes, items 22-26 (§5), own PR | ~14 | ~33 | any time before the §8 extraction |
@@ -388,9 +388,9 @@ live only.
   stops it. Operator picks: accept trust line + disable-by-name, or a pp-owned `CODEX_HOME` with the
   login linked (needs an exception to the credentials rule). Also: reject server-to-client requests,
   a kill fallback for EOF, 14-27 s slower thread start, a second parser and viewer branch. ~40-55 / ~50.
-- **opencode (D4).** Not a reopen: proven 2026-12-07, built in phase 2. Still to confirm in its
-  smoke runs: `OPENCODE_CONFIG_DIR` and the file-watcher switch apply to `serve`, and the `trap`
-  kills the server when `sh` itself is killed.
+- **opencode (D4).** Not a reopen: built in phase 2 (t196). Its smoke runs: both env switches reach `serve`
+  (it inherits the script's env); the `trap` killed the server when `sh` alone got SIGTERM while waiting, but
+  while `run` is in the foreground `sh` defers the trap until `run` exits, so a kill relies on the group kill.
 - **agy MCP deny (D2).** Not a reopen of the transport. When
   [#1966](https://github.com/google-antigravity/antigravity-cli/issues/1966) is fixed, re-check
   whether the deny works under `agy acp`; until then §7.2 risk 1 stands.
