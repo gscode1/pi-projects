@@ -96,6 +96,8 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   const outs = listTurns(ref.dir).map((t) => paths.out(paths.turn(ref.dir, t)));
   const started = outs.some((f) => existsSync(f) && /^\{/m.test(readFileSync(f, "utf8")));
   if (n > 1) message = started ? `${message}\n\n${REPORT_REMINDER}` : `${briefPrompt(meta, readFileSync(paths.brief(ref.dir), "utf8"))}\n\nThe coordinator adds:\n${message}`;
+  // Linux refuses a single argument over 128 KiB (E2BIG); the prompt is one.
+  if (Buffer.byteLength(message) > 120_000) throw new Error(`the message is ${Buffer.byteLength(message)} bytes with the brief and reminder, over the limit of 120000; put long text in a file and give its path`);
   const dir = paths.turn(ref.dir, n);
   ensureDir(paths.turns(ref.dir));
   mkdirSync(dir); // atomic: the one-turn lock

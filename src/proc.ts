@@ -106,8 +106,17 @@ export function runWatch(command: string, cwd: string, latest: number, done: (ho
     killed = true;
     void killTree(child.pid!, 1000);
   }, Math.max(0, latest - Date.now() - 2000));
-  child.once("error", (err) => (clearTimeout(timer), done(`failed to start: ${err.message}`, out)));
-  child.once("close", (code, signal) => (clearTimeout(timer), done(killed ? "killed at the latest time" : signal ? `signal ${signal}` : `exit ${code}`, out)));
+  let settled = false;
+  const settle = (how: string) => void (settled || ((settled = true), clearTimeout(timer), done(how, out)));
+  child.once("error", (err) => settle(`failed to start: ${err.message}`));
+  // A background child can hold stdout open, so "close" may never come. Settle on "exit",
+  // waiting at most 1 s for "close" so output still in the pipe is kept.
+  child.once("exit", (code, signal) => {
+    const how = killed ? "killed at the latest time" : signal ? `signal ${signal}` : `exit ${code}`;
+    clearTimeout(timer);
+    const grace = setTimeout(() => settle(how), 1000);
+    child.once("close", () => (clearTimeout(grace), settle(how)));
+  });
 }
 
 // Thread agents must not believe they are nested in the coordinator's agent, and git

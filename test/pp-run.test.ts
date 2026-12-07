@@ -1,7 +1,7 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
 import { finish, runTurn, spawnWrapper } from "../src/pp-run.ts";
@@ -70,6 +70,25 @@ test("a failing agent's plain-text error ends up in result.error", async () => {
 test("an agent that cannot start still gets a result", async () => {
   const { result } = await turn("pi", {}, { argv: ["/nonexistent/agent"] });
   assert.match(result.error ?? "", /could not start|ended without/);
+});
+
+test("a spawn that throws (E2BIG, NUL) or a gone worktree still gets a result with the cause", async () => {
+  const dir = join(tempDir(), "turns", "1");
+  mkdirSync(dir, { recursive: true });
+  writeJson(paths.run(dir), { agent: "pi", argv: ["pi", "a\0b"], cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000 });
+  await runTurn(dir);
+  assert.match(readJson<Result>(paths.result(dir))!.error ?? "", /^could not start pi: .*null bytes/);
+  rmSync(paths.result(dir));
+  writeJson(paths.run(dir), { agent: "pi", argv: ["pi"], cwd: "/nonexistent/wt", sessionId: "s1", deadline: Date.now() + 60_000 });
+  await runTurn(dir);
+  assert.equal(readJson<Result>(paths.result(dir))!.error, "worktree /nonexistent/wt is gone");
+});
+
+test("opencode gets an empty config dir in the thread dir", async () => {
+  const { dir } = await turn("opencode", {}, { argv: ["/bin/sh", "-c", 'printf %s "$OPENCODE_CONFIG_DIR" > env.txt'] });
+  const configDir = readFileSync(join(dir, "env.txt"), "utf8");
+  assert.equal(configDir, join(dirname(dirname(dir)), "opencode-config"));
+  assert.deepEqual(readdirSync(configDir), []);
 });
 
 test("a stop marker does not override a turn that completed", async () => {
