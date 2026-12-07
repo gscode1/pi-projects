@@ -109,6 +109,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
       cwd: meta.worktree ?? ref.dir,
       sessionId: meta.sessionId,
       deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
+      ...(started ? { resume: true } : {}),
       ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
     };
     writeJson(paths.run(dir), spec);

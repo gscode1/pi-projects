@@ -111,7 +111,7 @@ Non-goals for v1:
 
   | Agent | First turn | Later turns |
   |---|---|---|
-  | pi | `pi -p --mode json --session-id <id>` (creates if missing; looked up per cwd) | same |
+  | pi | `pi -p --mode json --session-id <id>` (creates if missing, with only a stderr warning; looked up per cwd) | same; that warning on a turn after the agent had started is the turn's error (lost context) |
   | claude | `claude -p --session-id <uuid> --output-format stream-json --verbose` | `claude -p --resume <uuid>`, same cwd. Use `--resume` exactly when `~/.claude/projects/*/<uuid>.jsonl` (or `$CLAUDE_CONFIG_DIR/projects/*/<uuid>.jsonl`) exists: `--session-id` on an existing session and `--resume` on a missing one both fail |
   | agy | `agy --output-format stream-json --dangerously-skip-permissions --settings <MCP deny> -p <prompt>`; agy assigns the id: it is read from the first (`init`) event and written to `meta.json` when the turn ends, also when it was killed | same plus `--conversation <id>` (conversations persist; `-p` takes the next argument, so it goes last) |
   | opencode | `opencode run --standalone --auto --format json --session ses_<hex>` (creates if missing; ids must start with `ses`) | same |

@@ -117,6 +117,15 @@ test("output the adapter cannot parse still ends in a result", () => {
   assert.match(readJson<Result>(paths.result(dir))?.error ?? "", /could not parse/);
 });
 
+test("a resumed pi turn that found no session is an error; a first turn is not", () => {
+  for (const resume of [false, true]) {
+    const dir = tempDir();
+    writeFileSync(paths.out(dir), `Warning: No project session found with id 's1'; creating a new session with that id.\n${readFileSync(fixture("pi-ok"), "utf8")}`);
+    finish(dir, { agent: "pi", argv: [], cwd: dir, sessionId: "s1", deadline: 0, resume }, new Date().toISOString(), { exit: 0 });
+    assert.match(readJson<Result>(paths.result(dir))!.error ?? "none", resume ? /^lost context/ : /^none$/);
+  }
+});
+
 test("a deadline kill is the cause even when the agent printed an error on its way out", () => {
   const dir = tempDir();
   writeFileSync(paths.out(dir), readFileSync(fixture("pi-model-error")));
