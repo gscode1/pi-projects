@@ -2,8 +2,26 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
+After an upgrade, restart every running coordinator, and update pi-projects on your hosts too.
+
+### Features
+
+- `pp_send` reaches a running local pi or claude turn: the message is queued and read before the agent's next step, and `/pp view` shows it as `› coordinator: …`. The turn's report names messages not confirmed read, so they can be sent again. codex, agy, opencode and host threads, and turns started by an older version, still refuse while running.
+- The 120,000-byte message limit no longer applies to local pi and claude threads; their prompt now goes over stdin.
 - Each thread row below the editor ends with the thread's tokens so far (`812k tok`). They are left out when the row would not fit the terminal.
 - The line that marks a run started by a thread report reads `── message from thread: <title> · <time>` instead of `── report · <title> · <time>`.
+
+### Fixes
+
+- Repo hooks and project settings are off in thread turns: pi gets `--no-approve` (project-local pi files are ignored) and claude gets `disableAllHooks` (all hooks, your own included).
+- A pid that cannot be verified as the thread's agent is never killed: `pp_stop`, or the lost-turn report after the deadline, says so instead.
+- A pi follow-up turn that finds no session to resume is reported as failed (`lost context`) instead of passing as a normal answer from an empty session.
+
+### Development
+
+- Doc-only pull requests skip the CI test matrix.
 
 ## [0.5.2] - 2026-12-07
 
