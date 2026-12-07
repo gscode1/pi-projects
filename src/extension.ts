@@ -32,6 +32,25 @@ export const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 // A running pi keeps the build it loaded, even after an upgrade or /reload, so the installed version is compared at each poll.
 const pkgVersion = (): string => { try { return String((JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: unknown }).version ?? ""); } catch { return ""; } };
 const LOADED = pkgVersion();
+// x.y.z only: a prerelease or malformed version is never newer.
+const newer = (a: string, b: string) => { const [x, y] = [a, b].map((v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number)); return !!x && !!y && (x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!) > 0; };
+// One status part at most: a restart comes before an upgrade, which would need a restart too.
+export const versionNotice = (loaded: string, onDisk: string, latest = "") =>
+  loaded && onDisk && onDisk !== loaded ? `pi-projects ${onDisk} installed, this session runs ${loaded}: restart pi` : newer(latest, onDisk || loaded) ? `pi-projects ${latest} available: npm i -g @gscode1/pi-projects` : "";
+// The latest release on npm: one anonymous GET at the first poll, then at most once a day per pi process, in memory only.
+// Any failure leaves it unknown and shows nothing; pi's own opt-outs turn it off.
+export function latestCheck(get: typeof fetch = fetch, env = process.env) {
+  let version = "", next = 0;
+  return {
+    version: () => version,
+    poll(now = Date.now()): void {
+      if (now < next || env.PI_OFFLINE || env.PI_SKIP_VERSION_CHECK) return;
+      next = now + 86_400_000;
+      get("https://registry.npmjs.org/@gscode1/pi-projects/latest", { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((j: { version?: unknown }) => void (version = typeof j?.version === "string" ? j.version : "")).catch(() => {});
+    },
+  };
+}
+const latest = latestCheck();
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
 
@@ -129,7 +148,7 @@ export default function (pi: ExtensionAPI): void {
     const now = stale || !LOADED ? "" : pkgVersion(); // "" when unreadable: no notice
     if (now && now !== LOADED) stale = now;
     if (!ctx?.hasUI) return;
-    const parts: string[] = stale ? [`pi-projects ${stale} installed, this session runs ${LOADED}: restart pi`] : [];
+    const parts = [versionNotice(LOADED, stale || LOADED, latest.version())].filter(Boolean);
     const rows: string[] = [];
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     const agentArgs = (() => { try { return loadConfig(home!).agentArgs; } catch { return {}; } })();
@@ -181,6 +200,7 @@ export default function (pi: ExtensionAPI): void {
       }
       updateStatus();
       pollPrs();
+      if (!import.meta.url.endsWith(".ts")) latest.poll(); // a source checkout is not an install
       pollRemote(home).catch(() => {}); // a hung host must not hold up local reports
     } catch (err) {
       ctx?.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
