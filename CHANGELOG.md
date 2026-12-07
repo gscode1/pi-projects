@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Each thread row below the editor ends with the thread's tokens so far (`812k tok`). They are left out when the row would not fit the terminal.
+- The line that marks a run started by a thread report reads `── message from thread: <title> · <time>` instead of `── report · <title> · <time>`.
 
 ## [0.5.2] - 2026-12-07
 

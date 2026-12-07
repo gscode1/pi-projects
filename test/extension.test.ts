@@ -129,7 +129,7 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   assert.equal(pi.sent.length, 1);
   assert.match(pi.sent[0]!.content, /^t1 turn 1 finished[\s\S]*done[\s\S]*t1 "a" \(pi\): idle/);
   assert.equal(pi.sent[0]!.display, true);
-  assert.equal(pi.sent[0]!.details.label, "report · a");
+  assert.equal(pi.sent[0]!.details.label, "message from thread: a");
   const sections: Record<string, string> = {};
   const contextFiles = [`${dirname(home)}/AGENTS.md`, `${home}/AGENTS.md`, "/elsewhere/.pi/agent/AGENTS.md"].map((path) => ({ path, content: "" }));
   const options = { sections, contextFiles };
