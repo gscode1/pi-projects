@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `pi-projects --version` prints the package version.
 - One bad file no longer kills or blinds the coordinator: an `out.jsonl` line that is `null` no longer crashes the viewer; a `meta.json` without a string `id` is skipped (a missing title or wake note no longer drops the guide), and an unreadable `meta.json` shows in the status line instead of hiding the thread; errors while claiming reports show in the status line; the lock is never "held by me" after losing every round to racers; a wake whose time cannot be parsed is due instead of never.
 - `pi-projects init` refuses a repo whose git dir has no `.git` path component (bare repo with worktrees, `--separate-git-dir`) before writing anything, and refuses unknown options (`--base=dev`, `--help`) with the usage text. The lock refusal names `coordinator.lock`; a `pp.json` whose repo path is gone says so instead of "not trusted". `pp.json` needs a string `setup` and `base` and a non-empty `repo` (it stops loading until fixed).
 - A message over 120,000 bytes (with the brief) is refused; it used to kill the wrapper on Linux. A turn that cannot start, or whose worktree is gone, reports the real cause instead of "lost".
