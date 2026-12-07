@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 - After an upgrade, restart every running coordinator; `/reload` is not enough. A coordinator running an older build than the one installed now says so in the status line and tells the model to ask for a restart. The pp tools reject unknown arguments instead of ignoring them.
 - The status line says when npm has a newer pi-projects (one request at start, then at most daily; off with `PI_OFFLINE` or `PI_SKIP_VERSION_CHECK`).
 - One bad file no longer kills or blinds the coordinator: an `out.jsonl` line that is `null` no longer crashes the viewer; a `meta.json` without a string `id` is skipped (a missing title or wake note no longer drops the guide), and an unreadable `meta.json` shows in the status line instead of hiding the thread; errors while claiming reports show in the status line; the lock is never "held by me" after losing every round to racers; a wake whose time cannot be parsed is due instead of never.
