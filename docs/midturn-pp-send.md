@@ -1,6 +1,6 @@
 # Mid-turn `pp_send`: implementation document
 
-Status: final, not built (t184, 2026-12-07). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
+Status: final, not built (t184, agy switched to ACP in t186, 2026-12-07). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
 t176 (`steering.md`), t177 runs, the t179 review (`midturn-review.md`) and the t182 gap check
 (`midturn-gap.md`), all in the coordinator's `.pp/memory/`, and the opencode steer spike (2026-12-07). When a phase ships, its parts go into
 `docs/design.md` (§3.2 `pp_send`, §3.3 flags table, §4 if a guarantee changes, §6, §8) in the same PR;
@@ -16,12 +16,12 @@ Operator decisions, 2026-12-07:
 | # | Decision |
 |---|---|
 | D1 | Build phase 1 (pi + claude + the common machinery) when the operator says start. Not before. |
-| D2 | agy gets stream-json delivery: the message is read in the **next turn of the same process**, not mid-turn. The MCP deny (`--settings … mcp(*)`) stays. ACP stays a later option (§7.3). |
+| D2 | agy gets **true mid-turn through `agy acp`** (phase 3), in agy's normal configuration directory (no private `--gemini-dir`), so it keeps its conversations and this project's memory opt-in. Accepted with it: the MCP deny does not work under ACP ([agy #1966](https://github.com/google-antigravity/antigravity-cli/issues/1966), §7.2 risk 1). Retest on every agy upgrade. Operator, 2026-12-07; replaces the earlier stream-json next-turn choice. |
 | D3 | codex app-server is deferred. codex keeps an honest refusal with the stop-then-send hint. Reopen condition in §7.3. |
 | D4 | opencode gets mid-turn delivery through its own private `serve` (phase 2): **proven (2026-12-07)**, 21/21 steers read mid-turn on paid DeepSeek and the free model (§3.3). |
 | D5 | Rex host threads wait until a host needs them; host turns stay in print mode and refuse. |
 | D6 | Budget about 2,910 lines of source and 2,250 of tests (now 2,736 / 2,079). |
-| D7 | MCP and tool configuration stays in `pp.json` `agentArgs`; no new config. |
+| D7 | MCP and tool configuration stays in `pp.json` `agentArgs`; no new config. It has no effect on local agy turns once they run ACP (D2). |
 | D8 | `pp_send` to a running turn queues by default; no `now` flag (review Q2; accepted 2026-12-07). |
 | D9 | A message that arrives after the agent's last step runs as one more step for stdin agents (review Q3; accepted 2026-12-07). |
 
@@ -34,7 +34,7 @@ turn's report as not confirmed read.
 | pi | accepted (phase 1) | after the current tool batch, before the next model call | refused: host thread, old turn, turn ending |
 | claude | accepted (phase 1) | after the current tool result | same |
 | opencode | accepted (phase 2), proven 2026-12-07 | before the next model call, after the running tool ends | same |
-| agy | accepted (phase 3) | after the current turn, in the same process | same |
+| agy | accepted (phase 3), ACP | after the current tool | same |
 | codex | refused: "codex exec has no input channel" | — | hint: pp_stop, then pp_send after its report |
 
 "Mid-turn" never means "now": no route changes a model request in flight or interrupts a
@@ -56,8 +56,8 @@ queueMessage:                          tick:
   write .tmp in turns/<n>/               1 tail out.jsonl from offset   ◄──── receipts, settle event
   rename → inbox/<name>.txt  ────►       2 receipt k → files of delivery k:
   (ENOENT → "ending")                      *.sent → *.read
-                                         3 *.txt present → one delivery  ──►   next model call /
-                                           line to stdin, *.txt → *.sent       next turn sees it
+                                         3 *.txt present → one delivery  ──►   next model call
+                                           line to stdin, *.txt → *.sent       sees it
                                          4 settled, nothing to send:
                                            rename inbox → inbox.closed,
                                            end stdin, start 60 s grace   ──►   EOF → exits
@@ -68,7 +68,8 @@ poller (lost turn) ─────────────────►  same 
 ```
 
 opencode differs in two places (§3.3): step 3 is an HTTP POST to its private server, not a
-stdin line, and step 2 reads receipts from that server's inbox, not from `out.jsonl`.
+stdin line, and step 2 reads receipts from that server's inbox, not from `out.jsonl`. agy (§3.4) uses
+the same pipe for JSON-RPC (ACP), so its stdout in `out.jsonl` also carries the responses.
 
 Rejected alternatives:
 
@@ -82,14 +83,17 @@ Rejected alternatives:
   (a half-done `npm i`, commit or push), re-reads the context, and needs a pending state the poller
   enforces. It stays the documented manual fallback (pp_stop, wait for the report, pp_send).
 - **A pi steer extension** (`-e`, t176): pi only, and loads an extension into `--no-extensions` runs.
-- **codex `queue`**: next turn only (t177). **agy ACP**, **codex app-server**: §7.3.
+- **codex `queue`**: next turn only (t177). **codex app-server**: §7.3.
+- **agy stream-json input:** next turn only (D2).
+- **agy ACP with a private `--gemini-dir`:** removes MCP, but also the project's memory opt-in,
+  `session/load` of existing conversations and the operator's `GEMINI.md` (D2).
 
 ## 3. Per agent
 
-All stdin routes write one JSON line per prompt or delivery. A delivery's text is
+All stdin routes write one JSON line per prompt or delivery (agy: JSON-RPC, §3.4). A delivery's text is
 `The coordinator adds, during your turn:\n<m1>\n\n<m2>` (no report reminder; the turn's prompt has
 it). Receipts are matched by this prefix and counted: the k-th receipt in this turn's `out.jsonl`
-confirms the k-th delivery.
+confirms the k-th delivery (agy and opencode confirm differently, §3.3, §3.4).
 
 ### 3.1 pi 1.8.0 (phase 1)
 
@@ -158,18 +162,30 @@ after the last model step.
 - Needs one optional async `send` (HTTP) and `pending` (inbox GET) in the `live` entry; it is the
   second implementation, so it is added in phase 2, not in phase 1.
 
-### 3.4 agy 1.5.25 (phase 3, next turn)
+### 3.4 agy 1.5.25 (phase 3, ACP)
 
-- argv (live): today's argv (agents.ts:144-153) with `-p "" --input-format stream-json` in place of
-  `-p <prompt>`; `--settings '{"permissions":{"deny":["mcp(*)"]}}'` stays and is honoured in this
-  mode (checked: "Permission denied for mcp(memory/list_spaces)").
-- stdin: `{"event":"user","message":{"role":"user","content":"<text>"}}` (other `event` values are
-  ignored; `control_request` "not supported yet").
-- Timing: **after the current turn**, as a new turn in the same process (`user_input` step, second
-  `result`). Tool result says so.
-- Read: a `user_input` step carrying the prefix (confirm the exact field from a recorded fixture
-  before coding). Settled: `result`. Parser: `findLast` for `result` (agents.ts:159); usage already
-  sums the steps.
+Observed in t177 and t182; the supersede behaviour is not a documented contract.
+
+- argv (live): `agy acp --dangerously-skip-permissions`, in agy's normal directory. No `--gemini-dir`.
+  `agy acp` has no `--settings` and exits 1 with its usage text when given one (checked), so the
+  live argv omits pp's default deny **and drops `--settings <json>` from `agentArgs`**. `--model` and
+  `--effort` (thread or `agentArgs`) become `session/set_config_option` (`model`, `thought_level`)
+  instead of flags.
+- Client: a ~15-line JSON-RPC `request(method, params)` helper in pp-run that writes the request to
+  stdin and resolves when the response with its id appears in the tailed `out.jsonl`. Sequence:
+  `initialize`, `session/new {cwd, mcpServers: []}` (resume: `session/load`; it loaded a conversation
+  made by `agy -p`), `set_config_option`, `session/prompt`. `mcpServers: []` is only the client's
+  list; agy's configured servers still load.
+- Delivery: another `session/prompt`. It supersedes the running one: the earlier request answers
+  `stopReason: end_turn` at once, the running command is not cancelled, and the agent reads the new
+  text after it.
+- Read: a `session/prompt` after the first whose request got a response. Settled: the response to
+  the **last** `session/prompt`. No ACP failure falls back to another mode: the turn fails with
+  agy's error.
+- Parser: the session id comes from `session/new`; the answer is the `agent_message_chunk` updates
+  (skip those `session/load` replays); `completed`, error and usage come from the `result` (or
+  `error`) of the **last** `session/prompt`. The stream-json parser stays for host turns (D5) and
+  old turns, and the viewer gets an ACP branch.
 
 ### 3.5 codex 0.174.0 (deferred)
 
@@ -181,7 +197,7 @@ works as transport (t177, t182), but see §7.3. Today's exec argv loads no user 
 
 - **Signature unchanged:** `pp_send(thread, message, timeout?)`. Description: "Start the thread's
   next turn with this message; the agent resumes its session. While a turn runs, the message is
-  handed to it (pi, claude, opencode: before its next step; agy: after its current turn) or refused with the
+  handed to it (read before its next step) or refused with the
   reason. Refused at the cap."
 - **Which turns accept:** the running turn's `run.json` has `live: true`. Absent (host thread,
   agents without a route, turns started before the upgrade) → refused.
@@ -197,8 +213,7 @@ works as transport (t177, t182), but see §7.3. Today's exec argv loads no user 
 - **Checks:** NUL refused (as today); no size limit beyond the existing 120 kB argv check, which
   applies only where the prompt is in argv (print-mode and host turns, opencode).
 - **Tool results** (one line):
-  - queued, step agents: `t3 turn 4 is running; message queued, read before its next step. Its report says if it was not read.`
-  - queued, agy: `… message queued, read after its current turn, in the same run. …`
+  - queued: `t3 turn 4 is running; message queued, read before its next step. Its report says if it was not read.`
   - ending: `t3 turn 4 is ending; not delivered. pp_send it again after its report.` (claude: a
     background task may still be running.)
   - refused: `t3 already has a running turn (4); <reason>. Wait for its report, or pp_stop it and pp_send after.`
@@ -239,7 +254,7 @@ Review must-fixes (M1-M8, t179 §3) and gaps (A1-A6, t182 §A). Line numbers at 
 | 10 (A6) codex `-c notify=[]` | agents.ts:213-222 | Note only: needed if app-server reopens; exec with `--ignore-user-config` already has no notify. | 0 / 0 |
 | 11 (M3) pi refused-prompt parse | agents.ts:80-99 | A `response` with `command: "prompt"`, `success: false` sets `completed = true` and `error = String(e.error)`; `live.settled` matches it. | 3 / 10 |
 | 12 claude live argv | agents.ts:105-117 | Add `--input-format stream-json --replay-user-messages`, drop `"--", protect(prompt)` when live. | 3 / 3 |
-| 13 `live` table entries | agents.ts (pi, claude; opencode and agy in their phases) | `live?: { when: "step" \| "turn"; line(text): string; settled(e): boolean; read(e): boolean }`. A field in the table, not a layer. | 8 / 6 |
+| 13 `live` table entries | agents.ts (pi, claude; opencode and agy in their phases) | `live?: { line(text): string; settled(e): boolean; read(e): boolean }`. A field in the table, not a layer. | 8 / 6 |
 | 14 E2BIG check per mode | threads.ts:99-100 | Only when not live (prompt in argv). | 1 / 4 |
 | 15 queueMessage | threads.ts (new, next to startTurn) | §4 checks, temp + rename, ENOENT → "ending", returns the tool text. | 16 / 20 |
 | 16 pp_send branch | extension.ts:299-315 | If the thread's turn is running, call queueMessage; new description. | 6 / 6 |
@@ -249,16 +264,16 @@ Review must-fixes (M1-M8, t179 §3) and gaps (A1-A6, t182 §A). Line numbers at 
 | 20 (M1) status per agent | this doc §1 | Done here. | 0 / 0 |
 | 21 (M8) smoke list | this doc §6.2 | Done here. | 0 / 0 |
 | A1 opencode steer unproven | §3.3 | Resolved: proven 2026-12-07 (the t182 failure was a probe bug). Always `resume:false`; receipts from the inbox; shutdown order. Phase 2. | — |
-| A4 agy ACP isolation | §7.3 | Private `--gemini-dir` removes all MCP; not taken (D2). | — |
+| A4 agy ACP isolation | §3.4, §7.2 | Private `--gemini-dir` not taken; MCP exposure accepted (D2). Phase 3. | — |
 | A5 pi MCP unreachable today | pp.json (repo) | Pre-existing, not this work: add `codemode` or `tool_search` to the pi `--tools` in `agentArgs`. Separate issue. | 0 |
 
-Phase 1 total, items 1-9, 11-19 (agy parts excluded): about **120 source / 125 test** lines.
+Phase 1 total, items 1-9, 11-19 (agy's ACP client is phase 3, §7.1): about **120 source / 125 test** lines.
 
 ## 6. Tests
 
 ### 6.1 Automated (no real agent, no real clock for deadlines)
 
-`test/fake-agent.mjs` gains `FAKE_STDIN=pi|claude|agy`: read stdin lines; for each prompt or
+`test/fake-agent.mjs` gains `FAKE_STDIN=pi|claude` (phase 3 adds `agy`, JSON-RPC): read stdin lines; for each prompt or
 delivery print the agent's receipt record, wait `FAKE_STEP_MS`, print the fixture's answer and the
 settle record (`agent_settled` / `result`); exit 0 on EOF. Switches: `FAKE_STDIN_IGNORE` (never
 echoes a receipt), `FAKE_REFUSE` (pi failed `response`, no settle), `FAKE_EOF_ABORT` (pi: exit at
@@ -300,7 +315,9 @@ t182: pi start/steer/settle/EOF/resume, pi provider error, pi research + `-e bui
 research + setup + mcp-config + steer, claude `--resume` under stream-json. Phase 2 (opencode): start, resume with a pp `ses_` id, mid-turn read, late message (cancelled and
 unread), deadline kill and `pp_stop` (server dies too), wrapper killed before `server-done`.
 Phase 3 (agy): start,
-resume (`--conversation`), next-turn read, deny still holds, kill.
+resume (`session/load` of an old `-p` conversation), mid-turn read, late message, model and thinking
+via `set_config_option`, EOF, deadline kill and `pp_stop`, `agentArgs` with `--settings` (dropped,
+turn starts), and the MCP probe of §7.2 risk 1 (read-only `list_spaces` only).
 
 ## 7. Phases, risks, reopen conditions
 
@@ -310,24 +327,37 @@ resume (`--conversation`), next-turn read, deny still holds, kill.
 |---|---|---|---|---|
 | 1 | pi + claude + common (§5) | ~120 | ~125 | operator start (D1); run it for a few days before phase 2 |
 | 2 | opencode private serve + HTTP steer, inbox receipts, shutdown order | ~45 | ~40 | phase 1 in daily use |
-| 3 | agy stream-json, next turn | ~8 | ~12 | phase 2 shipped; needs a test-budget decision |
-| — | codex app-server, Rex hosts (~20 / ~25), agy ACP | — | — | §7.3 |
-| **Total 1-3** | | **~173** → ~2,909 of the approved 2,910 | **~177** → ~2,256 of the approved 2,250 | phases 1-2 fit; phase 3 needs an operator decision (tests ~6 over at the top estimate) |
+| 3 | agy ACP: ~15-line JSON-RPC `request` helper, client sequence, parser (last `session/prompt` `result`), viewer branch, argv without `--settings` | ~53 | ~50 | phase 2 shipped; needs a budget decision |
+| — | codex app-server, Rex hosts (~20 / ~25) | — | — | §7.3 |
+| **Total 1-3** | | **~218** → ~2,954, ~44 over the approved 2,910 | **~215** → ~2,294, ~44 over the approved 2,250 | phases 1-2 fit; **phase 3 exceeds the approved budget** and needs an operator decision |
 
 Each phase is one PR with the design.md update and the §8 decision.
 
 ### 7.2 Risks, highest first
 
-1. **Every pi and claude turn changes run mode**, steered or not. A missed settle (parser drift
+1. **agy threads can reach the operator's MCP servers (accepted, D2; applies once phase 3 ships).**
+   Under `agy acp`, `permissions.deny` is ignored
+   ([agy #1966](https://github.com/google-antigravity/antigravity-cli/issues/1966), open; reproduced
+   on agy 1.5.25, the issue reports permission rules not applied on 1.5.18 to 1.5.24). Both pp's
+   default `mcp(*)` deny and the deny in `pp.json` `agentArgs` are no-ops. Every MCP server enabled
+   in agy is reachable by an unattended agy thread: on this machine `gsnote` (the operator's personal
+   notes) and `memory`, **including `delete_memory`**. A prompt injection or a model mistake can
+   read, write or delete there. Checked with a read-only `list_spaces` call; the other tools are
+   inferred from the same path. This is an exception to design §8 decision 7, for local agy threads
+   only (host turns stay in print mode, where the deny holds). Mitigations:
+   - Retest on every agy upgrade: does a deny now work under `agy acp`?
+   - To remove the risk, `agy mcp disable <server>`. It is global (the operator's own agy loses the
+     server too, and so does the memory opt-in); not yet verified under ACP.
+2. **Every pi and claude turn changes run mode**, steered or not. A missed settle (parser drift
    after an agent upgrade, an unanswered extension dialog) holds a cap slot until the deadline.
    Mitigation: items 1, 3, 11; per-agent settle tests; the smoke list; pin versions (AGENTS.md).
-2. **Wrapper death now ends a pi turn** (EOF aborts it; claude finishes). Mitigation: item 3 and
+3. **Wrapper death now ends a pi turn** (EOF aborts it; claude finishes). Mitigation: item 3 and
    item 2 keep the wrapper alive; the turn reports as lost with its partial output.
-3. **The 60 s grace cuts a claude background task** that outlives it (today: the deadline). The
+4. **The 60 s grace cuts a claude background task** that outlives it (today: the deadline). The
    thread prompt already forbids background tasks; the parsed first `result` stands.
-4. **Latency is next step / next turn**, not now; said in every tool result.
-5. **opencode's HTTP API** (phase 2) is partly experimental; a version bump can move it.
-6. **Budget:** phase 3 needs a decision on the test budget (above), and source is then at the limit.
+5. **Latency is next step**, not now; said in every tool result.
+6. **opencode's HTTP API** (phase 2) is partly experimental; a version bump can move it.
+7. **Budget:** phase 3 does not fit; source and tests each end ~44 lines over (§7.1).
 
 ### 7.3 Reopen conditions and the spike each needs
 
@@ -344,18 +374,14 @@ Each phase is one PR with the design.md update and the §8 decision.
 - **opencode (D4).** Not a reopen: proven 2026-12-07, built in phase 2. Still to confirm in its
   smoke runs: `OPENCODE_CONFIG_DIR` and the file-watcher switch apply to `serve`, and the `trap`
   kills the server when `sh` itself is killed.
-- **agy ACP (D2).** ACP lets a second `session/prompt` supersede the running one (mid-turn, after
-  the current tool), but no deny works under ACP: `--settings` does not exist, cwd settings files,
-  `--cli_dir_name` and `ANTIGRAVITY_PERM_GRANTS` were ignored (the memory MCP call ran). Only a
-  private `--gemini-dir` removes MCP, and with it all MCP (the project's agy `agentArgs` opt-in to
-  memory), `session/load` of old conversations and the operator's `GEMINI.md`; Linux keyring
-  unverified. Reopen when a newer agy has a per-run deny under ACP, or the operator accepts the
-  private dir. Spike: the deny, `set_config_option` for model and thinking, supersede, EOF. ~50 / ~50.
+- **agy MCP deny (D2).** Not a reopen of the transport. When
+  [#1966](https://github.com/google-antigravity/antigravity-cli/issues/1966) is fixed, re-check
+  whether the deny works under `agy acp`; until then §7.2 risk 1 stands.
 - **Rex host threads (D5).** Reopen when a host thread needs a mid-turn message. Spike: `rex cp`
   into `turns/<n>/inbox.incoming/`, a `remote send` op that renames into `inbox/` on the host and
   answers queued/ending; an old host answers "unknown op". Hosts then need `live` in their pp-run. ~20 / ~25.
 
 ## 8. Not verified
 
-Compaction during a steer (any agent); claude several deliveries across steps; agy `user_input`
-field shape; the 60 s grace value against real agents; every line estimate.
+Compaction during a steer (any agent); claude several deliveries across steps; agy ACP
+`set_config_option`, EOF, usage fields, supersede after `session/load`, `agy mcp disable` under ACP; the 60 s grace value against real agents; every line estimate.
