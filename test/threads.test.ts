@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
 import { isPidAlive, processStart } from "../src/proc.ts";
 import { closeThread, newThread, queueMessage, startTurn, stopThread, sweepLost, threadStatus, briefPrompt } from "../src/threads.ts";
+import { claimNew } from "../src/reports.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -46,6 +47,55 @@ test("a thread's model and thinking are stored and reach the agent's argv on eve
     assert.equal(argv[argv.indexOf("--thinking") + 1], "high");
     assert.equal(argv[argv.indexOf("--model") + 1], "m1");
   }
+});
+
+test("startTurn with model or thinking switches pi, claude, agy and opencode and resumes the same session", async () => {
+  const { home, cfg } = project(9);
+  const cases = [
+    { agent: "pi", ok: "pi-ok", resume: "--session-id", want: ["--model", "m2", "--thinking", "high"] },
+    { agent: "claude", ok: "claude-ok", resume: "--resume", want: ["--model", "m2", "--effort", "high"] },
+    { agent: "agy", ok: "agy-ok", resume: "--conversation", want: ["--model", "m2", "--effort", "high"] },
+    { agent: "opencode", ok: "", resume: "--session", want: ["--model", "m2#high"] },
+  ] as const;
+  for (const { agent, ok, resume, want } of cases) {
+    const argvLog = join(tempDir(), "argv");
+    const withArgs = { ...cfg, agentArgs: { [agent]: ["--keep", "me"] } };
+    await withEnv({ ...(ok ? { FAKE_FIXTURE: fixture(ok) } : { FAKE_OC: "1" }), FAKE_ARGV: argvLog }, async () => { // opencode: live
+      const { ref } = await newThread(home, withArgs, { title: agent, agent, brief: "b", model: "m1", thinking: "low" });
+      await result(ref, 1);
+      const sessionId = findThread(home, ref.meta.id)!.meta.sessionId; // agy's arrives with turn 1
+      if (agent === "claude") { // claude resumes only a session whose file it finds
+        mkdirSync(join(process.env.CLAUDE_CONFIG_DIR!, "projects", "p"), { recursive: true });
+        writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, "projects", "p", `${sessionId}.jsonl`), "");
+      }
+      startTurn(home, withArgs, findThread(home, ref.meta.id)!, "harder", { model: "m2", thinking: "high" });
+      await result(ref, 2);
+      startTurn(home, withArgs, findThread(home, ref.meta.id)!, "more"); // the switch stays
+      await result(ref, 3);
+      const runs = readFileSync(argvLog, "utf8").split("\n").filter((l) => l.includes('"--model"')).map((l) => (JSON.parse(l) as string[]).join(" "));
+      assert.equal(runs.length, 3);
+      for (const argv of runs.slice(1)) for (const part of [want.join(" "), `${resume} ${sessionId}`, "--keep me"]) assert.ok(argv.includes(part), `${agent}: ${part} not in ${argv}`);
+      const { model, thinking } = findThread(home, ref.meta.id)!.meta;
+      assert.deepEqual([model, thinking], ["m2", "high"]);
+      // Each report names what its turn ran with, not what the thread has by now.
+      assert.match(claimNew(home).map((r) => r.text).join("\n"), new RegExp(`turn 1 finished \\(${agent} m1/low, [\\s\\S]*turn 2 finished \\(${agent} m2/high, `));
+    });
+  }
+});
+
+test("a bad model or thinking switch is refused: no turn, and the thread keeps its own", () => {
+  const { home, cfg } = project();
+  const dir = join(paths.threads(home), "t1-x");
+  mkdirSync(dir, { recursive: true });
+  const send = (agent: "pi" | "opencode" | "codex", opts: { model?: string; thinking?: string }) => {
+    writeJson(paths.meta(dir), { id: "t1", title: "x", agent, sessionId: "s", state: "open", created: "" });
+    return () => startTurn(home, cfg, findThread(home, "t1")!, "m", opts);
+  };
+  for (const thinking of ["max", ""]) assert.throws(send("pi", { model: "m", thinking }), /is not valid; use low, medium, high/);
+  for (const model of ["", " ", "--yolo", "a\0"]) assert.throws(send("pi", { model }), /is not a model name/);
+  assert.throws(send("opencode", { thinking: "high" }), /send model too/);
+  assert.throws(send("codex", { model: "m" }), /codex thread yet/);
+  assert.deepEqual([existsSync(paths.turns(dir)), findThread(home, "t1")!.meta.model], [false, undefined]);
 });
 
 test("a new thread gets a worktree, runs setup there and resumes its session", async () => {
@@ -228,7 +278,7 @@ test("a live turn takes a 120 kB message over stdin; pp_send to a running turn q
   const dir = paths.turn(ref.dir, 2);
   assert.deepEqual([readJson<{ live?: boolean }>(paths.run(dir))?.live, existsSync(paths.inbox(dir))], [true, true]);
   await result(ref, 2);
-  assert.throws(() => queueMessage(ref, 2, "a", 5), /timeout only applies to a new turn/);
+  assert.throws(() => queueMessage(ref, 2, "a", { timeout: 5 }), /timeout only applies to a new turn/);
   assert.throws(() => queueMessage(ref, 2, "a\0b"), /NUL byte/);
   writeJson(paths.run(dir), { ...readJson<object>(paths.run(dir)), live: undefined }); // a turn from before the upgrade
   assert.throws(() => queueMessage(ref, 2, "a"), /^Error: t1 already has a running turn \(2\); this turn started without a message channel\. Wait for its report, or pp_stop it and pp_send after\.$/);

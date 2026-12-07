@@ -42,6 +42,8 @@ export interface RunSpec {
   argv: string[];
   cwd: string;
   sessionId: string;
+  model?: string; // model and thinking: what the turn runs with, for its report
+  thinking?: Thinking;
   deadline: number; // epoch ms
   graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
   setup?: string; // the project setup command, run before the agent until it has succeeded once (thread dir `setup-done`)

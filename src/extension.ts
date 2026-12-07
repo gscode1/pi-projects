@@ -304,16 +304,21 @@ export default function (pi: ExtensionAPI): void {
         thread: Type.String(),
         message: Type.String(),
         timeout: Type.Optional(Type.Number({ description: "Minutes; defaults to pp.json timeout" })),
+        model: Type.Optional(Type.String({ description: "Switch the thread to this model from the turn this message starts; the session is kept. Refused while a turn runs, and for codex" })),
+        thinking: Type.Optional(Type.String({ description: "low, medium or high; as model (opencode needs a model)" })),
       }, { additionalProperties: false }),
       async execute(_id, p) {
         needHome();
         if (p.timeout !== undefined && !(p.timeout > 0 && p.timeout <= MAX_TIMEOUT)) throw new Error(`timeout must be 1 to ${MAX_TIMEOUT} minutes`);
         const ref = thread(p.thread);
         const now = threadStatus(ref);
-        if (now.state === "running") return done(queueMessage(ref, now.turn, p.message, p.timeout));
-        const n = startTurn(home!, cfg(), ref, p.message, p.timeout ? { timeout: p.timeout } : {});
-        if (ref.meta.host) await launch(home!, ref, n);
-        return done(`${p.thread} turn ${n} running. Its report will arrive by itself.`);
+        const opts = { timeout: p.timeout, model: p.model, thinking: p.thinking };
+        if (now.state === "running") return done(queueMessage(ref, now.turn, p.message, opts));
+        const before = ref.meta; // restored if a host launch fails: nothing ran, so nothing switches
+        const n = startTurn(home!, cfg(), ref, p.message, opts);
+        if (ref.meta.host) await launch(home!, ref, n).catch((err) => { writeJson(paths.meta(ref.dir), before); throw err; });
+        const on = p.model !== undefined || p.thinking !== undefined ? ` on ${agentLabel(ref.meta, cfg().agentArgs[ref.meta.agent])}` : "";
+        return done(`${p.thread} turn ${n} running${on}. Its report will arrive by itself.`);
       },
     });
 

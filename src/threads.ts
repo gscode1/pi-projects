@@ -82,14 +82,37 @@ export function runningCount(home: string): number {
 // The first prompt carries the full report rule (briefPrompt); follow-ups get this reminder.
 const REPORT_REMINDER = "End with a short report: at most 15 lines, outcome first; put long detail in a file and give its path.";
 
-export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: string, opts: { timeout?: number } = {}): number {
-  const { meta } = ref;
+function checkThinking(thinking: string | undefined): void {
+  if (thinking !== undefined && !(THINKING as readonly string[]).includes(thinking)) throw new Error(`thinking ${JSON.stringify(thinking)} is not valid; use ${THINKING.join(", ")}`);
+}
+
+export interface TurnOptions {
+  timeout?: number;
+  model?: string; // model and thinking switch the thread: this turn and the later ones
+  thinking?: string;
+}
+
+// Only what can be told without asking a CLI: an unknown model fails the turn at its start, and its report says so.
+function checkSwitch(meta: ThreadMeta, { model, thinking }: TurnOptions): Partial<ThreadMeta> {
+  if (model === undefined && thinking === undefined) return {};
+  if (meta.agent === "codex") throw new Error("pp_send cannot change model or thinking of a codex thread yet; send without them, or start a new thread");
+  checkThinking(thinking);
+  // A leading "-" would be read as an option by the agent's CLI.
+  if (model !== undefined && (!model.trim() || model.startsWith("-") || model.includes("\0"))) throw new Error(`model ${JSON.stringify(model)} is not a model name`);
+  if (meta.agent === "opencode" && thinking && !(model ?? meta.model)) throw new Error("opencode's thinking is a model variant, and this thread has no model; send model too");
+  return { ...(model ? { model } : {}), ...(thinking ? { thinking: thinking as Thinking } : {}) };
+}
+
+export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: string, opts: TurnOptions = {}): number {
+  let { meta } = ref;
   if (meta.state === "closed") throw new Error(`${meta.id} is closed`);
   const status = threadStatus(ref);
   if (status.state === "running") throw new Error(`${meta.id} already has a running turn (${status.turn}); wait for its report or pp_stop it`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   // spawn rejects a NUL in argv, which would kill the wrapper and show as "lost" 30 s later.
   if (message.includes("\0")) throw new Error("the message contains a NUL byte; remove it");
+  const change = checkSwitch(meta, opts);
+  meta = { ...meta, ...change };
   const n = status.turn + 1;
   // Every agent prints its first JSON event only once its session exists; a turn that died before
   // (setup, login, a bad flag) left none, so the next one starts a fresh session and needs the brief.
@@ -110,6 +133,9 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
       argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree, live, turnDir: dir }),
       cwd: meta.worktree ?? ref.dir,
       sessionId: meta.sessionId,
+      // What this turn runs with, for its report; opencode drops thinking without a model.
+      ...(meta.model ? { model: meta.model } : {}),
+      ...(meta.thinking && (meta.agent !== "opencode" || meta.model) ? { thinking: meta.thinking } : {}),
       deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
       ...(started ? { resume: true } : {}),
       ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
@@ -122,6 +148,8 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
     rmSync(dir, { recursive: true, force: true });
     throw err;
   }
+  // Only now: a refused send must not switch the thread. ref too, as a host launch copies ref.meta.
+  if (Object.keys(change).length) writeJson(paths.meta(ref.dir), (ref.meta = meta));
   return n;
 }
 
@@ -129,7 +157,7 @@ let queued = 0;
 
 // pp_send to a running turn (docs/midturn-pp-send.md §4): the message goes to the turn's inbox, and its
 // pp-run hands it to the agent. Refusals throw; "ending" is an answer, as the next turn can take it.
-export function queueMessage(ref: ThreadRef, turn: number, message: string, timeout?: number): string {
+export function queueMessage(ref: ThreadRef, turn: number, message: string, { timeout, model, thinking }: TurnOptions = {}): string {
   const { meta } = ref;
   const dir = paths.turn(ref.dir, turn);
   const refuse = (why: string) => new Error(`${meta.id} already has a running turn (${turn}); ${why}. Wait for its report, or pp_stop it and pp_send after.`);
@@ -137,6 +165,8 @@ export function queueMessage(ref: ThreadRef, turn: number, message: string, time
   if (meta.agent === "codex") throw refuse("codex exec has no input channel");
   if (!readJson<RunSpec>(paths.run(dir))?.live) throw refuse("this turn started without a message channel");
   if (timeout !== undefined) throw new Error("timeout only applies to a new turn; the running turn keeps its deadline");
+  // Refused, not dropped: the coordinator would think the rest of this turn runs on them.
+  if (model !== undefined || thinking !== undefined) throw new Error(`model and thinking only apply to a new turn; ${meta.id} turn ${turn} keeps its own, so nothing was sent. Send without them, or after its report.`);
   if (message.includes("\0")) throw new Error("the message contains a NUL byte; remove it");
   // Names sort in queue order; only pp-run renames a file once it is in the inbox.
   const name = `${String(Date.now()).padStart(13, "0")}-${process.pid}-${String(++queued % 10_000).padStart(4, "0")}.txt`;
@@ -193,7 +223,7 @@ export function checkPlainRef(base: string): void {
 export async function newThread(home: string, cfg: Config, o: NewThread): Promise<{ ref: ThreadRef; turn: number }> {
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
   if ((o.agent === "agy" || o.agent === "opencode" || o.agent === "codex") && o.worktree === false) throw new Error(`${o.agent} has no switch to ignore context files, so it cannot be a research thread (worktree: false); use pi or claude`);
-  if (o.thinking && !(THINKING as readonly string[]).includes(o.thinking)) throw new Error(`thinking ${JSON.stringify(o.thinking)} is not valid; use ${THINKING.join(", ")}`);
+  checkThinking(o.thinking || undefined);
   const onHost = o.host === undefined ? undefined : cfg.hosts?.[o.host];
   if (o.host !== undefined && !onHost) throw new Error(`unknown host ${JSON.stringify(o.host)}; pp.json hosts has ${Object.keys(cfg.hosts ?? {}).join(", ") || "none"}`);
   if (onHost && o.worktree === false) throw new Error("a thread on a host needs a worktree");

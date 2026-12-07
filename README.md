@@ -117,7 +117,7 @@ Your rules go in `.pp/AGENTS.md`, which the coordinator reads at every start. Pl
 - Brief every thread with the exact check command (`npm run check`) as "done means".
 ```
 
-- **Per thread:** the coordinator picks `agent`, `model` and `thinking` (low, medium or high) for each thread, and you can ask for them in chat: "use claude with opus, high thinking". A thread's choice wins over `agentArgs`.
+- **Per thread:** the coordinator picks `agent`, `model` and `thinking` (low, medium or high) for each thread, and you can ask for them in chat: "use claude with opus, high thinking". A thread's choice wins over `agentArgs`. A follow-up can change both and keep the thread's context ("send it to opus, high thinking"); codex threads cannot be changed yet.
 - **A different base or repo:** a thread can take its own `repo` and `base`; a project home outside the repo, with `--repo`, can serve several repos.
 - **A new agent:** one entry in the `agents` table in `src/agents.ts`, with `argv` (build the headless command line) and `parse` (read its output), plus its name in `AgentName` (`src/home.ts`) and in the `agent` choices of `pp_thread_new` (`src/extension.ts`).
 
