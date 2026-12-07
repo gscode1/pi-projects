@@ -50,6 +50,9 @@ test("inert without pp.json", async () => {
   const pi = fakePi();
   await pi.emit("session_start", { reason: "startup" }, tempDir());
   assert.deepEqual(pi.tools, []);
+  const call = { type: "tool_call", toolCallId: "c", toolName: "bash", input: { command: "gh pr checks 5 --watch" } };
+  assert.equal(await pi.emit("tool_call", call, ""), undefined);
+  assert.deepEqual(call.input, { command: "gh pr checks 5 --watch" }, "no cap outside a home");
   await pi.emit("session_shutdown", {}, "");
 });
 
@@ -129,6 +132,12 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   const sections: Record<string, string> = {};
   const contextFiles = [`${dirname(home)}/AGENTS.md`, `${home}/AGENTS.md`, "/elsewhere/.pi/agent/AGENTS.md"].map((path) => ({ path, content: "" }));
   const options = { sections, contextFiles };
+  const bash = (command: string, timeout?: number) => ({ type: "tool_call", toolCallId: "c", toolName: "bash", input: { command, timeout } });
+  for (const c of ["gh pr checks 5 --watch", "gh run watch 12"]) assert.match(((await pi.emit("tool_call", bash(c), home)) as { block: true; reason: string }).reason, /pp_wake/);
+  for (const [b, t] of [[bash("sleep 1"), 60], [bash("sleep 1", 5), 5], [bash("grep -- --watch x"), 60]] as const) {
+    assert.equal(await pi.emit("tool_call", b, home), undefined, "not blocked");
+    assert.equal(b.input.timeout, t, "capped at 60 s, a shorter timeout kept");
+  }
   await pi.emit("before_agent_start", { systemPromptOptions: options }, home);
   assert.deepEqual(Object.keys(sections), ["pp_guide", "pp_now", "pp_threads"]);
   assert.equal(sections.pp_guide, GUIDE, "no SYSTEM.md: the built-in guide");
