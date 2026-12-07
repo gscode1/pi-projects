@@ -85,10 +85,10 @@ test("live pi and claude: the prompt leaves argv for stdin, research switches st
   assert.deepEqual(agents.pi.argv(o), ["pi", "--mode", "rpc", "--no-extensions", "--no-context-files", "--no-approve", "--session-id", "s", "-e", "builtin:mcp"]);
   const cl = agents.claude.argv(o);
   assert.deepEqual([cl.slice(0, 4), cl.slice(-5), cl.includes("PROMPT")], [["env", "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", "claude", "-p"], ["--session-id", "s", "--input-format", "stream-json", "--replay-user-messages"], false]);
-  assert.deepEqual(JSON.parse(agents.pi.live!.line("x")), { type: "prompt", message: "x", streamingBehavior: "steer" });
+  assert.deepEqual(JSON.parse(agents.pi.live!.line!("x")), { type: "prompt", message: "x", streamingBehavior: "steer" });
   const refused = { type: "response", command: "prompt", success: false, error: "No API key" };
-  assert.deepEqual([agents.pi.parse(JSON.stringify(refused)).error, agents.pi.parse(JSON.stringify(refused)).completed, agents.pi.live!.settled(refused)], ["No API key", true, true]);
-  assert.equal(agents.claude.live!.read({ type: "user", message: { content: [{ type: "tool_result" }] } }), null); // a tool result is no receipt
+  assert.deepEqual([agents.pi.parse(JSON.stringify(refused)).error, agents.pi.parse(JSON.stringify(refused)).completed, agents.pi.live!.settled!(refused)], ["No API key", true, true]);
+  assert.equal(agents.claude.live!.read!({ type: "user", message: { content: [{ type: "tool_result" }] } }), null); // a tool result is no receipt
 });
 
 test("agy: -p last, thread model and effort after agentArgs, --conversation only once the id is known", () => {

@@ -33,7 +33,7 @@ export function viewLines(agent: AgentName, out: string): string[] {
       continue;
     }
     if (!e || typeof e !== "object") continue; // a `null` line would crash every read below
-    const said = agents[agent].live?.read(e);
+    const said = agents[agent].live?.read?.(e);
     if (said?.startsWith(MIDTURN)) items.push(`› coordinator: ${said.slice(MIDTURN.length)}`);
     if (agent === "pi") {
       const m = (e.message ?? {}) as Json;

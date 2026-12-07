@@ -235,6 +235,20 @@ test("a live turn takes a 120 kB message over stdin; pp_send to a running turn q
   assert.throws(() => queueMessage({ ...ref, meta: { ...ref.meta, agent: "codex" } }, 2, "a"), /codex exec has no input channel/);
 });
 
+test("live opencode: a thread starts and resumes its ses_ session on a private server; its prompt stays in argv", { timeout: 30_000 }, async () => {
+  const { home, cfg } = project();
+  const argvLog = join(tempDir(), "argv");
+  const env = { FAKE_OC: "1", FAKE_ARGV: argvLog };
+  const { ref } = await withEnv(env, () => newThread(home, cfg, { title: "o", agent: "opencode", brief: "b" }));
+  assert.equal((await result(ref, 1)).final, "done");
+  await withEnv(env, () => startTurn(home, cfg, findThread(home, ref.meta.id)!, "next"));
+  assert.equal((await result(ref, 2)).error, null);
+  const runs = readFileSync(argvLog, "utf8").split("\n").filter((l) => l.startsWith('["run"')).map((l) => JSON.parse(l) as string[]);
+  assert.deepEqual(runs.map((a) => [a[1], a[a.indexOf("--session") + 1], a.includes("--standalone")]), [["--server", ref.meta.sessionId, false], ["--server", ref.meta.sessionId, false]]);
+  assert.match(ref.meta.sessionId, /^ses_[0-9a-f]{32}$/);
+  assert.throws(() => startTurn(home, cfg, findThread(home, ref.meta.id)!, "é".repeat(60_000)), /over the limit/);
+});
+
 test("a bad turn dir does not stop the sweep of the others and is reported", async () => {
   const { home, cfg } = project();
   const bad = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "bad", agent: "pi", brief: "b", worktree: false }));

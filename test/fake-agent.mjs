@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stands in for `pi`, `claude` and `agy` (tests put it on PATH under both names).
+// Stands in for `pi`, `claude`, `agy` and `opencode` (tests put it on PATH under each name).
 // FAKE_FIXTURE: a jsonl file to print; FAKE_SLEEP_MS: stay alive that long;
 // FAKE_ESCAPE: write the pid of a child in its own process group that ignores
 // SIGTERM (like an agent's Bash tool command); FAKE_EXIT: exit code;
@@ -7,9 +7,13 @@
 // FAKE_STDIN=pi|claude: the live stdin protocol. Each line is a step: echo it as read (not with
 // FAKE_STDIN_IGNORE), wait until the file FAKE_GATE holds a number above the step's index, answer
 // "got <text>", settle; exit after EOF.
+// FAKE_OC: opencode's `serve` (basic auth, an inbox whose items are taken after 100 ms, not with
+// FAKE_STDIN_IGNORE; requests go to FAKE_ARGV) and `run`, which makes the session and ends once FAKE_GATE exists.
+// FAKE_OC=left: the session exists, and a killed turn left msg_0 in its inbox.
 // FAKE_REFUSE: pi refuses the prompt; FAKE_CLOSE_STDIN: close stdin after the first line; FAKE_IGNORE_EOF.
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 
 const env = process.env;
@@ -26,7 +30,37 @@ const say = (...lines) => process.stdout.write(lines.map((o) => JSON.stringify(o
 const pi = env.FAKE_STDIN === "pi";
 let steps = Promise.resolve();
 let step = 0;
-if (env.FAKE_STDIN) createInterface({ input: process.stdin }).on("line", function (line) {
+function serve() {
+  const auth = `Basic ${Buffer.from(`opencode:${env.OPENCODE_SERVER_PASSWORD}`).toString("base64")}`;
+  let session = env.FAKE_OC === "left";
+  const inbox = new Set(session ? ["msg_0"] : []);
+  let n = 0;
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const reply = (status, data) => res.writeHead(status).end(JSON.stringify({ data }));
+    if (req.headers.authorization !== auth) return reply(401);
+    if (env.FAKE_ARGV) appendFileSync(env.FAKE_ARGV, JSON.stringify([req.method, req.url, body]) + "\n");
+    if (req.url === "/run") return reply(200, (session = true));
+    if (!session) return reply(404);
+    if (req.method === "GET") return reply(200, [...inbox].map((id) => ({ id })));
+    if (req.method === "DELETE") return reply(200, inbox.delete(req.url.split("/").at(-1)));
+    const id = `msg_${++n}`;
+    inbox.add(id);
+    if (!env.FAKE_STDIN_IGNORE) setTimeout(() => inbox.delete(id), 100);
+    reply(200, { id });
+  });
+  server.listen(0, "127.0.0.1", () => console.log(`server listening on http://127.0.0.1:${server.address().port}`));
+}
+async function run() {
+  const headers = { authorization: `Basic ${Buffer.from(`opencode:${env.OPENCODE_SERVER_PASSWORD}`).toString("base64")}` };
+  await fetch(`${process.argv[process.argv.indexOf("--server") + 1]}/run`, { headers });
+  say({ type: "step_start", part: {} });
+  while (env.FAKE_GATE && !existsSync(env.FAKE_GATE)) await new Promise((r) => setTimeout(r, 20));
+  say({ type: "text", part: { messageID: "m", text: "done" } }, { type: "step_finish", part: { reason: "stop" } });
+}
+if (env.FAKE_OC) await (process.argv[2] === "serve" ? serve() : run());
+else if (env.FAKE_STDIN) createInterface({ input: process.stdin }).on("line", function (line) {
   const text = pi ? JSON.parse(line).message : JSON.parse(line).message.content;
   const i = step++;
   steps = steps.then(async () => {
