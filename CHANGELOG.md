@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `pi-projects --version` prints the version.
 - A message over 120,000 bytes (with the brief) is refused; it used to kill the wrapper on Linux. A turn that cannot start, or whose worktree is gone, reports the real cause instead of "lost".
 - opencode threads start on Linux (`OPENCODE_CONFIG_DIR` is now an empty dir in the thread dir, set by the host's `pp-run`; update hosts with the coordinator). `-m`/`--model` in `agentArgs.codex` no longer overrides a thread's model. A command wake whose background child keeps stdout open is reported when the command exits.
 

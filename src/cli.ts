@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...] | pi-projects system [dir]
+// pi-projects init [dir] [--repo <path>] [--base <ref>] | pi-projects chat [dir] [pi args...] | pi-projects system [dir] | pi-projects --version
 // Not `pp`: /opt/homebrew/bin/pp and /usr/bin/pp exist (design §8, decision 9).
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -139,11 +139,13 @@ export function writeSystem(dir: string): string {
   return file;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)";
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)\n       pi-projects --version";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
-  if (cmd === "init") {
+  if (cmd === "--version") {
+    console.log(readJson<{ version: string }>(fileURLToPath(new URL("../package.json", import.meta.url)))!.version);
+  } else if (cmd === "init") {
     const at = (flag: string) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
     const dirArg = rest.find((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--"));
     const repo = at("--repo") ?? mainCheckout(process.cwd());
