@@ -228,7 +228,7 @@ works as transport (t177, t182), but see §7.3. Today's exec argv loads no user 
   as unread next to "stopped by the coordinator" / "deadline reached".
 - **Lost (wrapper died):** the poller's `finish()` does the same; a `.sent` file whose receipt the
   dead wrapper never renamed is reported unread (the safe side). Note: wrapper death now sends EOF;
-  pi aborts its turn, claude finishes it.
+  pi aborts its turn, claude finishes it (and is then reported finished, not lost).
 - **Host threads:** print mode, `live` absent, refused (D5). Their pulled `result.json` has no `unread`.
 - **Research threads:** pi and claude only; same route (pi `--no-context-files` under rpc, checked).
 - **Visible:** the viewer and `pp_read` render a user message with the prefix as `› coordinator: <text>`.
