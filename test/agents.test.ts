@@ -19,6 +19,9 @@ test("pi: final text, usage and a model error despite exit 0", () => {
   const end = (stopReason: string) => agents.pi.parse(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [], stopReason } }));
   assert.equal(end("aborted").error, "request aborted");
   assert.match(end("length").error ?? "", /truncated/);
+  const warning = "Warning: No project session found with id 's1'; creating a new session with that id.";
+  assert.equal(agents.pi.parse(`\x1b[33m${warning}\x1b[39m\n{"type":"agent_end"}`).newSession, true);
+  assert.equal(agents.pi.parse(JSON.stringify({ type: "tool_execution_end", result: warning })).newSession, false); // quoted by a tool
 });
 
 test("claude: all result texts, is_error over subtype, per-run cost, denials", () => {

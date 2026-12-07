@@ -111,7 +111,7 @@ Non-goals for v1:
 
   | Agent | First turn | Later turns |
   |---|---|---|
-  | pi | `pi -p --mode json --session-id <id>` (creates if missing; looked up per cwd) | same |
+  | pi | `pi -p --mode json --session-id <id>` (creates if missing, with only a stderr warning; looked up per cwd) | same; that warning on a turn after the agent had started is the turn's error (lost context) |
   | claude | `claude -p --session-id <uuid> --output-format stream-json --verbose` | `claude -p --resume <uuid>`, same cwd. Use `--resume` exactly when `~/.claude/projects/*/<uuid>.jsonl` (or `$CLAUDE_CONFIG_DIR/projects/*/<uuid>.jsonl`) exists: `--session-id` on an existing session and `--resume` on a missing one both fail |
   | agy | `agy --output-format stream-json --dangerously-skip-permissions --settings <MCP deny> -p <prompt>`; agy assigns the id: it is read from the first (`init`) event and written to `meta.json` when the turn ends, also when it was killed | same plus `--conversation <id>` (conversations persist; `-p` takes the next argument, so it goes last) |
   | opencode | `opencode run --standalone --auto --format json --session ses_<hex>` (creates if missing; ids must start with `ses`) | same |
@@ -178,7 +178,7 @@ Non-goals for v1:
 ## 4. Enforced in code (only these)
 
 1. One git worktree per thread (when the thread has a worktree). The branch is kept; nothing is force-pushed or deleted automatically, and the worktree is removed only when clean, on close.
-2. Every thread turn ends in exactly one `result.json`, also on timeout kill, crash or loss. It is written by temp file plus `link()`, and the first writer wins. Liveness is pid plus process start time.
+2. Every thread turn ends in exactly one `result.json`, also on timeout kill, crash or loss. It is written by temp file plus `link()`, and the first writer wins. Liveness is pid plus process start time. A pid from the `pid` file is killed (`pp_stop`, the sweep) only if a start time was recorded and still matches; otherwise the sweep writes the lost result at the deadline without killing.
 3. No silent stop. Every result and due wake is reported to the coordinator at least once and is `handled` only after a run that saw it completed without error (persisted; re-reported at startup). A failed run gets one retry trigger every 5 minutes, at most 3, then a status-line flag. A handled result whose thread has no next step gets one nudge.
 4. At most one running turn per thread (`mkdir turns/<n>`), and a project-wide cap on running turns (default 3).
 5. A per-turn wall-clock deadline that kills the process group.

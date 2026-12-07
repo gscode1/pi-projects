@@ -55,6 +55,7 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   if (!error && existsSync(paths.stopped(turnDir)) && !(parsed.completed && !parsed.error)) error = "stopped by the coordinator";
   if (!error && spec.setup && !existsSync(setupDone(turnDir))) error = `setup failed or timed out; the agent never started (see out.jsonl)${plainTail(out)}`;
   if (!error && timedOut) error = "deadline reached; the turn was killed";
+  if (!error && spec.resume && parsed.newSession) error = "lost context: pi found no session to resume and started an empty one; send the brief and context again";
   error ??= parsed.error;
   if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
   if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})${plainTail(out)}`;

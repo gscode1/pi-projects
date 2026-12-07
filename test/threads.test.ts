@@ -4,7 +4,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
-import { isPidAlive } from "../src/proc.ts";
+import { isPidAlive, processStart } from "../src/proc.ts";
 import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus, briefPrompt } from "../src/threads.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
@@ -63,6 +63,7 @@ test("a new thread gets a worktree, runs setup there and resumes its session", a
   const runs = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
   assert.equal(runs.length, 2);
   for (const argv of runs) assert.equal(argv[argv.indexOf("--session-id") + 1], ref.meta.sessionId);
+  assert.deepEqual([1, 2].map((n) => readJson<{ resume?: boolean }>(paths.run(paths.turn(ref.dir, n)))!.resume), [undefined, true]);
   assert.match(runs[1]!.at(-1)!, /^next\n\nEnd with a short report: at most 15 lines/);
   assert.match(runs[0]!.at(-1)!, /thread t1[\s\S]*Done means: tests pass\./);
   await assert.rejects(() => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", base: "--upload-pack=touch /tmp/x" }), /not a plain ref name/);
@@ -118,15 +119,21 @@ test("the sweep writes a lost result, and kills an orphaned agent at its deadlin
   orphanProc.unref();
   const orphan = String(orphanProc.pid);
   try {
-    // Turn 2: wrapper and agent gone, output on disk. Turn 3 in a second thread: agent outlived its wrapper.
-    const fake = (r: ThreadRef, n: number, agent: number, deadline: number) => {
+    // Turn 3: wrapper and agent gone, output on disk. Turn 2 in a second thread: agent outlived its wrapper.
+    const fake = (r: ThreadRef, n: number, agent: number, deadline: number, agentStart = processStart(agent)) => {
       const dir = paths.turn(r.dir, n);
       mkdirSync(dir, { recursive: true });
       writeJson(paths.run(dir), { agent: "pi", argv: [], cwd: dir, sessionId: r.meta.sessionId, deadline, graceMs: 200 });
-      writeJson(paths.pid(dir), { wrapper: Number(dead), wrapperStart: null, agent, agentStart: null });
+      writeJson(paths.pid(dir), { wrapper: Number(dead), wrapperStart: null, agent, agentStart });
       return dir;
     };
-    const lostDir = fake(ref, 2, Number(dead), Date.now() + 60_000);
+    // Without a recorded start time the pid may be a stranger's: neither stop nor the sweep may kill it.
+    const unproven = fake(ref, 2, Number(orphan), Date.now() + 60_000, null);
+    assert.match(await stopThread(ref), /not stopped/);
+    await sweepLost(home, Date.now() + 120_000);
+    assert.match(readJson<Result>(paths.result(unproven))!.error ?? "", /not killed/);
+    assert.equal(isPidAlive(Number(orphan)), true);
+    const lostDir = fake(ref, 3, Number(dead), Date.now() + 60_000);
     copyFileSync(fixture("pi-killed"), paths.out(lostDir));
     const other = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "b", agent: "pi", brief: "b", worktree: false }));
     await result(other.ref, 1);

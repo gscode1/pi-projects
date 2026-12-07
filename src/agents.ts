@@ -11,6 +11,7 @@ export interface Parsed {
   usage: Usage | null;
   completed: boolean; // the agent's own end event was seen
   sessionId?: string; // only agy and codex: they assign the id themselves, in their first event
+  newSession?: boolean; // only pi: it found no session for the id and started an empty one
 }
 
 export interface ArgvOptions {
@@ -99,7 +100,9 @@ export const agents: Record<AgentName, Adapter> = {
         error = stop === "error" || stop === "aborted" ? String(m.errorMessage ?? `request ${stop}`)
           : stop === "length" ? "response truncated: output token limit reached" : null;
       }
-      return { final, error, usage, completed };
+      // Only a stderr warning (colored when forced). Expected on a first turn, so the caller decides whether it is an error.
+      const newSession = /^[^{\n]*Warning: No project session found with id /m.test(out);
+      return { final, error, usage, completed, newSession };
     },
   },
   claude: {
