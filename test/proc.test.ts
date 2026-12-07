@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPidAlive, isSameProcess, killTree, processStart, agentEnv, runWatch } from "../src/proc.ts";
+import { agentEnv, isPidAlive, isSameProcess, killTree, processStart } from "@gscode1/agent-adapters/proc";
+import { runWatch } from "../src/proc.ts";
 import { tempDir, waitFor } from "./helpers.ts";
 
 // A parent that starts a child in its own process group which ignores SIGTERM,

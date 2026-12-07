@@ -35,7 +35,8 @@ export function viewLines(agent: AgentName, out: string): string[] {
       continue;
     }
     if (!e || typeof e !== "object") continue; // a `null` line would crash every read below
-    const said = agents[agent].live?.read?.(e);
+    const live = agents[agent].live;
+    const said = live?.kind === "stdin" ? live.read(e) : null;
     if (said?.startsWith(MIDTURN)) items.push(`› coordinator: ${said.slice(MIDTURN.length)}`);
     if (agent === "pi") {
       const m = (e.message ?? {}) as Json;
@@ -65,7 +66,7 @@ export function viewLines(agent: AgentName, out: string): string[] {
       if (e.type === "text") items.push(String(p.text));
       if (e.type === "tool_use") items.push(tool(p.tool, s.input), ...(s.status === "error" ? [failed(s.error)] : []));
       if (e.type === "error") items.push(failed((e.error as Json | undefined)?.message ?? "opencode error"));
-    } else if (e.jsonrpc) { // agy over ACP (agents.ts parseAcp)
+    } else if (e.jsonrpc) { // agy over ACP (the package's parser: agents.agy.parse)
       const r = (e.result ?? {}) as Json;
       const u = ((e.params as Json | undefined)?.update ?? {}) as Json;
       if (typeof r.sessionId === "string") acpOpen = true;

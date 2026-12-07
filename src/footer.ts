@@ -2,6 +2,7 @@
 import { homedir } from "node:os";
 import type { ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { agents } from "./agents.ts";
 import { listTurns, paths, readJson, type AgentName, type Result, type Usage } from "./home.ts";
 import type { PrDot } from "./pr.ts";
 
@@ -26,7 +27,7 @@ export function footerLines(c: ExtensionContext, branch: string | null, statuses
 }
 
 // A thread's tokens over its finished turns. result.json is written once (§4 item 2), so a parsed one is never
-// read again. codex reports its session total, not the turn's.
+// read again. codex reports its session total, not the turn's (caps.usageScope).
 const seen = new Map<string, Usage | null>();
 export function threadUsage(threadDir: string, agent: AgentName): string {
   let tokens = 0;
@@ -35,7 +36,7 @@ export function threadUsage(threadDir: string, agent: AgentName): string {
     const u = seen.has(file) ? seen.get(file) : readJson<Result>(file)?.usage;
     if (u !== undefined) seen.set(file, u);
     if (!u) continue;
-    tokens = (agent === "codex" ? 0 : tokens) + u.input + u.output;
+    tokens = (agents[agent].caps.usageScope === "session" ? 0 : tokens) + u.input + u.output;
   }
   return tokens ? `${k(tokens)} tok` : "";
 }

@@ -4,7 +4,7 @@ import fs, { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { loadConfig, lockHolder, mark, paths, readJson, releaseLock, takeLock, writeOnce } from "../src/home.ts";
-import { processStart } from "../src/proc.ts";
+import { processStart } from "@gscode1/agent-adapters/proc";
 import { tempDir } from "./helpers.ts";
 
 test("writeOnce: the first writer wins, also when racing", async () => {
