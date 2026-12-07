@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPidAlive, isSameProcess, killTree, processStart, agentEnv } from "../src/proc.ts";
+import { isPidAlive, isSameProcess, killTree, processStart, agentEnv, runWatch } from "../src/proc.ts";
 import { tempDir, waitFor } from "./helpers.ts";
 
 // A parent that starts a child in its own process group which ignores SIGTERM,
@@ -23,6 +23,14 @@ test("killTree kills escaped child groups, also when they ignore SIGTERM", async
   assert.ok(isPidAlive(childPid));
   await killTree(parentPid, 300);
   await waitFor(() => !isPidAlive(parentPid) && !isPidAlive(childPid));
+});
+
+test("runWatch settles on exit when a background child keeps stdout open, and keeps late output", { timeout: 10_000 }, async () => {
+  const watch = (cmd: string) => new Promise<[string, string]>((r) => runWatch(cmd, tempDir(), Date.now() + 60_000, (how, out) => r([how, out])));
+  const [how, out] = await watch("sleep 30 & echo $$");
+  process.kill(-Number(out), "SIGKILL");
+  assert.equal(how, "exit 0");
+  assert.deepEqual(await watch("(sleep 0.2; echo late) & echo early"), ["exit 0", "early\nlate\n"]);
 });
 
 test("isSameProcess detects a different start time", () => {

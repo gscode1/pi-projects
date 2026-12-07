@@ -84,7 +84,7 @@ test("agy: answer, error and the id of a killed run", () => {
 
 test("opencode: env first, thinking as the model variant, a ses_ id, the prompt after --", () => {
   const a = agents.opencode.argv({ sessionId: "ses_1", prompt: "-x", model: "p/m", thinking: "high", extra: ["--agent", "build"] });
-  assert.deepEqual(a.slice(0, 4), ["env", "OPENCODE_CONFIG_DIR=/var/empty", "OPENCODE_DISABLE_FILEWATCHER=1", "opencode"]);
+  assert.deepEqual(a.slice(0, 3), ["env", "OPENCODE_DISABLE_FILEWATCHER=1", "opencode"]); // /var/empty is macOS only
   assert.deepEqual(a.slice(-8), ["--agent", "build", "--model", "p/m#high", "--session", "ses_1", "--", " -x"]);
   assert.match(newSessionId("opencode"), /^ses_[0-9a-f]{32}$/);
   assert.equal(newSessionId("agy"), "");
@@ -105,6 +105,9 @@ test("opencode: last step's text, summed usage, an error event, and a run killed
 test("codex: no id until its first event, resume once known, thread model and effort as -c after agentArgs; parsing", () => {
   const first = agents.codex.argv({ sessionId: "", prompt: "-x", model: "m", thinking: "high", extra: ["-c", 'model="other"'] });
   assert.deepEqual(first, ["codex", "exec", "--json", "--ignore-user-config", "--dangerously-bypass-approvals-and-sandbox", "-c", 'model="other"', "-c", 'model="m"', "-c", 'model_reasoning_effort="high"', " -x"]);
+  const extra = ["-m", "a", "--model", "b", "--model=c", "-c", "x=1"];
+  assert.deepEqual(agents.codex.argv({ sessionId: "", prompt: "p", model: "m", extra }).slice(5, -1), ["-c", "x=1", "-c", 'model="m"']); // -m would win
+  assert.deepEqual(agents.codex.argv({ sessionId: "", prompt: "p", extra }).slice(5, -1), extra);
   const next = agents.codex.argv({ sessionId: "c1", prompt: "p", extra: [] });
   assert.deepEqual([newSessionId("codex"), ...next.slice(0, 3), ...next.slice(-2)], ["", "codex", "exec", "resume", "c1", "p"]);
   const ok = parse("codex", "codex-ok");

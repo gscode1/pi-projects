@@ -2,7 +2,7 @@
 // `node pp-run.js <turnDir>`; runs the agent from run.json in its own process
 // group, enforces the deadline and writes exactly one result.json.
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents, type Parsed } from "./agents.ts";
@@ -83,6 +83,8 @@ export async function runTurn(turnDir: string): Promise<void> {
   // A wrapper that started after the start grace was already reported lost; a late agent would fork the session.
   if (existsSync(paths.result(turnDir))) return;
   const startedAt = new Date().toISOString();
+  // Else spawn reports it as the first argv entry missing (caffeinate or the agent).
+  if (!existsSync(spec.cwd)) return finish(turnDir, spec, startedAt, { error: `worktree ${spec.cwd} is gone` });
   const out = openSync(paths.out(turnDir), "a");
   // The setup command runs in the same process, which then becomes the agent,
   // so the deadline and the tree kill cover it too. A subshell, so a `cd` or export in setup can't move the agent
@@ -90,7 +92,16 @@ export async function runTurn(turnDir: string): Promise<void> {
   const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n(\n${spec.setup}\n)\n: > "$0"\nexec "$@"`, setupDone(turnDir), ...spec.argv] : spec.argv;
   // caffeinate -i keeps the spawned pid for the agent and keeps the laptop awake.
   const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...cmd] : cmd;
-  const child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env: agentEnv() });
+  const env = agentEnv();
+  // Drops the operator's opencode plugins and MCP servers. Made here, not in argv: argv is built on the
+  // coordinator, but this runs on the host, and /var/empty exists only on macOS.
+  if (spec.agent === "opencode") mkdirSync((env.OPENCODE_CONFIG_DIR = join(dirname(dirname(turnDir)), "opencode-config")), { recursive: true });
+  let child;
+  try {
+    child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env });
+  } catch (err) { // e.g. E2BIG for a huge prompt; uncaught, the turn would show as lost on every retry
+    return finish(turnDir, spec, startedAt, { error: `could not start ${spec.argv[0]}: ${(err as Error).message}` });
+  }
   const agentPid = child.pid;
   writeJson(paths.pid(turnDir), { wrapper: process.pid, wrapperStart: processStart(process.pid), agent: agentPid, agentStart: agentPid ? processStart(agentPid) : null });
 

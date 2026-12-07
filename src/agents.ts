@@ -60,6 +60,9 @@ export function claudeSessionExists(sessionId: string, home = homedir(), configD
   return readdirSync(root).some((dir) => existsSync(join(root, dir, `${sessionId}.jsonl`)));
 }
 
+// codex's -m beats any -c model=, so a -m in agentArgs would silently override the thread's model.
+const withoutModel = (a: string[]): string[] => a.filter((x, i) => !/^(-m|--model)(=|$)/.test(x) && !/^(-m|--model)$/.test(a[i - 1] ?? ""));
+
 export const agents: Record<AgentName, Adapter> = {
   pi: {
     // pi creates the session with this id if it is missing, per cwd.
@@ -172,10 +175,9 @@ export const agents: Record<AgentName, Adapter> = {
   opencode: {
     // --standalone: a private server that ends with the run; the shared background service
     // would escape the kill. --auto approves what is not denied. --session creates a missing one.
-    // An empty config dir drops the operator's plugins and MCP servers (logins are in the data dir);
-    // the file watcher would walk / and $HOME first (40 s).
+    // The file watcher would walk / and $HOME first (40 s).
     argv: (o) => [
-      "env", "OPENCODE_CONFIG_DIR=/var/empty", "OPENCODE_DISABLE_FILEWATCHER=1",
+      "env", "OPENCODE_DISABLE_FILEWATCHER=1", // OPENCODE_CONFIG_DIR is set by pp-run
       "opencode", "run", "--standalone", "--auto", "--format", "json",
       ...o.extra,
       // No effort flag: thinking picks the model's variant, so it needs a model.
@@ -212,7 +214,7 @@ export const agents: Record<AgentName, Adapter> = {
     argv: (o) => [
       "codex", "exec", ...(o.sessionId ? ["resume"] : []),
       "--json", "--ignore-user-config", "--dangerously-bypass-approvals-and-sandbox",
-      ...o.extra,
+      ...(o.model ? withoutModel(o.extra) : o.extra),
       ...(o.model ? ["-c", `model=${JSON.stringify(o.model)}`] : []),
       ...(o.thinking ? ["-c", `model_reasoning_effort=${JSON.stringify(o.thinking)}`] : []),
       ...(o.sessionId ? [o.sessionId] : []),
