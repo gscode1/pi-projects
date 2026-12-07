@@ -162,3 +162,11 @@ test("piVersionWarning is silent on pi 1.8.x and names any other version", { tim
   assert.match(piVersionWarning("1.9.0\n")!, /pi 1\.9\.0 found, pi 1\.8\.x expected/);
   assert.match(piVersionWarning("")!, /unknown version/);
 });
+
+test("--version and -v print package.json's version", () => {
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  for (const flag of ["--version", "-v"]) {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), flag], { encoding: "utf8" });
+    assert.deepEqual([r.status, r.stdout], [0, `${version}\n`]);
+  }
+});

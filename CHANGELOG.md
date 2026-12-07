@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `pi-projects --version` (or `-v`) prints the package version.
 - One bad file no longer kills or blinds the coordinator: an `out.jsonl` line that is `null` no longer crashes the viewer; a `meta.json` without a string `id` is skipped (a missing title or wake note no longer drops the guide), and an unreadable `meta.json` shows in the status line instead of hiding the thread; errors while claiming reports show in the status line; the lock is never "held by me" after losing every round to racers; a wake whose time cannot be parsed is due instead of never.
 - `pi-projects init` refuses a repo whose git dir has no `.git` path component (bare repo with worktrees, `--separate-git-dir`) before writing anything, and refuses unknown options (`--base=dev`, `--help`) with the usage text. The lock refusal names `coordinator.lock`; a `pp.json` whose repo path is gone says so instead of "not trusted". `pp.json` needs a string `setup` and `base` and a non-empty `repo` (it stops loading until fixed).
 - Footer thread rows are tidier: `Fix hunt 4 · claude opus/medium · running 1m · #271`. Ages are short (`1m`, `2h`, `3d`, also in the viewer header), the PR number carries the CI colour instead of a dot, the title is bold without colour and a running turn is blue, so yellow only means CI running.

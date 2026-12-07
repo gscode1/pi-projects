@@ -148,11 +148,13 @@ export function writeSystem(dir: string): string {
   return file;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)";
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)\n       pi-projects --version | -v";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
-  if (cmd === "init") {
+  if (cmd === "--version" || cmd === "-v") { // ../ reaches package.json from both src/ and dist/
+    console.log(readJson<{ version: string }>(fileURLToPath(new URL("../package.json", import.meta.url)))!.version);
+  } else if (cmd === "init") {
     const bad = rest.find((a, i) => a.startsWith("-") && !["--repo", "--base"].includes(a) && !["--repo", "--base"].includes(rest[i - 1] ?? ""));
     if (bad) throw new Error(`unknown option ${bad}\n${USAGE}`);
     const at = (flag: string) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
