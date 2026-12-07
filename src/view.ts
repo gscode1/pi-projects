@@ -31,6 +31,7 @@ export function viewLines(agent: AgentName, out: string): string[] {
       if (!line.startsWith("{")) items.push(line); // stderr; a cut "{..." line is still being written
       continue;
     }
+    if (!e || typeof e !== "object") continue; // a `null` line would crash every read below
     if (agent === "pi") {
       const m = (e.message ?? {}) as Json;
       if (e.type === "message_end" && m.role === "assistant") {

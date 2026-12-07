@@ -69,7 +69,7 @@ export function threadLines(home: string, now = Date.now(), budget = MAX_CHARS):
   const open = listThreads(home).filter((t) => t.meta.state === "open");
   const lines = open.map((t) => threadLine(t, wakes, now, open.length > COMPACT_ABOVE, args[t.meta.agent]));
   for (const w of wakes.filter((w) => !w.wake.thread)) {
-    lines.push(`- wake ${Date.parse(w.wake.at) <= now ? "due" : `at ${w.wake.at}`}: "${clip(w.wake.note, 80)}"`);
+    lines.push(`- wake ${!(Date.parse(w.wake.at) > now) ? "due" : `at ${w.wake.at}`}: "${clip(w.wake.note, 80)}"`);
   }
   if (!lines.length) return "No open threads.";
   let text = "";

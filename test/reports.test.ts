@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { paths, writeJson, type Result, type ThreadMeta } from "../src/home.ts";
+import { listThreads, paths, writeJson, type Result, type ThreadMeta } from "../src/home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, unhandled, type Report } from "../src/reports.ts";
 import { renderState, threadLines } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
@@ -75,9 +75,11 @@ test("a turn whose claim cannot be written does not hold up the others", () => {
   const turn = paths.turn(thread(home, 1), 1);
   thread(home, 2);
   chmodSync(turn, 0o500); // its reported marker cannot be created
-  const ids = claimNew(home).map((r) => r.id);
+  const errors: string[] = [];
+  const ids = claimNew(home, Date.now(), (id, err) => errors.push(`${id} ${(err as NodeJS.ErrnoException).code}`)).map((r) => r.id);
   chmodSync(turn, 0o755);
   assert.deepEqual(ids, ["threads/t2-x/turns/1"]);
+  assert.deepEqual(errors, ["threads/t1-x/turns/1 EACCES"]); // shown in the status line, not swallowed
 });
 
 test("settle: handles seen reports, nudges once per result, nothing after an error", () => {
@@ -110,4 +112,20 @@ test("project state: NOW.md age, open threads only, size cap", () => {
   const few = tempDir();
   thread(few, 1);
   assert.match(threadLines(few), /- t1 "thread 1" \(pi\): idle after turn 1 \(ok\): needs a next step\n  Done means: CI is green\./);
+});
+
+test("a meta.json without a string id or unparsable is skipped and listed; no title, no wake note or a bad wake time still work", { timeout: 5000 }, () => {
+  const home = tempDir();
+  thread(home, 1);
+  for (const [name, body] of [["x", '{"id":5}'], ["y", "{"]] as const) {
+    mkdirSync(join(paths.threads(home), name));
+    writeFileSync(paths.meta(join(paths.threads(home), name)), body);
+  }
+  writeJson(paths.meta(thread(home, 2)), { id: "t2", agent: "pi", sessionId: "s", state: "open", created: "" }); // hand-made: no title
+  wake(home, "1-a.json", "soon", undefined as unknown as string);
+  const unreadable: string[] = [];
+  assert.deepEqual(listThreads(home, unreadable).map((t) => `${t.meta.id} ${t.meta.title}`), ["t1 thread 1", "t2 t2"]);
+  assert.deepEqual(unreadable.sort(), ["threads/x/meta.json", "threads/y/meta.json"]);
+  assert.match(threadLines(home), /- t2 "t2"[^]*- wake due: ""/);
+  assert.ok(claimNew(home).some((r) => r.id === "wakes/1-a.json")); // an unparsable time fires instead of never
 });

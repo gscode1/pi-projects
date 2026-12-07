@@ -1,6 +1,7 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import fs, { readFileSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { loadConfig, lockHolder, mark, paths, readJson, releaseLock, takeLock, writeOnce } from "../src/home.ts";
 import { processStart } from "../src/proc.ts";
@@ -54,4 +55,19 @@ test("takeLock takes over a stale lock but not a live one, and a stale takeover 
   assert.equal(takeLock(home), process.ppid);
   releaseLock(home); // another coordinator's lock stays
   assert.equal(lockHolder(home), process.ppid);
+});
+
+test("takeLock does not answer 'held by me' after losing every round to racers", { timeout: 5000 }, () => {
+  const home = tempDir();
+  writeFileSync(paths.lock(home), JSON.stringify({ pid: 2 ** 22 + 1, start: null })); // stale
+  // Racers recreate the lock and the takeover file each time: every link finds a file there.
+  const link = mock.method(fs, "linkSync", () => { throw Object.assign(new Error("EEXIST"), { code: "EEXIST" }); });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => takeLock(home), /could not take/);
+  } finally {
+    link.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(takeLock(home), null);
 });

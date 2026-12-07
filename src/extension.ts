@@ -58,6 +58,7 @@ export default function (pi: ExtensionAPI): void {
   let toolsRegistered = false;
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
+  const claimErrors = new Map<string, string>(); // report ids claimNew could not build or mark
   const nudged = new Set<string>();
   const prMarks = new Map<string, PrDot[]>();
   const prPoll = { inFlight: false, next: 0, stopped: false };
@@ -117,15 +118,16 @@ export default function (pi: ExtensionAPI): void {
   }
 
   // Footer: one widget row per open thread; the status line only shows exceptions (due or
-  // unreported wakes, bad turns, poll errors) and is cleared when there are none. No model call.
-  const openThreads = () => listThreads(home!).filter((t) => t.meta.state === "open");
+  // unreported wakes, bad turns, unreadable meta.json, poll errors) and is cleared when there are none. No model call.
+  const openThreads = (unreadable?: string[]) => listThreads(home!, unreadable).filter((t) => t.meta.state === "open");
   function updateStatus(): void {
     if (!home || !ctx?.hasUI) return;
     const parts: string[] = [];
     const rows: string[] = [];
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     const agentArgs = (() => { try { return loadConfig(home!).agentArgs; } catch { return {}; } })();
-    for (const t of openThreads()) {
+    const unreadable: string[] = [];
+    for (const t of openThreads(unreadable)) {
       const id = t.meta.id;
       const title = oneLine(t.meta.title);
       const name = title ? (title.length > 24 ? title.slice(0, 23) + "…" : title) : id;
@@ -143,6 +145,8 @@ export default function (pi: ExtensionAPI): void {
     const due = listWakes(home).filter((w) => Date.parse(w.wake.at) <= Date.now()).length;
     if (due) parts.push(`${due} wake due`);
     if (unreported.has("wake")) parts.push("wake unreported");
+    if (unreadable.length) parts.push(`unreadable: ${unreadable.join(", ")}`);
+    if (claimErrors.size) parts.push(`report error: ${[...claimErrors].map(([id, e]) => `${id}: ${e}`).join("; ")}`);
     if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
     // Status text is flattened to one line by pi, so thread rows go in a widget below the editor.
     ctx.ui.setWidget("pp", rows.length && !watching ? [...rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? [`+${rows.length - MAX_ROWS} more`] : [])] : undefined, { placement: "belowEditor" });
@@ -157,6 +161,7 @@ export default function (pi: ExtensionAPI): void {
       // pp.json is re-read at each use, so one changed since session_start (a pull) pauses pp until trusted again.
       if (!isTrustedHome(home)) return void c.ui.setStatus("pp", `pp: paused, ${UNTRUSTED}`);
       sweepErrors.clear();
+      claimErrors.clear();
       await sweepLost(home, Date.now(), (dir, err) => sweepErrors.set(dir, err.message));
       if (ctx !== c) return; // the session shut down or restarted during the await
       // Esc clears pi's queue, dropping a queued report with no settle event: resend what never reached the session.
@@ -164,7 +169,7 @@ export default function (pi: ExtensionAPI): void {
         const inSession = new Set(ctx.sessionManager.getBranch().flatMap((e) => (e.type === "custom_message" && e.customType === "pp-report" ? reportIds(e.details) : [])));
         report([...open.values()].filter((r) => !inSession.has(r.id)));
       }
-      report(claimNew(home));
+      report(claimNew(home, Date.now(), (id, err) => claimErrors.set(id, err.message)));
       if (retry.failed && open.size && Date.now() >= retry.next && retry.count < MAX_RETRIES && ctx.isIdle()) {
         retry.count++;
         retry.next = Date.now() + RETRY_MS;
@@ -480,11 +485,17 @@ export default function (pi: ExtensionAPI): void {
       if (c.hasUI && isHome(c.cwd)) c.ui.setStatus("pp", `pp: not active, ${UNTRUSTED}`);
       return;
     }
-    const other = takeLock(c.cwd);
-    if (other) { // two coordinators would both claim reports; the other one keeps the home
+    let busy: string | null;
+    try {
+      const other = takeLock(c.cwd);
+      busy = other ? `coordinator pid ${other} already runs this home` : null;
+    } catch (err) {
+      busy = (err as Error).message;
+    }
+    if (busy) { // two coordinators would both claim reports; the other one keeps the home
       home = null;
       ctx = null;
-      if (c.hasUI) c.ui.setStatus("pp", `pp: not active, coordinator pid ${other} already runs this home`);
+      if (c.hasUI) c.ui.setStatus("pp", `pp: not active, ${busy}`);
       return;
     }
     home = c.cwd;
