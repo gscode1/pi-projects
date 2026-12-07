@@ -7,6 +7,7 @@ import { initTheme, loadSkillsFromDir, type ExtensionAPI } from "@earendil-works
 import extension, { parseAt } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
+import { hostErrors } from "../src/rex.ts";
 import { GUIDE } from "../src/state.ts";
 import { tempDir, trust, waitFor } from "./helpers.ts";
 
@@ -453,6 +454,26 @@ test("an unreadable meta.json and a report that cannot be claimed show in the st
     await pi.emit("session_shutdown", {}, home);
   } finally {
     chmodSync(turn, 0o755);
+    mock.timers.reset();
+  }
+});
+
+test("a host's last poll error shows in the status line until a poll clears it", { timeout: 10_000 }, async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  const home = tempDir();
+  try {
+    writeJson(paths.config(home), { repo: home });
+    trust(home);
+    const pi = fakePi();
+    await pi.emit("session_start", { reason: "startup" }, home);
+    hostErrors.set("h1", "rex cp on host h1 failed: Error: timed out"); // as pollHost leaves it
+    const tick = async () => { mock.timers.tick(4000); await new Promise((r) => setTimeout(r, 100)); };
+    await tick();
+    assert.equal(pi.status.at(-1), "pp: host h1: rex cp on host h1 failed: Error: timed out");
+    await tick(); // that tick's poll found no failing turn on h1, so the error is gone
+    assert.equal(pi.status.at(-1), undefined);
+    await pi.emit("session_shutdown", {}, home);
+  } finally {
     mock.timers.reset();
   }
 });
