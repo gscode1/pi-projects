@@ -509,16 +509,16 @@ test("a build older than the installed package.json says so in the status line a
   await pi.emit("session_shutdown", {}, "");
 });
 
-test("update check: a restart beats an upgrade; one GET a day, none when opted out; a failure or odd answer shows nothing", { timeout: 5_000 }, async () => {
+test("update check: a restart beats an upgrade; one GET a day, none when opted out; a failure or odd answer keeps the last value and retries in an hour", { timeout: 5_000 }, async () => {
   assert.deepEqual([versionNotice("0.4.0", "0.5.0", "0.6.0"), versionNotice("0.4.0", "0.4.0", "0.10.0"), versionNotice("0.4.0", "", "0.4.0"), versionNotice("0.4.0", "0.4.0", "1.0.0-rc.1")], ["pi-projects 0.5.0 installed, this session runs 0.4.0: restart pi", "pi-projects 0.10.0 available: npm i -g @gscode1/pi-projects", "", ""]);
-  const answers: unknown[] = [new Error("offline"), { version: "0.6.0" }, { version: 5 }];
+  const answers: unknown[] = [new Error("offline"), { version: "0.6.0" }, { version: 5 }, { version: "0.7.0" }];
   const get = mock.fn(async () => ({ json: async () => { const a = answers.shift(); if (a instanceof Error) throw a; return a; } }) as Response);
-  const c = latestCheck(get, {});
-  for (const [t, want] of [[0, ""], [1000, ""], [86_400_000, "0.6.0"], [86_400_500, "0.6.0"], [2 * 86_400_000, ""]] as const) {
+  const c = latestCheck(get, {}), h = 3_600_000, d = 86_400_000;
+  for (const [t, want] of [[0, ""], [h - 1, ""], [h, "0.6.0"], [h + d - 1, "0.6.0"], [h + d, "0.6.0"], [2 * h + d - 1, "0.6.0"], [2 * h + d, "0.7.0"]] as const) {
     c.poll(t);
     await new Promise((r) => setTimeout(r, 10));
     assert.equal(c.version(), want, `at ${t}`);
   }
   for (const env of [{ PI_OFFLINE: "1" }, { PI_SKIP_VERSION_CHECK: "1" }]) latestCheck(get, env).poll(0);
-  assert.equal(get.mock.callCount(), 3);
+  assert.equal(get.mock.callCount(), 4);
 });

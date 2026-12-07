@@ -42,7 +42,7 @@ const newer = (a: string, b: string) => { const [x, y] = [a, b].map((v) => /^(\d
 export const versionNotice = (loaded: string, onDisk: string, latest = "") =>
   loaded && onDisk && onDisk !== loaded ? `pi-projects ${onDisk} installed, this session runs ${loaded}: restart pi` : newer(latest, onDisk || loaded) ? `pi-projects ${latest} available: npm i -g @gscode1/pi-projects` : "";
 // The latest release on npm: one anonymous GET at the first poll, then at most once a day per pi process, in memory only.
-// Any failure leaves it unknown and shows nothing; pi's own opt-outs turn it off.
+// A failure or an unusable reply (an error body, a proxy page) keeps the last value and retries in an hour; pi's opt-outs turn it off.
 export function latestCheck(get: typeof fetch = fetch, env = process.env) {
   let version = "", next = 0;
   return {
@@ -50,7 +50,7 @@ export function latestCheck(get: typeof fetch = fetch, env = process.env) {
     poll(now = Date.now()): void {
       if (now < next || env.PI_OFFLINE || env.PI_SKIP_VERSION_CHECK) return;
       next = now + 86_400_000;
-      get("https://registry.npmjs.org/@gscode1/pi-projects/latest", { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((j: { version?: unknown }) => void (version = typeof j?.version === "string" ? j.version : "")).catch(() => {});
+      get("https://registry.npmjs.org/@gscode1/pi-projects/latest", { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((j: { version?: unknown }) => { if (typeof j?.version !== "string") throw 0; version = j.version; }).catch(() => void (next = now + 3_600_000));
     },
   };
 }
