@@ -392,10 +392,12 @@ live only.
 
 ## 8. Shared agent module: constraints from potok
 
-[potok](https://github.com/gscode1/potok) copied `src/agents.ts` and `src/proc.ts` for one-shot
-print-mode agent calls. Once potok v1 and phase 1 have both shipped, the print-mode part becomes one
-shared module; argv stays per tool. Nothing is extracted before that. Until then the rules below
-keep the seam cheap. If this file is deleted before the extraction, §8 moves to design.md first.
+The shared module is planned for **pi-projects, pi-tick and potok** together, so there is one
+maintained agent layer. [potok](https://github.com/gscode1/potok) is the project that already copied
+`src/agents.ts` and `src/proc.ts`, for one-shot print-mode agent calls. Once potok v1 and phase 1
+have both shipped, the print-mode part becomes the shared module; argv stays per tool. Nothing is
+extracted before that. Until then the rules below keep the seam cheap. If this file is deleted
+before the extraction, §8 moves to design.md first.
 
 ### 8.1 Seam rules
 
@@ -414,7 +416,8 @@ keep the seam cheap. If this file is deleted before the extraction, §8 moves to
 
 ### 8.2 Fixes potok found, checked against this tree (83cc9b0)
 
-potok's SIGHUP and EPIPE changes are on its branch `31-agent-fixes`, not yet on its `main`.
+potok's own SIGHUP and EPIPE work is still on its branch `31-agent-fixes`, not on its `main`
+(2026-12-07): do not assume it is upstream.
 
 - **Pid reuse on kill: real gap, narrow.** `isSameProcess` trusts the pid alone when no start was
   recorded, and also when `ps` fails now. A recorded start that differs is already caught. Two kill
@@ -437,7 +440,7 @@ potok's SIGHUP and EPIPE changes are on its branch `31-agent-fixes`, not yet on 
 
 ### 8.3 Facts potok verified (2026-12-07): reuse, do not re-spike
 
-Verified by potok; not rerun here except where this tree or pi's source shows the same.
+These are potok's evidence, dated 2026-12-07. The CLI runs were not rerun here.
 
 - claude 2.1.337: an unknown model ends with `subtype: "success"` and `is_error: true`. Decide by
   `is_error` (`parse` already does; its message then starts `success:`).
@@ -453,7 +456,7 @@ Verified by potok; not rerun here except where this tree or pi's source shows th
 
 ### 8.4 Process
 
-- Anything later copied between the two repos gets a `// from <repo> <file>` comment.
+- Anything later copied between these repos gets a `// from <repo> <file>` comment.
 - When phase 1 merges, design.md names the print-mode-only and live-only parts (§7.1).
 - The AGENTS.md rules stay: one design page, the budget (D6), tests without a real clock.
 
