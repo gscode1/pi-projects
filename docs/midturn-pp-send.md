@@ -20,7 +20,7 @@ Operator decisions, 2026-12-07:
 | D3 | codex app-server is deferred. codex keeps an honest refusal with the stop-then-send hint. Reopen condition in §7.3. |
 | D4 | opencode gets mid-turn delivery through its own private `serve` (phase 2): **proven (2026-12-07)**, 21/21 steers read mid-turn on paid DeepSeek and the free model (§3.3). |
 | D5 | Rex host threads wait until a host needs them; host turns stay in print mode and refuse. |
-| D6 | Budget about 2,910 lines of source and 2,250 of tests (now 2,736 / 2,079). |
+| D6 | Budget about 2,970 lines of source and 2,330 of tests (now 2,736 / 2,079) (operator, 2026-12-07). |
 | D7 | MCP and tool configuration stays in `pp.json` `agentArgs`; no new config. It has no effect on local agy turns once they run ACP (D2). |
 | D8 | `pp_send` to a running turn queues by default; no `now` flag (review Q2; accepted 2026-12-07). |
 | D9 | A message that arrives after the agent's last step runs as one more step for stdin agents (review Q3; accepted 2026-12-07). |
@@ -333,10 +333,10 @@ turn starts), and the MCP probe of §7.2 risk 1 (read-only `list_spaces` only).
 |---|---|---|---|---|
 | 1 | pi + claude + common (§5) | ~120 | ~125 | operator start (D1); run it for a few days before phase 2 |
 | 2 | opencode private serve + HTTP steer, inbox receipts, shutdown order | ~45 | ~40 | phase 1 in daily use |
-| 3 | agy ACP: ~15-line JSON-RPC `request` helper, client sequence, parser (last `session/prompt` `result`), viewer branch, argv without `--settings` | ~53 | ~50 | phase 2 shipped; needs a budget decision |
+| 3 | agy ACP: ~15-line JSON-RPC `request` helper, client sequence, parser (last `session/prompt` `result`), viewer branch, argv without `--settings` | ~53 | ~50 | phase 2 shipped; budget approved 2026-12-07 |
 | — | codex app-server, Rex hosts (~20 / ~25) | — | — | §7.3 |
 | — | potok fixes, items 22-26 (§5), own PR | ~14 | ~33 | any time before the §8 extraction |
-| **Total 1-3 + fixes** | | **~232** → ~2,968, ~58 over the approved 2,910 | **~248** → ~2,327, ~77 over the approved 2,250 | phases 1-2 fit alone, but with the fixes end ~5 source and ~27 test lines over; **that and phase 3 need an operator decision** |
+| **Total 1-3 + fixes** | | **~232** → ~2,968, within the approved 2,970 | **~248** → ~2,327, within the approved 2,330 | budget approved 2026-12-07 (D6) |
 
 Each phase is one PR with the design.md update and its design.md §8 decision. The phase 1 PR also says in
 design.md which `agents.ts` and `proc.ts` parts are print-mode only (shareable, §8) and which are
@@ -366,7 +366,7 @@ live only.
    thread prompt already forbids background tasks; the parsed first `result` stands.
 5. **Latency is next step**, not now; said in every tool result.
 6. **opencode's HTTP API** (phase 2) is partly experimental; a version bump can move it.
-7. **Budget:** phase 3 does not fit; with the potok fixes, source ends ~58 and tests ~77 lines over (§7.1).
+7. **Budget:** phases 1-3 with the potok fixes end within the approved 2,970 / 2,330 (approved 2026-12-07, §7.1), with ~2 source and ~3 test lines to spare.
 
 ### 7.3 Reopen conditions and the spike each needs
 
