@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-07
+
+- The coordinator can no longer block the chat in a bash call: bash calls are killed after 60 s, and `gh … --watch` and `gh run watch` are refused with a hint to run the non-waiting form or give the command to `pp_wake` as `command`. The guide now says what counts as long (CI checks, workflow runs, builds, installs, test suites, deploys, releases) and to hand such waits to `pp_wake` with `command`. A legitimate coordinator command that takes over 60 s is killed on purpose: that work belongs to a thread.
+
 ## [0.5.0] - 2026-12-07
 
 - After an upgrade, restart every running coordinator; `/reload` is not enough. A coordinator running an older build than the one installed now says so in the status line and tells the model to ask for a restart. The pp tools reject unknown arguments instead of ignoring them.
