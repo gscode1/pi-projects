@@ -119,7 +119,7 @@ To set up a host, ask the coordinator ("set up the host studio for threads"). It
 { "hosts": { "studio": { "repo": "~/code/myapp", "home": "~/.pp-remote/myapp" } } }
 ```
 
-The thread's worktree is on the host, beside its repo. The agent commits and pushes there: you see its work once it is pushed. Each turn's output and result are pulled every 30 s, so reports come up to 30 s late. If the host stays unreachable until 15 minutes after a turn's deadline, the turn is reported lost. Closing a thread on a host that is down closes it locally and leaves its worktree there. Remote threads show `@<host>` but no PR dot.
+The thread's worktree is on the host, beside its repo. The agent commits and pushes there: you see its work once it is pushed. Each turn's output and result are pulled every 30 s, so reports come up to 30 s late. If the host stays unreachable until 15 minutes after a turn's deadline, the turn is reported lost. A host `repo` must be absolute or start with `~/`, and a host thread's base must be a remote branch such as `origin/main`. Closing a thread on a host that is down closes it locally and leaves its worktree there. Remote threads show `@<host>` but no PR dot.
 
 ## Limits and known gaps
 

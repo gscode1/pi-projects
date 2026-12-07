@@ -4,9 +4,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { paths, readJson, writeJson, type Config, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
+import { loadConfig, paths, readJson, writeJson, type Config, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
 import { closeThread, newThread, startTurn, stopThread, threadStatus } from "../src/threads.ts";
-import { launch, pollRemote } from "../src/rex.ts";
+import { hostErrors, launch, pollRemote, rexTimeout } from "../src/rex.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -18,9 +18,9 @@ function project(): { home: string; cfg: Config; host: string; mirror: (ref: Thr
   const host = join(process.env.FAKE_REX_HOSTS, "h1");
   const repo = join(host, "code");
   mkdirSync(repo, { recursive: true });
-  for (const a of [["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "init"]]) execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo });
+  for (const a of [["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "init"], ["remote", "add", "origin", repo]]) execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo });
   const home = tempDir();
-  const cfg: Config = { repo: home, base: "main", cap: 5, timeout: 600, agentArgs: {}, coordinatorExtensions: [], hosts: { h1: { repo: "~/code" } } };
+  const cfg: Config = { repo: home, base: "origin/main", cap: 5, timeout: 600, agentArgs: {}, coordinatorExtensions: [], hosts: { h1: { repo: "~/code" } } };
   writeJson(paths.config(home), cfg);
   return { home, cfg, host, mirror: (ref) => join(host, ".pp-remote", basename(home), relative(home, ref.dir)) };
 }
@@ -74,7 +74,7 @@ test("a definite launch failure rolls back both sides; after a dropped connectio
   assert.match(hostOp(join(mirror(ref), "turns", "9"), Date.now() - 120_000).stderr, /clock differs/);
   assert.ok(!existsSync(join(mirror(ref), "turns", "9")));
   writeJson(paths.config(home), { ...cfg, base: "gone" }); // the host gets the thread's own base, not pp.json's
-  await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, { ...cfg, base: "gone" }, { title: "b", agent: "pi", brief: "b", host: "h1", base: "main" }));
+  await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, { ...cfg, base: "gone" }, { title: "b", agent: "pi", brief: "b", host: "h1", base: "origin/main" }));
 });
 
 test("stop, a dead host wrapper, a host down past the grace, a hung host, and no rex call without hosts", async () => {
@@ -106,8 +106,10 @@ test("stop, a dead host wrapper, a host down past the grace, a hung host, and no
   const deadline = readJson<RunSpec>(paths.run(paths.turn(c.dir, 1)))!.deadline;
   await withEnv({ FAKE_REX_DOWN: "1" }, () => pollRemote(home, deadline + 14 * 60_000));
   assert.equal(result(c), null, "not lost within the grace");
-  await withEnv({ FAKE_REX_DOWN: "1" }, () => pollRemote(home, deadline + 16 * 60_000));
-  assert.match(result(c)!.error ?? "", /no result from host h1/);
+  const down = join(tempDir(), "log");
+  await withEnv({ FAKE_REX_DOWN: "1", FAKE_REX_LOG: down }, () => pollRemote(home, deadline + 16 * 60_000));
+  assert.match(result(c)!.error ?? "", /no result from host h1 .*; last error: host h1 unreachable: Error: no Rex server/);
+  assert.equal(readFileSync(down, "utf8").match(/"cp"/g)?.length, 1, "one pull after the sweep found the host unreachable");
   await waitFor(() => existsSync(join(mirror(c), "turns", "1", "result.json")));
   await pollRemote(home, (clock += 3_600_000));
   assert.match(result(c)!.error ?? "", /no result from host h1/, "a late remote result does not replace it");
@@ -133,4 +135,55 @@ test("stop, a dead host wrapper, a host down past the grace, a hung host, and no
     await Promise.all([pollRemote(local, (clock += 60_000)), closeThread(ref)]);
   });
   assert.ok(!existsSync(log), "without hosts, rex is never called");
+});
+
+test("a launch call that ended unknown is probed after 20 failed pulls: lost when the host has no turn, stopped and then lost when it has one; a launched turn is never probed", { timeout: 60_000 }, async () => {
+  const { home, cfg, host, mirror } = project();
+  assert.throws(() => (writeJson(paths.config(home), { ...cfg, hosts: { h1: { repo: "code" } } }), loadConfig(home)), /"hosts.h1.repo" must be absolute or start with ~\//);
+  writeJson(paths.config(home), cfg);
+  await assert.rejects(newThread(home, cfg, { title: "r", agent: "pi", brief: "b", host: "h1", repo: "code" }), /repo code on host h1 must be absolute/);
+  await assert.rejects(newThread(home, cfg, { title: "r", agent: "pi", brief: "b", host: "h1", base: "main" }), /use a remote branch such as origin\/main/);
+  const slow = { FAKE_SLEEP_MS: "60000" };
+  const [y, z] = [await newOn(home, cfg, slow), await newOn(home, cfg, slow)];
+  // The local launch call gives up while the host fails and removes its turn dir (x) or starts the turn (w).
+  const x = await newOn(home, { ...cfg, hosts: { h1: { repo: "~/nope" } } }, { FAKE_REX_DROP: "launch" });
+  assert.ok(!existsSync(join(mirror(x), "turns", "1")));
+  const w = await newOn(home, cfg, { ...slow, FAKE_REX_DROP: "launch" });
+  await waitFor(() => [y, w].every((r) => readJson<PidFile>(paths.pid(join(mirror(r), "turns", "1")))?.agent !== undefined));
+  const log = join(tempDir(), "log");
+  let now = Date.now(); // well before the deadlines
+  const stops = () => (existsSync(log) ? readFileSync(log, "utf8").match(/"stop"/g)?.length ?? 0 : 0);
+  await withEnv({ FAKE_REX_CP_FAIL: `${basename(y.dir)}|${basename(w.dir)}`, FAKE_REX_LOG: log }, async () => {
+    for (let i = 0; i < 19; i++) await pollRemote(home, (now += 30_000));
+    assert.match(hostErrors.get("h1") ?? "", /^rex cp on host h1 failed/);
+    assert.equal(stops(), 0, "not before 20 failed pulls");
+    await pollRemote(home, (now += 30_000));
+    assert.equal(stops(), 2, "x and w are probed, y and z never");
+    for (let i = 0; i < 50 && !result(w); i++) await pollRemote(home, (now += 30_000)).then(() => new Promise((r) => setTimeout(r, 100)));
+  });
+  assert.match(result(x)!.error ?? "", /^lost: host h1 has no running turn for it; last error: rex cp on host h1 failed/);
+  assert.match(result(w)!.error ?? "", /^lost: host h1 has no running turn for it since pp stopped it there; last error/);
+  assert.doesNotMatch(readFileSync(log, "utf8"), new RegExp(`"stop","[^"]*(${basename(y.dir)}|${basename(z.dir)})`));
+  assert.deepEqual([result(y), result(z)], [null, null], "a launched turn is left alone");
+  await Promise.all([stopThread(y), stopThread(z)]);
+});
+
+test("after an unreachable sweep a finished turn is still pulled; the first failed pull ends the poll's pulls", async () => {
+  const { home, cfg, mirror } = project();
+  const f = await newOn(home, cfg, { FAKE_FIXTURE: fixture("pi-ok") });
+  const [g, h] = [await newOn(home, cfg, { FAKE_SLEEP_MS: "60000" }), await newOn(home, cfg, { FAKE_SLEEP_MS: "60000" })];
+  await waitFor(() => existsSync(join(mirror(f), "turns", "1", "result.json")));
+  const log = join(tempDir(), "log");
+  await withEnv({ FAKE_REX_DROP: "sweep", FAKE_REX_CP_FAIL: basename(g.dir), FAKE_REX_LOG: log }, () => pollRemote(home, (clock += 30_000)));
+  assert.equal(result(f)!.final, "PELICAN-7");
+  assert.doesNotMatch(readFileSync(log, "utf8"), new RegExp(basename(h.dir)));
+  await Promise.all([stopThread(g), stopThread(h)]);
+});
+
+test("remote launch gets 150 s for the host's fetch and worktree add; other ops 60 s, cp 120 s", { timeout: 5000 }, async () => {
+  const { home, cfg } = project();
+  const log = join(tempDir(), "log");
+  await newOn(home, cfg, { FAKE_REX_LOG: log, FAKE_FIXTURE: fixture("pi-ok") });
+  const calls = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]).map((a) => a.slice(a.indexOf("--autostart=false") + 1)).filter((a) => a[0] !== "block"); // block close has its own 60 s
+  assert.deepEqual(calls.map((a) => [a.includes("launch") ? "launch" : a[0], rexTimeout(a)]), [["run", 60_000], ["cp", 120_000], ["launch", 150_000]]);
 });

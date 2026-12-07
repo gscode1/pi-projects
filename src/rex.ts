@@ -4,7 +4,7 @@
 // spawnWrapper, sweepLost, stopThread and closeThread. Locally the poller is the only
 // writer of a remote turn's result: an atomic pull, or the lost verdict after the grace.
 import { execFile, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -15,11 +15,15 @@ import { addWorktree, closeThread, stopThread, sweepLost } from "./threads.ts";
 
 const exec = promisify(execFile);
 const RUN_MS = 60_000, CP_MS = 120_000; // a Tailscale peer that is down can hang until a TCP timeout
+const LAUNCH_MS = 150_000; // the host's git fetch and worktree add have 60 s each
+const PROBE_PULLS = 20; // failed pulls in a row, about 10 min of polls: a launch's Rex calls end well before
 const POLL_MS = 30_000, SKEW_MS = 60_000;
 const GRACE_MS = 15 * 60_000; // after the deadline: poll lag, a sleeping laptop, a host reboot
 
 // unreachable: Rex or the transport failed, so the host may or may not have run the command.
 type RexError = Error & { unreachable?: boolean };
+// Exported for a test: a launch must outlast the host's fetch and worktree add without a 150 s wait.
+export const rexTimeout = (args: string[]): number => (args[0] === "cp" ? CP_MS : args.includes("launch") ? LAUNCH_MS : RUN_MS);
 const fail = (message: string, unreachable = false): RexError => Object.assign(new Error(message), { unreachable });
 
 // One chain per host for every call: a sweep, a pull and a launch never overlap on one turn dir.
@@ -38,7 +42,7 @@ async function rex(host: string, args: string[]): Promise<void> {
   const on = ["-S", host, "--autostart=false"];
   const cp = args[0] === "cp";
   type Exit = { stdout?: string; stderr?: string; code?: unknown; killed?: boolean; message?: string };
-  const r: Exit = await exec("rex", [...on, ...args], { encoding: "utf8", timeout: cp ? CP_MS : RUN_MS }).then((ok) => ({ ...ok, code: 0 }), (e: Exit) => e);
+  const r: Exit = await exec("rex", [...on, ...args], { encoding: "utf8", timeout: rexTimeout(args) }).then((ok) => ({ ...ok, code: 0 }), (e: Exit) => e);
   if (r.code === "ENOENT") throw fail("rex is not installed or not on PATH; Rex mode needs it");
   const said = r.stderr?.trim() || r.message || "";
   if (cp) {
@@ -88,13 +92,17 @@ export async function launch(home: string, ref: ThreadRef, turn: number, base = 
       await run(host, "launch", remote(dir), String(Date.now()), base);
     });
   } catch (err) {
-    if (pushed && (err as RexError).unreachable) return;
+    if (pushed && (err as RexError).unreachable) return void unknownLaunch.set(dir, 0);
     rmSync(dir, { recursive: true, force: true });
     throw err;
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
 }
+
+// The last poll error per host, for the status line; cleared by a poll without one.
+export const hostErrors = new Map<string, string>();
+const unknownLaunch = new Map<string, number>(); // turn dir whose launch call ended unknown → failed pulls in a row
 
 // Called from every tick, never awaited there; each host is polled at most every 30 s.
 const next = new Map<string, number>(); // home + host → next poll; Infinity while one runs
@@ -104,29 +112,51 @@ export async function pollRemote(home: string, now = Date.now()): Promise<void> 
     const dirs = listTurns(ref.dir).map((n) => paths.turn(ref.dir, n)).filter((d) => !existsSync(paths.result(d)));
     if (dirs.length) open.set(ref.meta.host!, [...(open.get(ref.meta.host!) ?? []), ...dirs]);
   }
+  for (const h of hostErrors.keys()) if (!open.has(h)) hostErrors.delete(h);
   await Promise.all([...open].map(([host, dirs]) => {
     const key = `${home}\0${host}`;
     if (now < (next.get(key) ?? 0)) return;
     next.set(key, Infinity);
-    return serial(host, () => pollHost(home, host, dirs, now)).catch(() => {}).finally(() => next.set(key, now + POLL_MS));
+    return serial(host, () => pollHost(home, host, dirs, now)).catch((e: Error) => hostErrors.set(host, e.message)).finally(() => next.set(key, now + POLL_MS));
   }));
 }
 
 async function pollHost(home: string, host: string, dirs: string[], now: number): Promise<void> {
   // A host removed from pp.json is never called again; its turns get the lost verdict below.
   const remote = loadConfig(home).hosts?.[host] ? mirror(home, host) : undefined;
-  if (remote) await run(host, "sweep", remote(home)).catch(() => {}); // the host writes results for its own lost turns
+  const caught = (e: RexError) => e;
+  // The host writes results for its own lost turns.
+  const swept = remote && (await run(host, "sweep", remote(home)).then(() => undefined, caught));
+  let error = swept?.message, skip = false;
   for (const dir of dirs) {
     if (!existsSync(dir)) continue; // rolled back by a failed launch
-    if (remote) await rex(host, ["cp", "-r", `:${remote(dir)}`, dirname(dir)]).catch(() => {}); // out.jsonl, pid, result.json
-    const metaFile = paths.meta(dirname(dirname(dir)));
+    const tried: boolean = !!remote && !skip;
+    const pull: RexError | undefined = remote && tried ? await rex(host, ["cp", "-r", `:${remote(dir)}`, dirname(dir)]).then(() => undefined, caught) : undefined; // out.jsonl, pid, result.json
+    skip ||= !!pull && !!swept?.unreachable; // a hung host would add a timeout per turn; a finished turn may still pull
+    error ??= pull?.message;
+    const threadDir = dirname(dirname(dir)), metaFile = paths.meta(threadDir);
     const meta = readJson<ThreadMeta>(metaFile);
     const result = readJson<Result>(paths.result(dir));
     if (result?.sessionId && meta && !meta.sessionId) writeJson(metaFile, { ...meta, sessionId: result.sessionId }); // agy, codex
     const spec = readJson<RunSpec>(paths.run(dir));
+    if (result || existsSync(paths.pid(dir)) || existsSync(paths.out(dir))) unknownLaunch.delete(dir); // it started
+    else if (tried && unknownLaunch.has(dir)) unknownLaunch.set(dir, pull ? unknownLaunch.get(dir)! + 1 : 0);
+    // A launch call that ended unknown, while the host failed the launch and removed its turn dir: every pull fails
+    // and the turn never ran. Only the stop op's answer proves that nothing runs there, so nothing forks the session;
+    // if the turn does run, that op stops it (marked here so the verdict says so) and the next probe settles it.
+    // The cp error text cannot tell a missing dir from a big out.jsonl that did not copy in time.
+    if (remote && !swept && pull && spec && (unknownLaunch.get(dir) ?? 0) >= PROBE_PULLS) {
+      const stop = await run(host, "stop", remote(threadDir)).then(() => void writeFileSync(paths.stopped(dir), ""), caught);
+      if (stop && /no thread at|has no running turn/.test(stop.message)) {
+        finish(dir, spec, new Date(statSync(paths.run(dir)).mtimeMs).toISOString(), { lost: true, error: `lost: host ${host} has no running turn for it${existsSync(paths.stopped(dir)) ? " since pp stopped it there" : ""}; last error: ${pull.message}` });
+        continue;
+      }
+    }
     if (result || !spec || now < spec.deadline + GRACE_MS) continue;
-    finish(dir, spec, new Date(statSync(paths.run(dir)).mtimeMs).toISOString(), { lost: true, error: `lost: no result from host ${host} by 15 min after the deadline` });
+    finish(dir, spec, new Date(statSync(paths.run(dir)).mtimeMs).toISOString(), { lost: true, error: `lost: no result from host ${host} by 15 min after the deadline${swept ?? pull ? `; last error: ${(swept ?? pull)!.message}` : ""}` });
   }
+  if (error) hostErrors.set(host, error);
+  else hostErrors.delete(host);
 }
 
 export async function stopRemote(ref: ThreadRef): Promise<string> {

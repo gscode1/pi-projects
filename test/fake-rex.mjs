@@ -4,6 +4,7 @@
 // FAKE_REX_LOG: append argv as a JSON line. FAKE_REX_DOWN=1: no server. FAKE_REX_HANG=<ms>: hang, then
 // drop. FAKE_REX_DROP=<op>: run a command with that word, then drop the connection (empty stdout, exit 4).
 // FAKE_REX_FLAKY_CP=<file>: the first cp copies, then reports it was cut off (seen on a real host).
+// FAKE_REX_CP_FAIL=<regex>: a cp whose source path matches it fails, as a pull of a big out.jsonl that times out.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -21,6 +22,7 @@ const block = (id) => join(home, ".blocks", id.replace(":", "-"));
 if (cmd === "cp") { // like rex: no parents are created; a directory that exists is merged into
   const [src, dest] = rest.slice(-2);
   const [from, to] = dest.startsWith(":") ? [src, onHost(dest)] : [onHost(src), dest];
+  if (env.FAKE_REX_CP_FAIL && new RegExp(env.FAKE_REX_CP_FAIL).test(src)) exit(1, "timed out");
   if (!existsSync(from) || !existsSync(to)) exit(1, `${existsSync(from) ? dest : src} not found`);
   cpSync(from, join(to, basename(from)), { recursive: true, preserveTimestamps: true });
   if (env.FAKE_REX_FLAKY_CP && !existsSync(env.FAKE_REX_FLAKY_CP)) (appendFileSync(env.FAKE_REX_FLAKY_CP, ""), exit(1, "the copy was cut off before it finished; nothing was changed"));

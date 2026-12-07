@@ -164,10 +164,13 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   const onHost = o.host === undefined ? undefined : cfg.hosts?.[o.host];
   if (o.host !== undefined && !onHost) throw new Error(`unknown host ${JSON.stringify(o.host)}; pp.json hosts has ${Object.keys(cfg.hosts ?? {}).join(", ") || "none"}`);
   if (onHost && o.worktree === false) throw new Error("a thread on a host needs a worktree");
+  if (onHost && !/^~?\//.test(o.repo ?? onHost.repo)) throw new Error(`repo ${o.repo ?? onHost.repo} on host ${o.host} must be absolute or start with ~/`);
   if (runningCount(home) >= cfg.cap) throw new Error(`the cap of ${cfg.cap} running turns is reached; wait for a report`);
   // base comes from a tool argument: a leading "-" would be read as a git option.
   const base = o.base ?? cfg.base;
   checkPlainRef(base);
+  // The host fetches only a remote's branch; a local branch there stays at the clone's commit for good.
+  if (onHost && !/^[^/]+\//.test(base)) throw new Error(`base ${base} is a local branch, which on host ${o.host} is never updated; use a remote branch such as origin/${base}`);
   ensureDir(paths.threads(home));
   // Claim the number atomically: another pi in this home may pick the same max + 1,
   // and differently titled dirs would not collide on their own.
