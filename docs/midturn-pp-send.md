@@ -2,7 +2,7 @@
 
 Status: final, not built (t184, 2026-12-07). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
 t176 (`steering.md`), t177 runs, the t179 review (`midturn-review.md`) and the t182 gap check
-(`midturn-gap.md`), all in the coordinator's `.pp/memory/`. When a phase ships, its parts go into
+(`midturn-gap.md`), all in the coordinator's `.pp/memory/`, and the opencode steer spike (2026-12-07). When a phase ships, its parts go into
 `docs/design.md` (§3.2 `pp_send`, §3.3 flags table, §4 if a guarantee changes, §6, §8) in the same PR;
 this file is deleted when no phase is left open (AGENTS.md: one design page).
 
@@ -18,12 +18,12 @@ Operator decisions, 2026-12-07:
 | D1 | Build phase 1 (pi + claude + the common machinery) when the operator says start. Not before. |
 | D2 | agy gets stream-json delivery: the message is read in the **next turn of the same process**, not mid-turn. The MCP deny (`--settings … mcp(*)`) stays. ACP stays a later option (§7.3). |
 | D3 | codex app-server is deferred. codex keeps an honest refusal with the stop-then-send hint. Reopen condition in §7.3. |
-| D4 | opencode is conditional on a spike proving a mid-turn steer on a paid model. **Pending spike** (running at the time of writing; t182 failed 3 times on DeepSeek). |
+| D4 | opencode gets mid-turn delivery through its own private `serve` (phase 2): **proven (2026-12-07)**, 21/21 steers read mid-turn on paid DeepSeek and the free model (§3.3). |
 | D5 | Rex host threads wait until a host needs them; host turns stay in print mode and refuse. |
 | D6 | Budget about 2,910 lines of source and 2,250 of tests (now 2,736 / 2,079). |
 | D7 | MCP and tool configuration stays in `pp.json` `agentArgs`; no new config. |
-| D8 | `pp_send` to a running turn queues by default; no `now` flag (review Q2). |
-| D9 | A message that arrives after the agent's last step runs as one more step for stdin agents (review Q3). |
+| D8 | `pp_send` to a running turn queues by default; no `now` flag (review Q2; accepted 2026-12-07). |
+| D9 | A message that arrives after the agent's last step runs as one more step for stdin agents (review Q3; accepted 2026-12-07). |
 
 **No silent drops.** Every agent either accepts a mid-turn `pp_send` or the call fails with the
 exact reason and the fallback. An accepted message is either confirmed read or named in the
@@ -33,8 +33,8 @@ turn's report as not confirmed read.
 |---|---|---|---|
 | pi | accepted (phase 1) | after the current tool batch, before the next model call | refused: host thread, old turn, turn ending |
 | claude | accepted (phase 1) | after the current tool result | same |
-| agy | accepted (phase 2) | after the current turn, in the same process | same |
-| opencode | **pending spike**; until then refused: "opencode run has no input channel" | (if the spike passes) before the next model call | refused with the hint |
+| opencode | accepted (phase 2), proven 2026-12-07 | before the next model call, after the running tool ends | same |
+| agy | accepted (phase 3) | after the current turn, in the same process | same |
 | codex | refused: "codex exec has no input channel" | — | hint: pp_stop, then pp_send after its report |
 
 "Mid-turn" never means "now": no route changes a model request in flight or interrupts a
@@ -66,6 +66,9 @@ queueMessage:                          tick:
                                          every file not *.read → result.unread
 poller (lost turn) ─────────────────►  same finish(): .sent counts as unread
 ```
+
+opencode differs in two places (§3.3): step 3 is an HTTP POST to its private server, not a
+stdin line, and step 2 reads receipts from that server's inbox, not from `out.jsonl`.
 
 Rejected alternatives:
 
@@ -122,7 +125,40 @@ confirms the k-th delivery.
   unless it outlives the 60 s grace (§5 item 1).
 - `--resume` and `--session-id` both work with stream-json input (t182).
 
-### 3.3 agy 1.5.25 (phase 2, next turn)
+### 3.3 opencode 2.4.4 (phase 2, proven 2026-12-07)
+
+Spike result: 21 of 21 mid-turn deliveries on paid DeepSeek (`deepseek-flash`, `deepseek-v4-pro`)
+and on opencode's free model, each read before the next model step of the same `run`. The t182
+failure was a probe bug: `out.jsonl` shows a tool only when it ends, so the probe's POST landed
+after the last model step.
+
+- argv: `sh -c` script: `trap` that kills the server on exit;
+  `opencode serve --hostname 127.0.0.1 --port 0` to `turns/<n>/server.txt`; wait (30 s cap) for
+  `server listening on http://127.0.0.1:<port>`;
+  `opencode run --server <url> --auto --format json --session ses_<32 hex> -- <prompt>`; then the
+  shutdown handshake below; exit with `run`'s code. `OPENCODE_SERVER_PASSWORD` is random per turn,
+  set by pp-run in the env only (never argv or disk); pp-run refuses to start when it is empty (an
+  empty password means an open server). `OPENCODE_DISABLE_FILEWATCHER=1` and `OPENCODE_CONFIG_DIR`
+  stay. `--standalone` goes.
+- send: `POST <url>/api/session/<id>/prompt` with `{"text":"<text>","delivery":"steer","resume":false}`,
+  basic auth user `opencode`. **Always `resume:false`**: with `resume:true` a message that misses
+  the run starts a new run after `run` exits (invisible in `out.jsonl`), and a kill during it leaves
+  a "server restarted" notice the next `serve` acts on.
+- Timing: before the next model call, even mid-work (after the running tool ends).
+- Read: **only from opencode's session inbox.** The steer text never appears in `out.jsonl`.
+  A delivery counts as read when it is gone from `GET <url>/api/session/<id>/inbox` on a later tick
+  (then `.sent` → `.read`). pp's prefix and count rule does not apply.
+- Settled: `run` exits. **Shutdown order:** after `run` exits, the script writes
+  `turns/<n>/run-exit` and waits (10 s cap) for `turns/<n>/server-done`. On `run-exit` pp-run asks
+  the inbox once more, renames what is gone to `.read`, `DELETE`s every leftover item
+  (`/api/session/<id>/inbox/<item>`), leaves those files `.sent` (unread), closes pp's inbox and
+  writes `server-done`; only then does the script kill the server. The cap keeps a dead wrapper
+  from holding the server; its leftovers are then unread by the `.sent` rule. About 5 source lines.
+- The prompt stays in argv, so the 120 kB check stays for opencode.
+- Needs one optional async `send` (HTTP) and `pending` (inbox GET) in the `live` entry; it is the
+  second implementation, so it is added in phase 2, not in phase 1.
+
+### 3.4 agy 1.5.25 (phase 3, next turn)
 
 - argv (live): today's argv (agents.ts:144-153) with `-p "" --input-format stream-json` in place of
   `-p <prompt>`; `--settings '{"permissions":{"deny":["mcp(*)"]}}'` stays and is honoured in this
@@ -135,22 +171,6 @@ confirms the k-th delivery.
   before coding). Settled: `result`. Parser: `findLast` for `result` (agents.ts:159); usage already
   sums the steps.
 
-### 3.4 opencode 2.4.4 (phase 3, pending spike)
-
-Until the spike passes, refused. If it passes, the shape from t177/t179:
-- argv: `sh -c` script: `trap` that kills the server on exit; `opencode serve --hostname 127.0.0.1 --port 0`
-  to `turns/<n>/server.txt`; wait (30 s cap) for `server listening on http://127.0.0.1:<port>`;
-  `opencode run --server <url> --auto --format json --session <id> -- <prompt>`; exit with `run`'s
-  code. `OPENCODE_SERVER_PASSWORD` is random per turn, set by pp-run in the env only; pp-run
-  refuses to start when it is empty (an empty password means an open server). `--standalone` goes.
-- send: `POST <url>/api/session/<id>/prompt {"text":…,"delivery":"steer","resume":false}`, basic auth
-  user `opencode`. Always `resume:false` (with `resume:true` a kill leaves a "server restarted"
-  notice the next `serve` acts on).
-- Read: gone from `GET …/inbox` on a later tick. Settled: the parser's end rule. Leftover inbox
-  items are `DELETE`d and stay unread. The prompt stays in argv, so the 120 kB check stays.
-- Needs one optional `send` (HTTP) hook in the `live` entry; it is the second implementation, so
-  it is added in phase 3, not before.
-
 ### 3.5 codex 0.174.0 (deferred)
 
 `codex exec` reads its prompt once; refused. `codex app-server` `turn/steer {threadId, expectedTurnId, input}`
@@ -161,7 +181,7 @@ works as transport (t177, t182), but see §7.3. Today's exec argv loads no user 
 
 - **Signature unchanged:** `pp_send(thread, message, timeout?)`. Description: "Start the thread's
   next turn with this message; the agent resumes its session. While a turn runs, the message is
-  handed to it (pi, claude: before its next step; agy: after its current turn) or refused with the
+  handed to it (pi, claude, opencode: before its next step; agy: after its current turn) or refused with the
   reason. Refused at the cap."
 - **Which turns accept:** the running turn's `run.json` has `live: true`. Absent (host thread,
   agents without a route, turns started before the upgrade) → refused.
@@ -182,7 +202,7 @@ works as transport (t177, t182), but see §7.3. Today's exec argv loads no user 
   - ending: `t3 turn 4 is ending; not delivered. pp_send it again after its report.` (claude: a
     background task may still be running.)
   - refused: `t3 already has a running turn (4); <reason>. Wait for its report, or pp_stop it and pp_send after.`
-    Reasons: `codex exec has no input channel`, `opencode run has no input channel`,
+    Reasons: `codex exec has no input channel`,
     `it runs on Rex host <h>`, `this turn started without a message channel`.
 - **Result:** `result.json` gains `unread?: string[]` (first 200 chars each; absent when empty).
 - **Report line** (reports.ts), appended when `unread` is non-empty; not a failure:
@@ -219,7 +239,7 @@ Review must-fixes (M1-M8, t179 §3) and gaps (A1-A6, t182 §A). Line numbers at 
 | 10 (A6) codex `-c notify=[]` | agents.ts:213-222 | Note only: needed if app-server reopens; exec with `--ignore-user-config` already has no notify. | 0 / 0 |
 | 11 (M3) pi refused-prompt parse | agents.ts:80-99 | A `response` with `command: "prompt"`, `success: false` sets `completed = true` and `error = String(e.error)`; `live.settled` matches it. | 3 / 10 |
 | 12 claude live argv | agents.ts:105-117 | Add `--input-format stream-json --replay-user-messages`, drop `"--", protect(prompt)` when live. | 3 / 3 |
-| 13 `live` table entries | agents.ts (pi, claude; agy in phase 2) | `live?: { when: "step" \| "turn"; line(text): string; settled(e): boolean; read(e): boolean }`. A field in the table, not a layer. | 8 / 6 |
+| 13 `live` table entries | agents.ts (pi, claude; opencode and agy in their phases) | `live?: { when: "step" \| "turn"; line(text): string; settled(e): boolean; read(e): boolean }`. A field in the table, not a layer. | 8 / 6 |
 | 14 E2BIG check per mode | threads.ts:99-100 | Only when not live (prompt in argv). | 1 / 4 |
 | 15 queueMessage | threads.ts (new, next to startTurn) | §4 checks, temp + rename, ENOENT → "ending", returns the tool text. | 16 / 20 |
 | 16 pp_send branch | extension.ts:299-315 | If the thread's turn is running, call queueMessage; new description. | 6 / 6 |
@@ -228,7 +248,7 @@ Review must-fixes (M1-M8, t179 §3) and gaps (A1-A6, t182 §A). Line numbers at 
 | 19 guide | state.ts:117 | The guide sentence (§4). | 2 / 0 |
 | 20 (M1) status per agent | this doc §1 | Done here. | 0 / 0 |
 | 21 (M8) smoke list | this doc §6.2 | Done here. | 0 / 0 |
-| A1 opencode steer unproven | §3.4, §7.3 | Phase 3 gated on the spike; always `resume:false`. | — |
+| A1 opencode steer unproven | §3.3 | Resolved: proven 2026-12-07 (the t182 failure was a probe bug). Always `resume:false`; receipts from the inbox; shutdown order. Phase 2. | — |
 | A4 agy ACP isolation | §7.3 | Private `--gemini-dir` removes all MCP; not taken (D2). | — |
 | A5 pi MCP unreachable today | pp.json (repo) | Pre-existing, not this work: add `codemode` or `tool_search` to the pi `--tools` in `agentArgs`. Separate issue. | 0 |
 
@@ -266,13 +286,20 @@ Cases (pp-run.test.ts, threads.test.ts, extension.test.ts, reports/view tests):
     host turn and for codex/opencode.
 15. **refusals:** codex, old turn without `live`, `timeout` given, NUL.
 
+Phase 2 (opencode) adds a tiny fake server in the fake agent (`FAKE_OC=1`: listens on
+127.0.0.1 port 0, prints the `listening on` line, checks basic auth, keeps an inbox, drops items
+after `FAKE_STEP_MS`). Cases: read (gone from the inbox), leftover at `run-exit` is `DELETE`d and
+unread, empty password refused, wrapper dead before `server-done` (script exits after the cap).
+
 ### 6.2 Real smoke runs per phase (manual, temp dirs, report in the PR)
 
 Phase 1, pi and claude each: start; resume; mid-turn read; late message after settle; deadline
 kill; `pp_stop`; setup with `npm ci`; provider error; expired login; research thread; claude
 background task; pi with the documented MCP opt-in `agentArgs`; 120 kB prompt. Already done in
 t182: pi start/steer/settle/EOF/resume, pi provider error, pi research + `-e builtin:mcp`, claude
-research + setup + mcp-config + steer, claude `--resume` under stream-json. Phase 2 (agy): start,
+research + setup + mcp-config + steer, claude `--resume` under stream-json. Phase 2 (opencode): start, resume with a pp `ses_` id, mid-turn read, late message (cancelled and
+unread), deadline kill and `pp_stop` (server dies too), wrapper killed before `server-done`.
+Phase 3 (agy): start,
 resume (`--conversation`), next-turn read, deny still holds, kill.
 
 ## 7. Phases, risks, reopen conditions
@@ -282,10 +309,10 @@ resume (`--conversation`), next-turn read, deny still holds, kill.
 | Phase | Scope | Source | Tests | Gate |
 |---|---|---|---|---|
 | 1 | pi + claude + common (§5) | ~120 | ~125 | operator start (D1); run it for a few days before phase 2 |
-| 2 | agy stream-json, next turn | ~8 | ~12 | phase 1 in daily use |
-| 3 | opencode private serve + HTTP steer | ~40 | ~40 | opencode spike passes (D4) |
+| 2 | opencode private serve + HTTP steer, inbox receipts, shutdown order | ~45 | ~40 | phase 1 in daily use |
+| 3 | agy stream-json, next turn | ~8 | ~12 | phase 2 shipped; needs a test-budget decision |
 | — | codex app-server, Rex hosts (~20 / ~25), agy ACP | — | — | §7.3 |
-| **Total 1-3** | | **~168** → ~2,904 of 2,910 | **~177** → ~2,256 of 2,250 | tests ~6 over at the top estimate; decide at phase 3 |
+| **Total 1-3** | | **~173** → ~2,909 of the approved 2,910 | **~177** → ~2,256 of the approved 2,250 | phases 1-2 fit; phase 3 needs an operator decision (tests ~6 over at the top estimate) |
 
 Each phase is one PR with the design.md update and the §8 decision.
 
@@ -299,8 +326,8 @@ Each phase is one PR with the design.md update and the §8 decision.
 3. **The 60 s grace cuts a claude background task** that outlives it (today: the deadline). The
    thread prompt already forbids background tasks; the parsed first `result` stands.
 4. **Latency is next step / next turn**, not now; said in every tool result.
-5. **opencode's HTTP API** (phase 3) is partly experimental; a version bump can move it.
-6. **Budget:** phase 3 likely needs a small test raise.
+5. **opencode's HTTP API** (phase 2) is partly experimental; a version bump can move it.
+6. **Budget:** phase 3 needs a decision on the test budget (above), and source is then at the limit.
 
 ### 7.3 Reopen conditions and the spike each needs
 
@@ -314,11 +341,9 @@ Each phase is one PR with the design.md update and the §8 decision.
   stops it. Operator picks: accept trust line + disable-by-name, or a pp-owned `CODEX_HOME` with the
   login linked (needs an exception to the credentials rule). Also: reject server-to-client requests,
   a kill fallback for EOF, 14-27 s slower thread start, a second parser and viewer branch. ~40-55 / ~50.
-- **opencode (D4).** Spike on a paid model: the steer posted during a tool call appears in the same
-  `run`'s `out.jsonl` before its final `step_finish` (with `resume:false`); resume with a pp `ses_`
-  id; `OPENCODE_CONFIG_DIR` and the file-watcher switch apply to `serve`; the `trap` kills the
-  server when `sh` is killed. Fail → stays refused, phase 3 dropped. Side finding worth its own
-  issue: pp's `ses_` ids fail with `provider.free-limit` on opencode's free models.
+- **opencode (D4).** Not a reopen: proven 2026-12-07, built in phase 2. Still to confirm in its
+  smoke runs: `OPENCODE_CONFIG_DIR` and the file-watcher switch apply to `serve`, and the `trap`
+  kills the server when `sh` itself is killed.
 - **agy ACP (D2).** ACP lets a second `session/prompt` supersede the running one (mid-turn, after
   the current tool), but no deny works under ACP: `--settings` does not exist, cwd settings files,
   `--cli_dir_name` and `ANTIGRAVITY_PERM_GRANTS` were ignored (the memory MCP call ran). Only a
