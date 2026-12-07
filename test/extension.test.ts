@@ -531,8 +531,8 @@ test("update notice colours: version, hint and command differ", { timeout: 5_000
 test("changelog: only releases newer than the running one, capped; says when notes are missing or unreadable", { timeout: 5_000 }, () => {
   const md = "# Changelog\n\n## [Unreleased]\n\n- draft\n\n## [0.10.0] - d\n\n- ten\n\n## [0.9.0] - d\n\n- nine\n";
   assert.equal(changelogNews(md, "0.9.0"), "## [0.10.0] - d\n\n- ten");
-  assert.equal(changelogNews(md, "0.10.0"), "pp: the installed changelog has nothing newer than 0.10.0");
-  assert.match(changelogNews(md, "0.10.0", "0.11.0"), /^pi-projects 0\.11\.0 is available; its notes are not in the installed changelog: https:/);
+  assert.equal(changelogNews(md, "0.10.0"), "pp: the changelog has nothing newer than 0.10.0: https://github.com/gscode1/pi-projects/blob/main/CHANGELOG.md");
+  assert.match(changelogNews(md, "0.10.0", "0.11.0"), /^pi-projects 0\.11\.0 is available; its notes could not be read here: https:/);
   assert.match(changelogNews(`## [1.0.0]\n${"- x\n".repeat(50)}`, "0.9.0"), /\n… 11 more lines: https:\S+$/);
   for (const bad of [undefined, "", "# Changelog\n\njunk"]) assert.match(changelogNews(bad, "0.9.0"), /^pp: no readable CHANGELOG\.md/);
 });
@@ -541,5 +541,26 @@ test("/pp changelog reads the bundled file, with or without a project", { timeou
   const pi = fakePi();
   const said: string[] = [];
   await pi.command().handler("changelog", { ui: { notify: (m: string) => void said.push(m) } });
-  assert.match(said[0] ?? "", /^pp: the installed changelog has nothing newer than \d/);
+  assert.match(said[0] ?? "", /^pp: the changelog has nothing newer than \d/);
+});
+
+test("changelog online: the release's tag, else main, once per session; offline or a failure leaves the bundled file", { timeout: 5_000 }, async () => {
+  const md = "## [0.6.0] - d\n\n- six\x1b\n";
+  for (const [tag, env, want, calls] of [[200, {}, md, 1], [404, {}, md, 2], [500, {}, undefined, 2], [200, { PI_OFFLINE: "1" }, undefined, 0]] as const) {
+    const urls: string[] = [];
+    const get = async (url: string | URL | Request) => {
+      if (String(url).endsWith("/latest")) return Response.json({ version: "0.6.0" });
+      urls.push(String(url));
+      return new Response(md, { status: String(url).includes("/v0.6.0/") ? tag : 200 });
+    };
+    const vars: NodeJS.ProcessEnv = {};
+    const c = latestCheck(get, vars);
+    c.poll(0);
+    await new Promise((r) => setTimeout(r, 10));
+    Object.assign(vars, env); // set after the check, so notes itself must honour it
+    assert.equal(await c.notes("0.6.0"), undefined, "installed already: the bundled file has it");
+    assert.equal(await c.notes("0.5.0"), want?.replace("\x1b", ""));
+    await c.notes("0.5.0");
+    assert.equal(urls.length, calls, `tag ${tag}`); // a success is cached, a failure is asked again next time
+  }
 });

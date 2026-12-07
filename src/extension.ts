@@ -47,13 +47,13 @@ export const updateNotice = (current: string, latest: string, th = PLAIN) =>
   newer(latest, current) ? `${th.fg("accent", th.bold(`pi-projects ${latest}`))} ${th.fg("muted", "available, update it:")} ${th.fg("mdCode", "npm i -g @gscode1/pi-projects")}` : "";
 const CHANGELOG_URL = "https://github.com/gscode1/pi-projects/blob/main/CHANGELOG.md";
 const CHANGELOG_ROWS = 40;
-// The changelog is the installed package's, so it ends at the installed version: notes for a release not yet installed are only online.
+// The bundled changelog ends at the installed version, so md is the online one when a newer release is known (latestCheck notes).
 export function changelogNews(md: string | undefined, running: string, latest = ""): string {
   const sections = (md ?? "").split(/^(?=## )/m).flatMap((body) => { const v = /^## \[(\d+\.\d+\.\d+)\]/.exec(body)?.[1]; return v ? [{ v, body: body.trim() }] : []; });
   if (!sections.length) return `pp: no readable CHANGELOG.md; see ${CHANGELOG_URL}`;
   const news = sections.filter((s) => newer(s.v, running));
-  const missing = newer(latest, running) && !news.some((s) => s.v === latest) ? `pi-projects ${latest} is available; its notes are not in the installed changelog: ${CHANGELOG_URL}` : "";
-  if (!news.length) return missing || `pp: the installed changelog has nothing newer than ${running}`;
+  const missing = newer(latest, running) && !news.some((s) => s.v === latest) ? `pi-projects ${latest} is available; its notes could not be read here: ${CHANGELOG_URL}` : "";
+  if (!news.length) return missing || `pp: the changelog has nothing newer than ${running}: ${CHANGELOG_URL}`;
   const rows = news.map((s) => s.body).join("\n\n").split("\n");
   const cut = rows.length > CHANGELOG_ROWS ? [`… ${rows.length - CHANGELOG_ROWS} more lines: ${CHANGELOG_URL}`] : [];
   return [...rows.slice(0, CHANGELOG_ROWS), ...cut, ...(missing ? [missing] : [])].join("\n");
@@ -61,13 +61,27 @@ export function changelogNews(md: string | undefined, running: string, latest = 
 // The latest release on npm: one anonymous GET at the first poll, then daily after a success (hourly after a failure) per pi process, in memory only.
 // A failure or an unusable reply (an error body, a proxy page) keeps the last value and retries in an hour; pi's opt-outs turn it off.
 export function latestCheck(get: typeof fetch = fetch, env = process.env) {
-  let version = "", next = 0;
+  let version = "", next = 0, cached: [string, string] | undefined;
+  const read = (url: string) => get(url, { signal: AbortSignal.timeout(3000) });
   return {
+    // The changelog of a release newer than the installed one: its tag, or main if there is no such tag. One try per call.
+    async notes(installed: string): Promise<string | undefined> {
+      const v = version;
+      if (!newer(v, installed) || env.PI_OFFLINE) return;
+      if (cached?.[0] === v) return cached[1];
+      try {
+        const at = (ref: string) => read(`https://raw.githubusercontent.com/gscode1/pi-projects/${ref}/CHANGELOG.md`);
+        let r = await at(`v${v}`);
+        if (r.status === 404) r = await at("main");
+        const md = r.ok ? (await r.text()).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "") : ""; // it reaches the terminal
+        if (/^## \[\d/m.test(md)) return (cached = [v, md])[1];
+      } catch {}
+    },
     version: () => version,
     poll(now = Date.now()): void {
       if (now < next || env.PI_OFFLINE || env.PI_SKIP_VERSION_CHECK) return;
       next = now + 86_400_000;
-      get("https://registry.npmjs.org/@gscode1/pi-projects/latest", { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((j: { version?: unknown }) => { if (typeof j?.version !== "string") throw 0; version = j.version; }).catch(() => void (next = now + 3_600_000));
+      read("https://registry.npmjs.org/@gscode1/pi-projects/latest").then((r) => r.json()).then((j: { version?: unknown }) => { if (typeof j?.version !== "string") throw 0; version = j.version; }).catch(() => void (next = now + 3_600_000));
     },
   };
 }
@@ -511,10 +525,10 @@ export default function (pi: ExtensionAPI): void {
       };
     }, { overlay: true, overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 } });
   }
-  function changelog(c: ExtensionContext): void {
+  async function changelog(c: ExtensionContext): Promise<void> {
     let md: string | undefined;
     try { md = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8"); } catch {}
-    c.ui.notify(changelogNews(md, LOADED, latest.version()), "info");
+    c.ui.notify(changelogNews((await latest.notes(pkgVersion() || LOADED)) ?? md, LOADED, latest.version()), "info");
   }
   const completions = (prefix: string) => {
     if (!home) return null;
@@ -523,7 +537,7 @@ export default function (pi: ExtensionAPI): void {
     return items.filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix));
   };
   pi.registerCommand("pp", {
-    description: "[thread [id]] | view [path] | changelog: watch an open thread's current or last turn, or view a file a thread changed (f in the viewer picks one; Esc closes), or list installed changes newer than the running version",
+    description: "[thread [id]] | view [path] | changelog: watch an open thread's current or last turn, or view a file a thread changed (f in the viewer picks one; Esc closes), or list changes newer than the running version",
     getArgumentCompletions: completions,
     handler: async (args, c) => (args.trim() === "changelog" ? changelog(c) : /^view(\s|$)/.test(args.trim()) ? view(c, args.trim().slice(4).trim()) : watch(c, args)),
   });

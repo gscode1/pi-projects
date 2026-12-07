@@ -4,7 +4,7 @@
 
 - A failed update check, or a reply without a version, is retried after an hour instead of a day and no longer removes a notice already shown.
 - The update notice now reads `pi-projects <version> available, update it: npm i -g @gscode1/pi-projects`, in colour, after any other status text.
-- `/pp changelog` lists the installed changelog's releases newer than the running version (after an upgrade, before the restart), offline; for a release not yet installed it gives the link to its notes.
+- `/pp changelog` lists the releases newer than the running version. When the update check knows a newer release, it reads that release's changelog from GitHub, so you can decide before upgrading; offline or on a failure it shows the installed file and the link.
 
 ## [0.5.1] - 2026-12-07
 
