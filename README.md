@@ -131,6 +131,10 @@ The thread's worktree is on the host, beside its repo. The agent commits and pus
 - Not supported yet: Windows, automatic session rotation (use `/new` yourself when the chat grows), cost caps.
 - agy, opencode and codex cannot ignore `AGENTS.md`, so they cannot run research threads (threads without a worktree). opencode's `thinking` is a model variant (`<model>#high`), so it needs a `model`.
 
+## Troubleshooting
+
+- **`a coordinator (pid N) already runs <home>`** (or `coordinator pid N already runs this home`): another `pi` coordinator holds the home lock. Check what pid `N` is (`ps -p N` or `lsof -a -p N -d cwd`)—for example, a leftover process from a closed terminal or Rex session—and stop it (`kill N`) before starting `pi-projects chat` again.
+
 ## Releasing
 
 Bump `version` in `package.json` and `CHANGELOG.md` in a PR and merge it. Then push the tag `vX.Y.Z` on `main`. `.github/workflows/publish.yml` runs the checks, verifies the tag matches `version`, publishes with provenance through npm trusted publishing (no token) and creates the GitHub release. Merging a PR never publishes.
