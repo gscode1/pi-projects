@@ -2,9 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-07
+
 - A failed update check, or a reply without a version, is retried after an hour instead of a day and no longer removes a notice already shown.
 - The update notice now reads `pi-projects <version> available, update it: npm i -g @gscode1/pi-projects`, in colour, after any other status text.
 - `/pp changelog` lists the releases newer than the running version. When the update check knows a newer release, it reads that release's changelog from GitHub, so you can decide before upgrading; offline or on a failure it shows the installed file and the link.
+- `/pp help` (or `/pp ?`) lists the subcommands and viewer keys; an unknown word shows it. `/pp status` shows the thread lines and the running and installed versions without a model call. `/pp view <path>` tries the project home, then the `pp.json` repo; `/pp view <id>` opens that thread's files. Dead ends name the next step (`pp: not active: <reason>`, no thread, no changed files). Viewer keys: `[` `]` previous/next turn, `b` brief, `g`/`G` and Home/End. Completions insert `t3`, and add status, help, the home's notes and the last five closed threads.
 
 ## [0.5.1] - 2026-12-07
 
