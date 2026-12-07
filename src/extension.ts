@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { isToolCallEventType, type ExtensionAPI, type ExtensionContext, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { decodePrintableKey, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { footerLines, threadRow, type RowState } from "./footer.ts";
+import { footerLines, threadRow, threadUsage, type RowState } from "./footer.ts";
 import { hiddenRenderers, runMarker } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, writeJson, type AgentName, type Config, type Result, type ThreadRef, type Wake } from "./home.ts";
@@ -207,7 +207,7 @@ export default function (pi: ExtensionAPI): void {
       const name = title ? (title.length > 24 ? title.slice(0, 23) + "…" : title) : id;
       const s = threadStatus(t);
       const prs = prMarks.get(id) ?? [];
-      const row = (state: RowState, age = "") => rows.push(threadRow(ctx!.ui.theme, name, agentLabel(t.meta, agentArgs[t.meta.agent]), state, age, prs));
+      const row = (state: RowState, age = "") => rows.push(threadRow(ctx!.ui.theme, name, agentLabel(t.meta, agentArgs[t.meta.agent]), state, age, prs, threadUsage(t.dir, t.meta.agent), process.stdout.columns));
       if (s.state === "running") row("running", ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()), true));
       else if (unreported.has(id)) row("unreported");
       else row(hasNextStep(id) ? "waiting" : "idle");
