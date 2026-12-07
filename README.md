@@ -10,7 +10,7 @@ One entry point: you don't open a new session per feature or bug fix. Everything
 
 ![Demo: one coordinator chat starts a claude thread and an agy thread; each opens a PR and reports back](https://raw.githubusercontent.com/gscode1/pi-projects/main/docs/demo.gif)
 
-*Two goals in one message: claude and agy work in their own worktrees, the chat stays free, `/pp view` shows the files they changed so far, the reports arrive by themselves. Recorded with [demo/demo.tape](https://github.com/gscode1/pi-projects/blob/main/demo/demo.tape).*
+*Two goals in one message: claude and agy work in their own worktrees and the chat stays free, `/pp` shows a thread's output while it works, the reports arrive by themselves, `/pp view` opens the files they changed. Recorded with [demo/demo.tape](https://github.com/gscode1/pi-projects/blob/main/demo/demo.tape).*
 
 ![Architecture: the coordinator chat starts threads, each run by an agent with its own git worktree](https://raw.githubusercontent.com/gscode1/pi-projects/main/docs/architecture.svg)
 
