@@ -417,7 +417,7 @@ test("pp_wake command: exit code and tail arrive before at; a command past at is
   const [y] = readdirSync(paths.wakes(home));
   writeFileSync(`${paths.wakes(home)}/${y}.reported`, ""); // claimed before its command ends
   await new Promise((r) => setTimeout(r, 1500));
-  assert.deepEqual(readdirSync(paths.wakes(home)), [y, `${y}.reported`]);
+  assert.deepEqual(readdirSync(paths.wakes(home)).sort(), [y, `${y}.reported`]);
   assert.equal(readJson<{ note: string }>(`${paths.wakes(home)}/${y}`)?.note, "y");
   await pi.emit("session_shutdown", {}, home);
 });
