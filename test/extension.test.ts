@@ -1,6 +1,6 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { execFileSync } from "node:child_process";
 import { initTheme, loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -429,4 +429,30 @@ test("pp_wake command: exit code and tail arrive before at; a command past at is
   assert.deepEqual(readdirSync(paths.wakes(home)).sort(), [y, `${y}.reported`, z()].sort());
   assert.equal(readJson<{ note: string }>(`${paths.wakes(home)}/${y}`)?.note, "y");
   await pi.emit("session_shutdown", {}, home);
+});
+
+test("an unreadable meta.json and a report that cannot be claimed show in the status line", { timeout: 10_000 }, async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  const home = tempDir();
+  const turn = paths.turn(`${paths.threads(home)}/t1-a`, 1);
+  try {
+    writeJson(paths.config(home), { repo: home });
+    trust(home);
+    mkdirSync(`${paths.threads(home)}/x`, { recursive: true });
+    writeFileSync(paths.meta(`${paths.threads(home)}/x`), "{");
+    mkdirSync(turn, { recursive: true });
+    writeJson(paths.meta(dirname(dirname(turn))), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
+    writeJson(paths.result(turn), { exit: 0, signal: null, timedOut: false, lost: false, final: "", error: null, sessionId: "s", usage: null, startedAt: "", endedAt: "" });
+    chmodSync(turn, 0o500); // its reported marker cannot be created
+    const pi = fakePi();
+    await pi.emit("session_start", { reason: "startup" }, home);
+    assert.match(pi.status.at(-1) ?? "", /unreadable: threads\/x\/meta\.json/);
+    mock.timers.tick(4000);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.match(pi.status.at(-1) ?? "", /report error: threads\/t1-a\/turns\/1: EACCES/);
+    await pi.emit("session_shutdown", {}, home);
+  } finally {
+    chmodSync(turn, 0o755);
+    mock.timers.reset();
+  }
 });

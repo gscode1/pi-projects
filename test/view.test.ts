@@ -66,3 +66,8 @@ test("changeTree: folders first and sorted, one row per path with every thread's
   assert.deepEqual(changeTree(changes, new Set(["src/"])).map((r) => r.name), ["src", "README.md"]);
   assert.deepEqual(changeTree(changes, new Set(["src/lib/"])).map((r) => r.name), ["src", "lib", "a.ts", "README.md"]);
 });
+
+test("a line that is just null, a number or a string is skipped, not a crash", { timeout: 5000 }, () => {
+  const out = "null\n42\n\"x\"\n" + jsonl({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } });
+  assert.deepEqual(viewLines("pi", out), ["ok"]);
+});

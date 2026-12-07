@@ -51,7 +51,7 @@ function candidates(home: string, now: number): { id: string; thread?: string; d
       out.push({ id, thread: t.meta.id, due: existsSync(paths.result(join(home, id))) });
     }
   }
-  for (const w of listWakes(home, true)) out.push({ id: w.id, due: Date.parse(w.wake.at) <= now });
+  for (const w of listWakes(home, true)) out.push({ id: w.id, due: !(Date.parse(w.wake.at) > now) }); // an unparsable time is due, not never
   return out;
 }
 
@@ -60,7 +60,7 @@ function build(home: string, c: { id: string; thread?: string }): Report | null 
 }
 
 // New finished turns and due wakes, each claimed by exactly one caller.
-export function claimNew(home: string, now = Date.now()): Report[] {
+export function claimNew(home: string, now = Date.now(), onError: (id: string, err: Error) => void = () => {}): Report[] {
   const out: Report[] = [];
   for (const c of candidates(home, now)) {
     if (!c.due || existsSync(marker(home, c.id, "reported"))) continue;
@@ -68,7 +68,9 @@ export function claimNew(home: string, now = Date.now()): Report[] {
     try {
       const r = build(home, c);
       if (r && mark(marker(home, c.id, "reported"))) out.push(r);
-    } catch {}
+    } catch (err) {
+      onError(c.id, err as Error);
+    }
   }
   return out;
 }

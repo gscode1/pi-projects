@@ -175,14 +175,17 @@ export interface ThreadRef {
   meta: ThreadMeta;
 }
 
-export function listThreads(home: string): ThreadRef[] {
+// A meta.json that exists but has no string id is skipped and, if `unreadable` is given,
+// listed there (relative to the home); one bad file must not break every tool.
+export function listThreads(home: string, unreadable: string[] = []): ThreadRef[] {
   const root = paths.threads(home);
   if (!existsSync(root)) return [];
   const out: ThreadRef[] = [];
   for (const name of readdirSync(root)) {
     const dir = join(root, name);
     const meta = readJson<ThreadMeta>(paths.meta(dir));
-    if (meta) out.push({ dir, meta });
+    if (typeof meta?.id === "string") out.push({ dir, meta: { ...meta, title: meta.title ?? meta.id } }); // old or hand-made threads may lack a title
+    else if (existsSync(paths.meta(dir))) unreadable.push(`threads/${name}/meta.json`);
   }
   return out.sort((a, b) => idNumber(a.meta.id) - idNumber(b.meta.id));
 }
@@ -219,7 +222,7 @@ export function listWakes(home: string, claimed = false): WakeRef[] {
   for (const name of readdirSync(root).filter((f) => f.endsWith(".json"))) {
     if (!claimed && existsSync(join(root, `${name}.reported`))) continue;
     const wake = readJson<Wake>(join(root, name));
-    if (wake) out.push({ id: `wakes/${name}`, wake });
+    if (wake) out.push({ id: `wakes/${name}`, wake: { ...wake, note: wake.note ?? "" } });
   }
   return out.sort((a, b) => Date.parse(a.wake.at) - Date.parse(b.wake.at));
 }
@@ -249,7 +252,10 @@ export function takeLock(home: string): number | null {
       rmSync(taking, { force: true }); // its owner died mid-takeover
     }
   }
-  return null;
+  const last = holder(lock); // three rounds lost to racers: answer only what the lock says
+  if (last === process.pid) return null;
+  if (last) return last;
+  throw new Error(`could not take ${lock}`);
 }
 
 // The live holder's pid, or null if there is no such file or it is stale.
