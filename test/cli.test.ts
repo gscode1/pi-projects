@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, isTrustedHome, mainCheckout, piVersionWarning, trustLine, writeSystem } from "../src/cli.ts";
+import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, isTrustedHome, mainCheckout, packageVersion, piVersionWarning, trustLine, writeSystem } from "../src/cli.ts";
 import { loadConfig, paths } from "../src/home.ts";
 import { GUIDE } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
@@ -142,4 +142,13 @@ test("piVersionWarning is silent on pi 1.8.x and names any other version", { tim
   assert.equal(piVersionWarning("1.8.3"), null);
   assert.match(piVersionWarning("1.9.0\n")!, /pi 1\.9\.0 found, pi 1\.8\.x expected/);
   assert.match(piVersionWarning("")!, /unknown version/);
+});
+
+test("--version and -v print the package version", { timeout: 10_000 }, () => {
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(packageVersion(), version);
+  for (const flag of ["--version", "-v"]) {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), flag], { encoding: "utf8" });
+    assert.deepEqual([r.status, r.stdout], [0, `${version}\n`]);
+  }
 });

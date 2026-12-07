@@ -58,6 +58,9 @@ export function chatArgs(extensions: string[], extra: string[]): string[] {
   return ["--no-extensions", ...[...extensions, EXTENSION].flatMap((e) => ["-e", e]), ...extra];
 }
 
+// ../package.json is the package root from both src/ and dist/.
+export const packageVersion = (): string => (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+
 // Reporting relies on pi 1.8 hooks (agent_before_settle, design §3.2); other versions are untested, so warn but still start.
 export const piVersionWarning = (version: string): string | null =>
   /^1\.8\./.test(version.trim()) ? null : `pi-projects: warning: pi ${version.trim() || "(unknown version)"} found, pi 1.8.x expected; reports may not arrive`;
@@ -139,11 +142,13 @@ export function writeSystem(dir: string): string {
   return file;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)";
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)\n       pi-projects --version | -v";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
-  if (cmd === "init") {
+  if (cmd === "--version" || cmd === "-v") {
+    console.log(packageVersion());
+  } else if (cmd === "init") {
     const at = (flag: string) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
     const dirArg = rest.find((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--"));
     const repo = at("--repo") ?? mainCheckout(process.cwd());
