@@ -263,11 +263,17 @@ Review must-fixes (M1-M8, t179 §3) and gaps (A1-A6, t182 §A). Line numbers at 
 | 19 guide | state.ts:117 | The guide sentence (§4). | 2 / 0 |
 | 20 (M1) status per agent | this doc §1 | Done here. | 0 / 0 |
 | 21 (M8) smoke list | this doc §6.2 | Done here. | 0 / 0 |
+| 22 pid reuse on kill (§8.2) | proc.ts `isSameProcess`, threads.ts:217-228 `stopThread`, threads.ts:268-276 `sweepLost` | A strict variant for kill paths: alive **and** a recorded start **and** `processStart` returns the same. `isSameProcess` stays as is for "still running?". `stopThread`: unverified → kill nothing, write no stop marker, answer that pid N could not be verified. `sweepLost`: past the deadline and unverified → no kill, write the lost result naming the pid. Test: a live process in `pid.json` with `agentStart: null` survives both (`now` passed in). | 8 / 15 |
+| 23 pi resume found no session (§8.2) | agents.ts pi `parse`, home.ts `RunSpec`, threads.ts `startTurn`, pp-run.ts `finish` | `Parsed.newSession` when a non-JSON line contains `No project session found with id`; `RunSpec.resume` set when `startTurn`'s `n > 1 && started`; `finish()` turns both into an error (the answer is kept). Test: warning with `resume` → failed; without → success; the phrase inside a JSON event → success. | 6 / 12 |
+| 24 SIGHUP (§8.2) | pp-run.ts `spawnWrapper` | No handler. Test only: the spawned wrapper leads its own process group (`ps -o pgid=` equals its pid). | 0 / 6 |
+| 25 stdout EPIPE (§8.2) | — | Nothing to change; the first code that calls `process.stdout.write` brings the handler and its test. | 0 / 0 |
+| 26 seam types (§8.1) | agents.ts:5, home.ts | Move `AgentName`, `Thinking` and `Usage` into agents.ts (home.ts imports or re-exports them) and drop the unused `THINKING` import. A move; the type-check is the test. | 0 / 0 |
 | A1 opencode steer unproven | §3.3 | Resolved: proven 2026-12-07 (the t182 failure was a probe bug). Always `resume:false`; receipts from the inbox; shutdown order. Phase 2. | — |
 | A4 agy ACP isolation | §3.4, §7.2 | Private `--gemini-dir` not taken; MCP exposure accepted (D2). Phase 3. | — |
 | A5 pi MCP unreachable today | pp.json (repo) | Pre-existing, not this work: add `codemode` or `tool_search` to the pi `--tools` in `agentArgs`. Separate issue. | 0 |
 
 Phase 1 total, items 1-9, 11-19 (agy's ACP client is phase 3, §7.1): about **120 source / 125 test** lines.
+Items 22-26 (potok, §8; line numbers at 83cc9b0) are independent of the phases: about **14 source / 33 test** lines.
 
 ## 6. Tests
 
@@ -329,9 +335,12 @@ turn starts), and the MCP probe of §7.2 risk 1 (read-only `list_spaces` only).
 | 2 | opencode private serve + HTTP steer, inbox receipts, shutdown order | ~45 | ~40 | phase 1 in daily use |
 | 3 | agy ACP: ~15-line JSON-RPC `request` helper, client sequence, parser (last `session/prompt` `result`), viewer branch, argv without `--settings` | ~53 | ~50 | phase 2 shipped; needs a budget decision |
 | — | codex app-server, Rex hosts (~20 / ~25) | — | — | §7.3 |
-| **Total 1-3** | | **~218** → ~2,954, ~44 over the approved 2,910 | **~215** → ~2,294, ~44 over the approved 2,250 | phases 1-2 fit; **phase 3 exceeds the approved budget** and needs an operator decision |
+| — | potok fixes, items 22-26 (§5), own PR | ~14 | ~33 | any time before the §8 extraction |
+| **Total 1-3 + fixes** | | **~232** → ~2,968, ~58 over the approved 2,910 | **~248** → ~2,327, ~77 over the approved 2,250 | phases 1-2 fit alone, but with the fixes end ~5 source and ~27 test lines over; **that and phase 3 need an operator decision** |
 
-Each phase is one PR with the design.md update and the §8 decision.
+Each phase is one PR with the design.md update and its design.md §8 decision. The phase 1 PR also says in
+design.md which `agents.ts` and `proc.ts` parts are print-mode only (shareable, §8) and which are
+live only.
 
 ### 7.2 Risks, highest first
 
@@ -357,7 +366,7 @@ Each phase is one PR with the design.md update and the §8 decision.
    thread prompt already forbids background tasks; the parsed first `result` stands.
 5. **Latency is next step**, not now; said in every tool result.
 6. **opencode's HTTP API** (phase 2) is partly experimental; a version bump can move it.
-7. **Budget:** phase 3 does not fit; source and tests each end ~44 lines over (§7.1).
+7. **Budget:** phase 3 does not fit; with the potok fixes, source ends ~58 and tests ~77 lines over (§7.1).
 
 ### 7.3 Reopen conditions and the spike each needs
 
@@ -381,7 +390,74 @@ Each phase is one PR with the design.md update and the §8 decision.
   into `turns/<n>/inbox.incoming/`, a `remote send` op that renames into `inbox/` on the host and
   answers queued/ending; an old host answers "unknown op". Hosts then need `live` in their pp-run. ~20 / ~25.
 
-## 8. Not verified
+## 8. Shared agent module: constraints from potok
+
+[potok](https://github.com/gscode1/potok) copied `src/agents.ts` and `src/proc.ts` for one-shot
+print-mode agent calls. Once potok v1 and phase 1 have both shipped, the print-mode part becomes one
+shared module; argv stays per tool. Nothing is extracted before that. Until then the rules below
+keep the seam cheap. If this file is deleted before the extraction, §8 moves to design.md first.
+
+### 8.1 Seam rules
+
+- `parse(out)` per agent stays a **pure function of the stream text** (true today). Live-mode parsing
+  (item 11, §3.4) may add records it recognizes, but no state carried between calls.
+- Live protocol code (rpc, stream-json input, serve, ACP) goes only in the `live` table field
+  (item 13); its running state (offsets, deliveries, request ids) lives in pp-run. Neither is mixed
+  into `parse`.
+- Success is **decided from the final event, never the exit code**, in `parse` (`completed`,
+  `error`). Live mode reuses `parse`. Causes only the caller knows (stop, deadline, setup, lost,
+  item 23's resume) stay in `finish()`.
+- `killTree`, `treeGroups`, `agentEnv` and `processStart` stay in `proc.ts`, which imports nothing
+  from threads, home or other pi-projects types (true today: only `node:child_process`).
+- `argv` and `parse` take plain options objects and no pi-projects types. **Not true today:**
+  `agents.ts` imports `AgentName`, `Thinking` and `Usage` from `home.ts` (item 26).
+
+### 8.2 Fixes potok found, checked against this tree (83cc9b0)
+
+potok's SIGHUP and EPIPE changes are on its branch `31-agent-fixes`, not yet on its `main`.
+
+- **Pid reuse on kill: real gap, narrow.** `isSameProcess` trusts the pid alone when no start was
+  recorded, and also when `ps` fails now. A recorded start that differs is already caught. Two kill
+  paths rely on it: `stopThread` and `sweepLost`'s deadline kill of an orphaned agent (item 22). The
+  other `killTree` calls (pp-run's deadline, `runWatch`) target their own child.
+- **pi's unknown-session warning: real gap.** pi 1.8.0 prints
+  `Warning: No project session found with id '<id>'; creating a new session with that id.` on stderr
+  and runs on. pp-run sends stderr to `out.jsonl`, but nothing reads the line, so a resumed turn that
+  lost its context reports success. It is printed on **every first turn** too, so only a resumed turn
+  fails (item 23). claude and opencode have a similar hole by construction (their argv creates a
+  missing session: `claudeSessionExists`, `--session`); item 23 does not cover them.
+- **SIGHUP: already prevented.** `spawnWrapper` spawns `detached: true`, which is `setsid`: the
+  wrapper has its own session and no controlling terminal, and the agent is detached again. A closed
+  pane sends neither a SIGHUP. potok needs the handler because it runs in its caller's session. An
+  explicit `kill -HUP` of the wrapper is an ordinary lost turn (item 24).
+- **stdout EPIPE: no gap today.** No source file calls `process.stdout.write`; the wrapper's and the
+  agent's stdout are files; the CLI prints with `console.log`, which ignores a closed pipe. The rule
+  for the shared module: it writes nothing to stdout, and a caller that does must not let EPIPE
+  replace its last stderr line (item 25). Item 2 is a different EPIPE (agent stdin).
+
+### 8.3 Facts potok verified (2026-12-07): reuse, do not re-spike
+
+Verified by potok; not rerun here except where this tree or pi's source shows the same.
+
+- claude 2.1.337: an unknown model ends with `subtype: "success"` and `is_error: true`. Decide by
+  `is_error` (`parse` already does; its message then starts `success:`).
+- claude `--json-schema`: the answer arrives in `result.structured_output`; take it from the last
+  `result` that has one, since a follow-up `result` has none. `--resume <id> --tools ""` keeps the
+  `StructuredOutput` tool.
+- claude's Bash refuses a plain `sleep`, so real kill tests use a Python sleep.
+- claude runs each Bash command in its own process group (`treeGroups` already covers it).
+- pi 1.8.0 reads a piped stdin as the prompt (outside `--mode rpc`).
+- Untrusted repo config: claude needs `--settings '{"disableAllHooks":true}'`, because project and
+  local settings load hooks that run shell; pi `--no-approve` ignores project files. pp threads pass
+  neither today; this is argv, so it stays per tool.
+
+### 8.4 Process
+
+- Anything later copied between the two repos gets a `// from <repo> <file>` comment.
+- When phase 1 merges, design.md names the print-mode-only and live-only parts (§7.1).
+- The AGENTS.md rules stay: one design page, the budget (D6), tests without a real clock.
+
+## 9. Not verified
 
 Compaction during a steer (any agent); claude several deliveries across steps; agy ACP
 `set_config_option`, EOF, usage fields, supersede after `session/load`, `agy mcp disable` under ACP; the 60 s grace value against real agents; every line estimate.
