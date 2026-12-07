@@ -100,15 +100,14 @@ test("stop, a dead host wrapper, a host down past the grace, a hung host, and no
   await waitFor(() => existsSync(join(mirror(c), "turns", "1", "result.json")));
   await pollRemote(home, (clock += 3_600_000));
   assert.match(result(c)!.error ?? "", /no result from host h1/, "a late remote result does not replace it");
-  const d = await newOn(home, cfg, slow);
-  process.env.FAKE_REX_HANG = "1500";
-  const hung = pollRemote(home, (clock += 60_000));
-  await new Promise((r) => setTimeout(r, 200)); // the hung rex call has started
-  delete process.env.FAKE_REX_HANG;
-  const t = Date.now();
-  await pollRemote(home, (clock += 60_000)); // the host is busy: nothing queues behind the hung call
-  assert.ok(Date.now() - t < 1000);
-  await hung;
+  const d = await newOn(home, { ...cfg, timeout: 1200 }, slow); // not lost at the poll below
+  await withEnv({ FAKE_REX_HANG: "300" }, async () => {
+    let over = false;
+    const hung = pollRemote(home, (clock = deadline + 17 * 60_000)).then(() => (over = true)); // past c's last poll
+    await pollRemote(home, (clock += 60_000)); // the host is busy: nothing queues behind the hung call
+    assert.equal(over, false);
+    await hung;
+  });
   await stopThread(d);
   const e = await newOn(home, cfg, { FAKE_SLEEP_MS: "1500" });
   writeJson(paths.config(home), { ...cfg, hosts: {} }); // h1 removed while e runs

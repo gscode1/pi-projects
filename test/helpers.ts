@@ -39,6 +39,7 @@ export function fakeAgentsOnPath(): string {
   for (const name of ["pi", "claude", "agy"]) symlinkSync(fake, join(bin, name));
   symlinkSync(fileURLToPath(new URL("./fake-rex.mjs", import.meta.url)), join(bin, "rex"));
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+  process.env.CLAUDE_CONFIG_DIR = tempDir(); // claude's session lookup must not read the real ~/.claude
   return bin;
 }
 

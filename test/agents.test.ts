@@ -49,10 +49,10 @@ test("argv: unattended flags, protected prompt, claude resumes only an existing 
   assert.deepEqual(cl.slice(-4), ["--session-id", "00000000-0000-4000-8000-000000000000", "--", " /x"]);
   assert.ok(cl.includes("dontAsk") && cl.includes("project,local") && cl.includes("--strict-mcp-config"));
   const home = tempDir();
-  assert.equal(claudeSessionExists("abc", home), false);
+  assert.equal(claudeSessionExists("abc", home, ""), false);
   mkdirSync(join(home, ".claude", "projects", "-some-worktree"), { recursive: true });
   writeFileSync(join(home, ".claude", "projects", "-some-worktree", "abc.jsonl"), "");
-  assert.equal(claudeSessionExists("abc", home), true);
+  assert.equal(claudeSessionExists("abc", home, ""), true);
   const config = tempDir(); // CLAUDE_CONFIG_DIR replaces ~/.claude
   assert.equal(claudeSessionExists("abc", home, config), false);
   mkdirSync(join(config, "projects", "-w"), { recursive: true });
