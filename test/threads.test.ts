@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesS
 import { join } from "node:path";
 import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
 import { isPidAlive, processStart } from "../src/proc.ts";
-import { closeThread, newThread, startTurn, stopThread, sweepLost, threadStatus, briefPrompt } from "../src/threads.ts";
+import { closeThread, newThread, queueMessage, startTurn, stopThread, sweepLost, threadStatus, briefPrompt } from "../src/threads.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -64,8 +64,9 @@ test("a new thread gets a worktree, runs setup there and resumes its session", a
   assert.equal(runs.length, 2);
   for (const argv of runs) assert.equal(argv[argv.indexOf("--session-id") + 1], ref.meta.sessionId);
   assert.deepEqual([1, 2].map((n) => readJson<{ resume?: boolean }>(paths.run(paths.turn(ref.dir, n)))!.resume), [undefined, true]);
-  assert.match(runs[1]!.at(-1)!, /^next\n\nEnd with a short report: at most 15 lines/);
-  assert.match(runs[0]!.at(-1)!, /thread t1[\s\S]*Done means: tests pass\./);
+  const prompt = (n: number) => readFileSync(paths.prompt(paths.turn(ref.dir, n)), "utf8"); // a live pi turn gets it on stdin
+  assert.match(prompt(2), /^next\n\nEnd with a short report: at most 15 lines/);
+  assert.match(prompt(1), /thread t1[\s\S]*Done means: tests pass\./);
   await assert.rejects(() => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", base: "--upload-pack=touch /tmp/x" }), /not a plain ref name/);
 });
 
@@ -191,11 +192,10 @@ test("a failed setup is reported as such and rerun on the next turn", async () =
   assert.match((await result(ref, turn)).error ?? "", /setup failed/);
   writeFileSync(flag, "");
   writeFileSync(paths.out(paths.turn(ref.dir, turn)), "sh: setup output, not a session\n");
-  const argvLog = join(tempDir(), "argv");
-  const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () => startTurn(home, { ...cfg, setup }, ref, "again"));
+  const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => startTurn(home, { ...cfg, setup }, ref, "again"));
   assert.equal((await result(ref, n)).error, null);
   // The failed setup never started the agent, so this turn opens its session and gets the brief.
-  assert.match(JSON.parse(readFileSync(argvLog, "utf8")).at(-1), /thread t1[\s\S]*Brief:\nb\n\nThe coordinator adds:\nagain$/);
+  assert.match(readFileSync(paths.prompt(paths.turn(ref.dir, n)), "utf8"), /thread t1[\s\S]*Brief:\nb\n\nThe coordinator adds:\nagain$/);
   assert.ok(existsSync(join(ref.dir, "setup-done")));
 });
 
@@ -208,15 +208,31 @@ test("a thread whose first turn cannot start leaves no dir, worktree or branch",
   assert.equal(execFileSync("git", ["worktree", "list"], { cwd: cfg.repo, encoding: "utf8" }).trim().split("\n").length, 1);
 });
 
-test("startTurn refuses a NUL byte or a huge message and leaves no turn dir behind when it fails", async () => {
+test("startTurn refuses a NUL byte or a huge message in argv and leaves no turn dir behind when it fails", async () => {
   const { home, cfg } = project();
-  const { ref } = await newThread(home, cfg, { title: "x", agent: "pi", brief: "b", worktree: false });
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("agy-ok") }, () => newThread(home, cfg, { title: "x", agent: "agy", brief: "b" }));
   await result(ref, 1);
   assert.throws(() => startTurn(home, cfg, ref, "a\0b"), /NUL byte/);
   assert.throws(() => startTurn(home, cfg, ref, "é".repeat(60_000)), /over the limit/); // E2BIG on Linux
   assert.throws(() => startTurn(home, { ...cfg, agentArgs: undefined } as unknown as Config, ref, "again")); // fails after mkdir
   assert.deepEqual(readdirSync(paths.turns(ref.dir)), ["1"]);
   assert.equal(threadStatus(ref).state, "done");
+});
+
+test("a live turn takes a 120 kB message over stdin; pp_send to a running turn queues or refuses with the reason", async () => {
+  const { home, cfg } = project();
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", worktree: false }));
+  await result(ref, 1);
+  const big = "é".repeat(60_000);
+  assert.equal(startTurn(home, cfg, ref, big), 2);
+  const dir = paths.turn(ref.dir, 2);
+  assert.deepEqual([readJson<{ live?: boolean }>(paths.run(dir))?.live, existsSync(paths.inbox(dir))], [true, true]);
+  await result(ref, 2);
+  assert.throws(() => queueMessage(ref, 2, "a", 5), /timeout only applies to a new turn/);
+  assert.throws(() => queueMessage(ref, 2, "a\0b"), /NUL byte/);
+  writeJson(paths.run(dir), { ...readJson<object>(paths.run(dir)), live: undefined }); // a turn from before the upgrade
+  assert.throws(() => queueMessage(ref, 2, "a"), /^Error: t1 already has a running turn \(2\); this turn started without a message channel\. Wait for its report, or pp_stop it and pp_send after\.$/);
+  assert.throws(() => queueMessage({ ...ref, meta: { ...ref.meta, agent: "codex" } }, 2, "a"), /codex exec has no input channel/);
 });
 
 test("a bad turn dir does not stop the sweep of the others and is reported", async () => {

@@ -80,6 +80,17 @@ test("research threads switch off the AGENTS.md and CLAUDE.md of the home and it
   assert.ok(!agents.pi.argv({ ...o, noContext: false }).includes("--no-context-files"));
 });
 
+test("live pi and claude: the prompt leaves argv for stdin, research switches stay; a refused pi prompt ends the turn", () => {
+  const o = { sessionId: "s", prompt: "PROMPT", extra: ["-e", "builtin:mcp"], noContext: true, live: true };
+  assert.deepEqual(agents.pi.argv(o), ["pi", "--mode", "rpc", "--no-extensions", "--no-context-files", "--no-approve", "--session-id", "s", "-e", "builtin:mcp"]);
+  const cl = agents.claude.argv(o);
+  assert.deepEqual([cl.slice(0, 4), cl.slice(-5), cl.includes("PROMPT")], [["env", "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", "claude", "-p"], ["--session-id", "s", "--input-format", "stream-json", "--replay-user-messages"], false]);
+  assert.deepEqual(JSON.parse(agents.pi.live!.line("x")), { type: "prompt", message: "x", streamingBehavior: "steer" });
+  const refused = { type: "response", command: "prompt", success: false, error: "No API key" };
+  assert.deepEqual([agents.pi.parse(JSON.stringify(refused)).error, agents.pi.parse(JSON.stringify(refused)).completed, agents.pi.live!.settled(refused)], ["No API key", true, true]);
+  assert.equal(agents.claude.live!.read({ type: "user", message: { content: [{ type: "tool_result" }] } }), null); // a tool result is no receipt
+});
+
 test("agy: -p last, thread model and effort after agentArgs, --conversation only once the id is known", () => {
   const first = agents.agy.argv({ sessionId: "", prompt: "-x", model: "m", thinking: "high", extra: ["--effort", "low"] });
   assert.deepEqual(first.slice(-10), ["--settings", '{"permissions":{"deny":["mcp(*)"]}}', "--effort", "low", "--model", "m", "--effort", "high", "-p", " -x"]);

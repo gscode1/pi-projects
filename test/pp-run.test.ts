@@ -2,9 +2,11 @@ import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec } from "../src/home.ts";
+import { MIDTURN, paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
 import { finish, runTurn, spawnWrapper } from "../src/pp-run.ts";
+import { queueMessage } from "../src/threads.ts";
+import { viewLines } from "../src/view.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -136,4 +138,116 @@ test("a deadline kill is the cause even when the agent printed an error on its w
 test("a setup that changes directory leaves the agent in the turn's cwd", async () => {
   const { dir } = await turn("pi", {}, { setup: "mkdir sub && cd sub", argv: ["/bin/sh", "-c", ": > here"] });
   assert.ok(existsSync(join(dir, "here")));
+});
+
+// A live turn (docs/midturn-pp-send.md §6.1): prompt.md and inbox/ as startTurn leaves them; `before` queues ahead of the agent.
+async function live(agent: "pi" | "claude", env: Record<string, string>, spec: Partial<RunSpec> = {}, before: string[] = [], prompt = "hi"): Promise<{ dir: string; ref: ThreadRef; send: (m: string) => string; result: () => Promise<Result> }> {
+  const home = tempDir();
+  const dir = join(home, "turns", "1");
+  mkdirSync(paths.inbox(dir), { recursive: true });
+  writeFileSync(paths.prompt(dir), prompt);
+  writeJson(paths.run(dir), { agent, argv: [agent], cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000, graceMs: 300, idleMs: 300, live: true, ...spec });
+  const ref = { dir: home, meta: { id: "t1", title: "t", agent, sessionId: "s1", state: "open", created: "" } } satisfies ThreadRef;
+  const send = (m: string) => queueMessage(ref, 1, m);
+  before.forEach(send);
+  await withEnv(env, () => spawnWrapper(dir));
+  return { dir, ref, send, result: async () => (await waitFor(() => existsSync(paths.result(dir)), 20_000), readJson<Result>(paths.result(dir))!) };
+}
+const inboxFiles = (dir: string) => readdirSync(paths.inboxClosed(dir)).map((f) => f.replace(/^.*\./, ""));
+
+test("live pi: queued messages reach the running turn in order, one line per tick, and are marked read", async () => {
+  const gate = join(tempDir(), "gate");
+  const { dir, send, result } = await live("pi", { FAKE_STDIN: "pi", FAKE_GATE: gate }, {}, ["m1", "m2"]);
+  await waitFor(() => readdirSync(paths.inbox(dir)).filter((f) => f.endsWith(".sent")).length === 2);
+  assert.match(send("m3"), /^t1 turn 1 is running; message queued/);
+  await waitFor(() => readdirSync(paths.inbox(dir)).filter((f) => f.endsWith(".sent")).length === 3);
+  writeFileSync(gate, "9");
+  const r = await result();
+  assert.deepEqual([r.error, r.unread, r.final], [null, undefined, `got ${MIDTURN}m3`]);
+  assert.deepEqual(inboxFiles(dir), ["read", "read", "read"]);
+  const rows = viewLines("pi", readFileSync(paths.out(dir), "utf8"));
+  assert.deepEqual(rows.filter((l) => l.startsWith("› coordinator")), ["› coordinator: m1", "› coordinator: m3"]); // m1 and m2 were one line
+  assert.match(send("late"), /^t1 turn 1 is ending; not delivered/);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+});
+
+test("live pi: a settle from before the message's echo does not end stdin while pi works on it", async () => {
+  const gate = join(tempDir(), "gate");
+  const { dir, result } = await live("pi", { FAKE_STDIN: "pi", FAKE_GATE: gate }, {}, ["m1"]);
+  await waitFor(() => readdirSync(paths.inbox(dir)).some((f) => f.endsWith(".sent")));
+  writeFileSync(gate, "1"); // the prompt's step settles, then the message's step echoes it and works
+  await waitFor(() => readdirSync(paths.inbox(dir)).some((f) => f.endsWith(".read")));
+  assert.ok(existsSync(paths.inbox(dir)), "stdin still open");
+  writeFileSync(gate, "9");
+  assert.deepEqual([(await result()).final, readFileSync(paths.out(dir), "utf8").match(/agent_settled/g)?.length], [`got ${MIDTURN}m1`, 2]);
+});
+
+test("live claude: a message never echoed is unread once the agent is quiet after its settle; both answers stand", async () => {
+  const r = await (await live("claude", { FAKE_STDIN: "claude", FAKE_STDIN_IGNORE: "1" }, {}, ["fix it"])).result();
+  assert.deepEqual([r.error, r.unread], [null, ["fix it"]]);
+  assert.equal(r.final, `got hi\n\ngot ${MIDTURN}fix it`);
+});
+
+test("live: an agent that stays after EOF is killed after the idle wait, and its answer stands", async () => {
+  const { dir, send, result } = await live("pi", { FAKE_STDIN: "pi", FAKE_IGNORE_EOF: "1" });
+  await waitFor(() => existsSync(paths.inboxClosed(dir)));
+  assert.match(send("too late"), /is ending/);
+  const r = await result();
+  assert.deepEqual([r.error, r.timedOut, r.final, r.unread], [null, false, "got hi", undefined]);
+});
+
+test("live pi: a refused prompt settles the turn with pi's error", async () => {
+  assert.equal((await (await live("pi", { FAKE_STDIN: "pi", FAKE_REFUSE: "1" })).result()).error, "no model");
+});
+
+test("live: a message written to a closed stdin (EPIPE) is unread and the wrapper still writes its result", async () => {
+  const gate = join(tempDir(), "gate");
+  const { dir, send, result } = await live("claude", { FAKE_STDIN: "claude", FAKE_CLOSE_STDIN: "1", FAKE_GATE: gate });
+  await waitFor(() => existsSync(paths.out(dir)) && readFileSync(paths.out(dir), "utf8").includes('"user"'));
+  send("lost");
+  await waitFor(() => readdirSync(paths.inbox(dir)).some((f) => f.endsWith(".sent")));
+  writeFileSync(gate, "9");
+  const r = await result();
+  assert.deepEqual([r.error, r.final, r.unread], [null, "got hi", ["lost"]]);
+  assert.equal(readFileSync(join(dir, "wrapper.log"), "utf8"), "");
+});
+
+test("live: setup cannot read the prompt from stdin, and a 120 kB prompt goes over stdin", async () => {
+  assert.equal((await (await live("pi", { FAKE_STDIN: "pi" }, { setup: "read x || true" })).result()).final, "got hi");
+  const big = "é".repeat(70_000); // E2BIG as one argv entry on Linux
+  assert.equal((await (await live("claude", { FAKE_STDIN: "claude" }, {}, [], big)).result()).final, `got ${big}`);
+});
+
+test("live: the deadline kills a turn with a queued message; it is unread", async () => {
+  const dir = join(tempDir(), "turns", "1");
+  mkdirSync(paths.inbox(dir), { recursive: true });
+  writeFileSync(paths.prompt(dir), "hi");
+  writeJson(paths.run(dir), { agent: "pi", argv: ["pi"], cwd: dir, sessionId: "s1", deadline: 1000, graceMs: 300, live: true });
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
+  try {
+    const ran = withEnv({ FAKE_STDIN: "pi", FAKE_GATE: join(dir, "never") }, () => runTurn(dir));
+    await waitFor(() => existsSync(paths.out(dir)) && readFileSync(paths.out(dir), "utf8").includes('"user"'));
+    writeFileSync(join(paths.inbox(dir), "1-a.txt"), "steer");
+    mock.timers.tick(250);
+    assert.deepEqual(readdirSync(paths.inbox(dir)), ["1-a.sent"]);
+    mock.timers.tick(1000);
+    mock.timers.tick(300);
+    await ran;
+  } finally {
+    mock.timers.reset();
+  }
+  const r = readJson<Result>(paths.result(dir))!;
+  assert.deepEqual([r.timedOut, r.error, r.unread], [true, "deadline reached; the turn was killed", ["steer"]]);
+});
+
+test("finish closes the inbox and lists queued and sent messages as unread, in name order, for stop and lost alike", () => {
+  for (const lost of [false, true]) {
+    const dir = tempDir();
+    mkdirSync(paths.inbox(dir));
+    for (const [f, t] of [["2.txt", "b"], ["1.sent", "a"], ["0.read", "r"]]) writeFileSync(join(paths.inbox(dir), f!), t!);
+    if (!lost) writeFileSync(paths.stopped(dir), "");
+    finish(dir, { agent: "pi", argv: [], cwd: dir, sessionId: "s1", deadline: 0, live: true }, "", { lost, signal: lost ? null : "SIGTERM" });
+    const r = readJson<Result>(paths.result(dir))!;
+    assert.deepEqual([r.error, r.unread, existsSync(paths.inbox(dir))], [lost ? "lost: the wrapper died before the turn ended" : "stopped by the coordinator", ["a", "b"], false]);
+  }
 });

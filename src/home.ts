@@ -3,8 +3,9 @@ import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, read
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isSameProcess, processStart } from "./proc.ts";
+import type { AgentName, Thinking, Usage } from "./agents.ts";
 
-export type AgentName = "pi" | "claude" | "agy" | "opencode" | "codex";
+export type { AgentName, Thinking, Usage };
 
 export interface Config {
   repo: string;
@@ -17,8 +18,7 @@ export interface Config {
   hosts?: Record<string, { repo: string; home?: string }>; // Rex mode: rex host label → repo and mirror home there
 }
 
-export const THINKING = ["low", "medium", "high"] as const; // valid for pi --thinking, claude --effort, agy --effort, codex model_reasoning_effort and as an opencode model variant
-export type Thinking = (typeof THINKING)[number];
+export const THINKING: readonly Thinking[] = ["low", "medium", "high"]; // valid for pi --thinking, claude --effort, agy --effort, codex model_reasoning_effort and as an opencode model variant
 
 export interface ThreadMeta {
   id: string;
@@ -46,6 +46,8 @@ export interface RunSpec {
   graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
   setup?: string; // the project setup command, run before the agent until it has succeeded once (thread dir `setup-done`)
   resume?: boolean; // an earlier turn started the agent, so its session should exist
+  live?: boolean; // prompt.md and inbox/ messages go to the agent's stdin (docs/midturn-pp-send.md)
+  idleMs?: number; // from closing stdin after the agent settled to the kill; tests shorten it
 }
 
 // Written next to out.jsonl once the agent is running.
@@ -54,12 +56,6 @@ export interface PidFile {
   wrapperStart: string | null;
   agent?: number;
   agentStart?: string | null;
-}
-
-export interface Usage {
-  input: number;
-  output: number;
-  cost?: number;
 }
 
 export interface Result {
@@ -73,6 +69,7 @@ export interface Result {
   usage: Usage | null;
   startedAt: string;
   endedAt: string;
+  unread?: string[]; // messages queued during the turn that the agent was not seen to read (first 200 chars each)
 }
 
 export interface Wake {
@@ -104,7 +101,12 @@ export const paths = {
   pid: (turnDir: string) => join(turnDir, "pid"),
   out: (turnDir: string) => join(turnDir, "out.jsonl"),
   result: (turnDir: string) => join(turnDir, "result.json"),
+  inbox: (turnDir: string) => join(turnDir, "inbox"), // <name>.txt queued, .sent written to stdin, .read seen read
+  inboxClosed: (turnDir: string) => join(turnDir, "inbox.closed"),
 };
+
+// Starts every message handed to a running turn, so its echo can be told from the prompt's.
+export const MIDTURN = "The coordinator adds, during your turn:\n";
 
 export function isHome(dir: string): boolean {
   return existsSync(paths.config(dir));

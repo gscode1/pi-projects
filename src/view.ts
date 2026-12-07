@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
-import type { AgentName, ThreadMeta } from "./home.ts";
+import { agents } from "./agents.ts";
+import { MIDTURN, type AgentName, type ThreadMeta } from "./home.ts";
 
 type Json = Record<string, unknown>;
 
@@ -32,6 +33,8 @@ export function viewLines(agent: AgentName, out: string): string[] {
       continue;
     }
     if (!e || typeof e !== "object") continue; // a `null` line would crash every read below
+    const said = agents[agent].live?.read(e);
+    if (said?.startsWith(MIDTURN)) items.push(`› coordinator: ${said.slice(MIDTURN.length)}`);
     if (agent === "pi") {
       const m = (e.message ?? {}) as Json;
       if (e.type === "message_end" && m.role === "assistant") {

@@ -14,7 +14,7 @@ import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadC
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { agentLabel, ago, guide, renderState, staleGuide, threadLines } from "./state.ts";
-import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
+import { closeThread, newThread, queueMessage, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
 import { runWatch } from "./proc.ts";
 import { hostErrors, launch, pollRemote } from "./rex.ts";
 import { changedFiles, changeTree, fileLines, holdBack, viewLines, type Change, type Row } from "./view.ts";
@@ -299,7 +299,7 @@ export default function (pi: ExtensionAPI): void {
     pi.registerTool({
       name: "pp_send",
       label: "Send to thread",
-      description: "Start the thread's next turn with this message; the agent resumes its session. Refused while a turn runs or at the cap.",
+      description: "Start the thread's next turn with this message; the agent resumes its session. While a turn runs, the message is handed to it (read before its next step) or refused with the reason. Refused at the cap.",
       parameters: Type.Object({
         thread: Type.String(),
         message: Type.String(),
@@ -309,6 +309,8 @@ export default function (pi: ExtensionAPI): void {
         needHome();
         if (p.timeout !== undefined && !(p.timeout > 0 && p.timeout <= MAX_TIMEOUT)) throw new Error(`timeout must be 1 to ${MAX_TIMEOUT} minutes`);
         const ref = thread(p.thread);
+        const now = threadStatus(ref);
+        if (now.state === "running") return done(queueMessage(ref, now.turn, p.message, p.timeout));
         const n = startTurn(home!, cfg(), ref, p.message, p.timeout ? { timeout: p.timeout } : {});
         if (ref.meta.host) await launch(home!, ref, n);
         return done(`${p.thread} turn ${n} running. Its report will arrive by itself.`);

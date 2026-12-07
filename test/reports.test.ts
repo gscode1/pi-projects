@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { listThreads, paths, writeJson, type Result, type ThreadMeta } from "../src/home.ts";
+import { listThreads, paths, readJson, writeJson, type Result, type ThreadMeta } from "../src/home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, unhandled, type Report } from "../src/reports.ts";
 import { renderState, threadLines } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
@@ -36,6 +36,9 @@ test("a report within the prompt's 4000 characters arrives whole, a longer one k
   const [a, b] = claimNew(home);
   assert.ok(a!.text.endsWith(`OUTCOME ${"y".repeat(3892)}`));
   assert.match(b!.text, /\nOUTCOME y+…$/);
+  const turn = paths.turn(thread(home, 3), 1);
+  writeJson(paths.result(turn), { ...readJson<Result>(paths.result(turn))!, unread: ["stop", "b"] });
+  assert.match(claimNew(home)[0]!.text, /^t3 turn 1 finished[\s\S]*\n2 mid-turn messages were not confirmed read: "stop"; pp_send them again if still needed\.$/);
 });
 
 test("claims each result and due wake once, re-reports until handled", () => {

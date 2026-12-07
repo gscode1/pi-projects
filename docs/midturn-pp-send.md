@@ -1,6 +1,6 @@
 # Mid-turn `pp_send`: implementation document
 
-Status: final, not built (t184, agy switched to ACP in t186, 2026-12-07). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
+Status: phase 1 built (t191, 2026-12-07; design.md §3.2, §3.3, decision 45); phases 2 and 3 not built (t184, agy switched to ACP in t186, 2026-12-07). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
 t176 (`steering.md`), t177 runs, the t179 review (`midturn-review.md`) and the t182 gap check
 (`midturn-gap.md`), all in the coordinator's `.pp/memory/`, and the opencode steer spike (2026-12-07). When a phase ships, its parts go into
 `docs/design.md` (§3.2 `pp_send`, §3.3 flags table, §4 if a guarantee changes, §6, §8) in the same PR;
@@ -273,6 +273,13 @@ Review must-fixes (M1-M8, t179 §3) and gaps (A1-A6, t182 §A). Line numbers at 
 | A5 pi MCP unreachable today | pp.json (repo) | Pre-existing, not this work: add `codemode` or `tool_search` to the pi `--tools` in `agentArgs`. Separate issue. | 0 |
 
 Phase 1 total, items 1-9, 11-19 (agy's ACP client is phase 3, §7.1): about **120 source / 125 test** lines.
+**Built in t191: about 175 source / 175 test lines** (2,929 / 2,279 in total), so phases 2 and 3 (~98 source)
+no longer fit the 2,970 budget as estimated. Item 26 is done there too. Two corrections to this plan, in design.md
+§3.3 and decision 45: item 1's "waits for at most one more settle" can wait for the deadline when the settle
+seen was the unread line's own (an agent that takes it without the echo), so an unread line also closes after
+`idleMs` (60 s, a `RunSpec` field) without output; and a receipt resets the settle count, since a settle seen
+before the echo of a line would end stdin while pi works on it (EOF aborts pi). The 60 s grace of item 1 is
+the same `idleMs`.
 Items 22-26 (potok, §8; line numbers at 83cc9b0) are independent of the phases: about **14 source / 33 test** lines.
 22 and 23 are done (#328, 2026-12-07) and 25 needs no change; item 24's test and item 26 are open.
 
