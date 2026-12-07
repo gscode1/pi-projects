@@ -47,6 +47,7 @@ export interface RunSpec {
   setup?: string; // the project setup command, run before the agent until it has succeeded once (thread dir `setup-done`)
   resume?: boolean; // an earlier turn started the agent, so its session should exist
   live?: boolean; // inbox/ messages reach the running agent, over its stdin (as prompt.md does) or its server (docs/midturn-pp-send.md)
+  config?: Record<string, string>; // ACP session config options (agy: model, thought_level), set before the prompt
   idleMs?: number; // from closing stdin after the agent settled to the kill; tests shorten it
 }
 

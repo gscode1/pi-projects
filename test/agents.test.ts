@@ -106,6 +106,28 @@ test("agy: answer, error and the id of a killed run", () => {
   assert.deepEqual([killed.completed, killed.sessionId], [false, "c0ffee-2"]);
 });
 
+test("agy live: agy acp without --settings, --model or --effort; the model and effort become config options, the thread's first", () => {
+  const extra = ["--settings", '{"permissions":{}}', "--model=x-low", "--effort", "low", "--add-dir", "/d"];
+  assert.deepEqual(agents.agy.argv({ sessionId: "c1", prompt: "p", extra, live: true }), ["agy", "acp", "--dangerously-skip-permissions", "--add-dir", "/d"]);
+  const config = agents.agy.live!.config!;
+  assert.deepEqual(Object.entries(config({ sessionId: "", prompt: "", extra })), [["model", "x-low"], ["thought_level", "low"]]); // model first: a variant sets the level too
+  assert.deepEqual(config({ sessionId: "", prompt: "", extra, model: "m", thinking: "high" }), { model: "m", thought_level: "high" });
+  assert.deepEqual(config({ sessionId: "", prompt: "", extra: [] }), {});
+});
+
+// Real agy 1.5.25 output (t199, trimmed): a steer superseding the running prompt, and a session/load replay.
+test("agy ACP: the text after the last tool call is the answer, usage sums every prompt, the last prompt answer decides", () => {
+  const steer = parse("agy", "agy-acp-steer");
+  assert.deepEqual([steer.final, steer.error, steer.completed, steer.sessionId], ["The command printed `SLEPT`.\n\nBANANA", null, true, "e369921c-f23e-4901-953a-d2d613b7f9f5"]);
+  assert.deepEqual(steer.usage, { input: 11132 + 4908 + 18623, output: 166 + 106 + 126 + 107 });
+  const load = parse("agy", "agy-acp-load");
+  assert.deepEqual([load.final, load.sessionId], ["BANANA", "e369921c-f23e-4901-953a-d2d613b7f9f5"]); // not the replayed turn
+  const refused = '{"jsonrpc":"2.0","result":{"sessionId":"s"},"id":2}\n{"jsonrpc":"2.0","error":{"code":-32602,"message":"Unknown model ID: x"},"id":3}';
+  assert.deepEqual([agents.agy.parse(refused).error, agents.agy.parse(refused).completed], ["Unknown model ID: x", true]);
+  const cut = agents.agy.parse('{"jsonrpc":"2.0","result":{"stopReason":"max_tokens"},"id":4}');
+  assert.deepEqual([cut.error, agents.agy.parse(readFileSync(fixture("agy-acp-steer"), "utf8").split("\n").slice(0, -2).join("\n")).completed], ["agy stopped: max_tokens", false]);
+});
+
 test("opencode: env first, thinking as the model variant, a ses_ id, the prompt after --", () => {
   const a = agents.opencode.argv({ sessionId: "ses_1", prompt: "-x", model: "p/m", thinking: "high", extra: ["--agent", "build"] });
   assert.deepEqual(a.slice(0, 3), ["env", "OPENCODE_DISABLE_FILEWATCHER=1", "opencode"]); // /var/empty is macOS only

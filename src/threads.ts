@@ -98,22 +98,25 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   if (n > 1) message = started ? `${message}\n\n${REPORT_REMINDER}` : `${briefPrompt(meta, readFileSync(paths.brief(ref.dir), "utf8"))}\n\nThe coordinator adds:\n${message}`;
   // A host's pp-run may be older, and Rex has no inbox route yet, so host turns stay in print mode.
   const live = !meta.host && !!agents[meta.agent].live;
-  // Linux refuses a single argument over 128 KiB (E2BIG); the prompt is one unless it goes over stdin.
-  if (!(live && agents[meta.agent].live?.line) && Buffer.byteLength(message) > 120_000) throw new Error(`the message is ${Buffer.byteLength(message)} bytes with the brief and reminder, over the limit of 120000; put long text in a file and give its path`);
+  // Linux refuses a single argument over 128 KiB (E2BIG); the prompt is one unless it goes over stdin (not opencode's).
+  if (!(live && !agents[meta.agent].live?.send) && Buffer.byteLength(message) > 120_000) throw new Error(`the message is ${Buffer.byteLength(message)} bytes with the brief and reminder, over the limit of 120000; put long text in a file and give its path`);
   const dir = paths.turn(ref.dir, n);
   ensureDir(paths.turns(ref.dir));
   mkdirSync(dir); // atomic: the one-turn lock
   try { // a turn dir without run.json would count as running for the start grace
     writeFileSync(paths.prompt(dir), message);
+    const o = { sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree, live, turnDir: dir };
+    const config = live ? agents[meta.agent].live?.config?.(o) : undefined;
     const spec: RunSpec = {
       agent: meta.agent,
-      argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree, live, turnDir: dir }),
+      argv: agents[meta.agent].argv(o),
       cwd: meta.worktree ?? ref.dir,
       sessionId: meta.sessionId,
       deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
       ...(started ? { resume: true } : {}),
       ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
       ...(live ? { live } : {}),
+      ...(config ? { config } : {}),
     };
     if (live) mkdirSync(paths.inbox(dir));
     writeJson(paths.run(dir), spec);

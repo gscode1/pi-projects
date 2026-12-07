@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { changeTree, viewLines } from "../src/view.ts";
 import { MIDTURN } from "../src/home.ts";
+import { readFileSync } from "node:fs";
+import { fixture } from "./helpers.ts";
 
 const jsonl = (...events: unknown[]) => events.map((e) => JSON.stringify(e)).join("\n") + "\n";
 
@@ -37,6 +39,16 @@ test("agy: deltas joined per step, a tool step shown once, stderr and an error r
     { event: "result", result: { status: "ERROR", error: "quota" } },
   );
   assert.deepEqual(viewLines("agy", out), ["npm warn x", "hello [2J", "→ run_command ls", "✗ quota"]);
+});
+
+test("agy ACP: chunks joined per message, tool calls, errors; a session/load replay is not shown", { timeout: 5000 }, () => {
+  const read = (name: string) => readFileSync(fixture(name), "utf8"); // real agy 1.5.25 output
+  assert.deepEqual(viewLines("agy", read("agy-acp-steer")), ["→ run_command sleep 25; echo SLEPT", "Waiting for the command to finish.", "The command printed `SLEPT`.", "", "BANANA"]);
+  assert.deepEqual(viewLines("agy", read("agy-acp-load")), ["BANANA"]);
+  const update = (u: object) => ({ jsonrpc: "2.0", method: "session/update", params: { update: u } });
+  const out = jsonl({ jsonrpc: "2.0", id: 2, result: { sessionId: "s" } }, update({ sessionUpdate: "tool_call", title: "rm x", status: "pending" }), update({ sessionUpdate: "tool_call_update", title: "rm x", status: "failed" }),
+    { jsonrpc: "2.0", id: 3, error: { code: -32602, message: "Unknown model ID: x" } }, { jsonrpc: "2.0", id: 4, result: { stopReason: "refusal" } });
+  assert.deepEqual(viewLines("agy", out), ["→ rm x {}", "✗ rm x failed", "✗ Unknown model ID: x", "✗ agy stopped: refusal"]);
 });
 
 test("opencode: text parts, tool calls, a failed tool and an error event", { timeout: 5000 }, () => {

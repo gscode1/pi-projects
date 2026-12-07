@@ -39,23 +39,28 @@ type Json = Record<string, unknown>;
 // Live-only (docs/midturn-pp-send.md §3): how an agent takes messages during a run, over its stdin or
 // over its own HTTP server. The caller keeps the running state.
 interface StdinLive {
-  send?: never;
+  send?: never; config?: never;
   line(text: string): string; // one JSON line for stdin, without the newline
   read(e: Json): string | null; // the text of a user message the agent echoes as taken
   settled(e: Json): boolean; // the agent is idle until the next line
 }
 type Server = { url: string; password: string; session: string };
 interface HttpLive {
-  line?: never; read?: never; settled?: never; // the prompt stays in argv, the output never shows a message
+  line?: never; read?: never; settled?: never; config?: never; // the prompt stays in argv, the output never shows a message
   send(s: Server, text: string): Promise<string>; // the new item in the server's inbox
   pending(s: Server): Promise<string[]>; // the items no model step has taken yet
   drop(s: Server, item: string): Promise<unknown>;
+}
+// ACP: JSON-RPC over stdin, answered in the output; pp-run is the client (docs/midturn-pp-send.md §3.4).
+interface AcpLive {
+  line?: never; read?: never; settled?: never; send?: never;
+  config(o: ArgvOptions): Record<string, string>; // session config options, set in this order before the prompt
 }
 
 interface Adapter {
   argv(o: ArgvOptions): string[];
   parse(out: string): Parsed;
-  live?: StdinLive | HttpLive;
+  live?: StdinLive | HttpLive | AcpLive;
 }
 
 // from pi-tick agents/pi.mjs and claude.mjs: a leading `-`, `@` or `/` makes
@@ -89,8 +94,11 @@ export function claudeSessionExists(sessionId: string, home = homedir(), configD
   return readdirSync(root).some((dir) => existsSync(join(root, dir, `${sessionId}.jsonl`)));
 }
 
-// codex's -m beats any -c model=, so a -m in agentArgs would silently override the thread's model.
-const withoutModel = (a: string[]): string[] => a.filter((x, i) => !/^(-m|--model)(=|$)/.test(x) && !/^(-m|--model)$/.test(a[i - 1] ?? ""));
+// `--flag v` and `--flag=v`: the args without these flags, and the last value of one.
+const has = (flags: string[], x: string) => flags.some((f) => x === f || x.startsWith(`${f}=`));
+const without = (a: string[], flags: string[]): string[] => a.filter((x, i) => !has(flags, x) && !flags.includes(a[i - 1] ?? ""));
+const flagValue = (a: string[], flag: string): string | undefined =>
+  a.reduce<string | undefined>((v, x, i) => (x === flag ? (a[i + 1] ?? v) : x.startsWith(`${flag}=`) ? x.slice(flag.length + 1) : v), undefined);
 
 // A live opencode turn's private server (docs/midturn-pp-send.md §3.3). $0 is the turn dir, "$@" run's arguments.
 // An empty password would leave the server open. pp-run empties the server's inbox before run (server-ready) and
@@ -110,6 +118,51 @@ async function openCodeApi<T>(s: Server, path: string, method = "GET", body?: Js
   const r = await fetch(`${s.url}/api/session/${s.session}${path}`, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(3000) });
   if (!r.ok) throw new Error(`opencode server: HTTP ${r.status}`);
   return ((await r.json().catch(() => ({}))) as { data: T }).data;
+}
+
+// agy print mode (stream-json; host turns and turns from before ACP). The id comes from the first line, so a
+// killed first turn still has it. Events nest their payload under their own name. result.usage is cumulative
+// over the conversation, so usage is the sum of this run's finished steps.
+function parseAgyStream(list: Json[]): Parsed {
+  const result = list.find((e) => e.event === "result")?.result as Json | undefined;
+  const sessionId = list.map((e) => e.conversation_id).find((id) => typeof id === "string") as string | undefined;
+  const usage: Usage = { input: 0, output: 0 };
+  let streamed = "";
+  for (const s of list.map((e) => e.step_update as Json | undefined)) {
+    if (s?.step_type !== "agent_response") continue;
+    streamed += String(s.text_delta ?? "");
+    const u = (s.usage ?? {}) as Json;
+    usage.input += num(u.input_tokens) + num(u.cache_read_tokens);
+    usage.output += num(u.output_tokens) + num(u.thinking_tokens);
+  }
+  if (!result) return { final: streamed, error: null, usage: null, completed: false, sessionId };
+  const error = result.status === "ERROR" ? String(result.error ?? "agy error") : null;
+  return { final: String(result.response ?? ""), error, usage, completed: true, sessionId };
+}
+
+// agy over ACP (docs/midturn-pp-send.md §3.4). The requests are on stdin, so only answers are here. Observed on
+// agy 1.5.25, not a documented contract: session/load replays the conversation before its response (which, like
+// session/new's, has the sessionId), a superseded session/prompt answers end_turn at once, and each prompt's usage
+// covers only its own model calls. The last prompt answer (stopReason) or error response decides, unless the agent
+// worked on after it (that answer was superseded); the answer is the text after the last tool call, as pi's last message.
+export function parseAcp(list: Json[]): Parsed {
+  let [open, final, error, completed, sessionId] = [false, "", null as string | null, false, undefined as string | undefined];
+  const usage: Usage = { input: 0, output: 0 };
+  for (const e of list) {
+    const r = (e.result ?? {}) as Json;
+    const u = ((e.params as Json | undefined)?.update ?? {}) as Json;
+    if (typeof r.sessionId === "string") [open, sessionId] = [true, sessionId ?? r.sessionId];
+    if (e.error) [completed, error] = [true, String((e.error as Json).message ?? "agy error")];
+    if (typeof r.stopReason === "string") [completed, error] = [true, r.stopReason === "end_turn" ? null : `agy stopped: ${r.stopReason}`];
+    const t = (r.usage ?? {}) as Json;
+    usage.input += num(t.inputTokens) + num(t.cachedReadTokens) + num(t.cachedWriteTokens);
+    usage.output += num(t.outputTokens) + num(t.thoughtTokens);
+    if (!open) continue; // a replay of earlier turns
+    if (/^(tool_call|tool_call_update|agent_message_chunk|agent_thought_chunk)$/.test(String(u.sessionUpdate))) [completed, error] = [false, null];
+    if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") final = "";
+    if (u.sessionUpdate === "agent_message_chunk") final += String((u.content as Json | undefined)?.text ?? "");
+  }
+  return { final: final.trim(), error, usage: completed ? usage : null, completed, sessionId };
 }
 
 export const agents: Record<AgentName, Adapter> = {
@@ -215,8 +268,10 @@ export const agents: Record<AgentName, Adapter> = {
   },
   agy: {
     // No context-file switch exists, so research threads (noContext) are refused at creation.
+    // Live: `agy acp` exits with its usage on --settings, --model or --effort; the last two become config options.
+    // Under ACP agy ignores the MCP deny (agy #1966; accepted, docs/midturn-pp-send.md §7.2), so none is passed.
     // `-p` takes the next argument as the prompt, so it goes last.
-    argv: (o) => [
+    argv: (o) => o.live ? ["agy", "acp", "--dangerously-skip-permissions", ...without(o.extra, ["--settings", "--model", "--effort"])] : [
       "agy", "--output-format", "stream-json", "--dangerously-skip-permissions",
       // agy has no per-run MCP switch; deny rules hold under skip-permissions, and a later --settings in extra replaces this one.
       "--settings", '{"permissions":{"deny":["mcp(*)"]}}',
@@ -226,25 +281,16 @@ export const agents: Record<AgentName, Adapter> = {
       ...(o.sessionId ? ["--conversation", o.sessionId] : []),
       "-p", protect(o.prompt),
     ],
-    // The id comes from the first line, so a killed first turn still has it. Events nest
-    // their payload under their own name. result.usage is cumulative over the conversation,
-    // so usage is the sum of this run's finished steps.
     parse: (out) => {
       const list = events(out);
-      const result = list.find((e) => e.event === "result")?.result as Json | undefined;
-      const sessionId = list.map((e) => e.conversation_id).find((id) => typeof id === "string") as string | undefined;
-      const usage: Usage = { input: 0, output: 0 };
-      let streamed = "";
-      for (const s of list.map((e) => e.step_update as Json | undefined)) {
-        if (s?.step_type !== "agent_response") continue;
-        streamed += String(s.text_delta ?? "");
-        const u = (s.usage ?? {}) as Json;
-        usage.input += num(u.input_tokens) + num(u.cache_read_tokens);
-        usage.output += num(u.output_tokens) + num(u.thinking_tokens);
-      }
-      if (!result) return { final: streamed, error: null, usage: null, completed: false, sessionId };
-      const error = result.status === "ERROR" ? String(result.error ?? "agy error") : null;
-      return { final: String(result.response ?? ""), error, usage, completed: true, sessionId };
+      return list.some((e) => e.jsonrpc === "2.0") ? parseAcp(list) : parseAgyStream(list);
+    },
+    // The model first: agy splits a variant id (gemini-4-hydrogen-low) into model and thought_level (checked, 1.5.25).
+    live: {
+      config: (o) => {
+        const [model, effort] = [o.model ?? flagValue(o.extra, "--model"), o.thinking ?? flagValue(o.extra, "--effort")];
+        return { ...(model ? { model } : {}), ...(effort ? { thought_level: effort } : {}) };
+      },
     },
   },
   opencode: {
@@ -296,7 +342,7 @@ export const agents: Record<AgentName, Adapter> = {
     argv: (o) => [
       "codex", "exec", ...(o.sessionId ? ["resume"] : []),
       "--json", "--ignore-user-config", "--dangerously-bypass-approvals-and-sandbox",
-      ...(o.model ? withoutModel(o.extra) : o.extra),
+      ...(o.model ? without(o.extra, ["-m", "--model"]) : o.extra), // codex's -m beats any -c model=
       ...(o.model ? ["-c", `model=${JSON.stringify(o.model)}`] : []),
       ...(o.thinking ? ["-c", `model_reasoning_effort=${JSON.stringify(o.thinking)}`] : []),
       ...(o.sessionId ? [o.sessionId] : []),
