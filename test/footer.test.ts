@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { footerLines } from "../src/footer.ts";
-import { agentLabel } from "../src/state.ts";
+import { footerLines, threadRow } from "../src/footer.ts";
+import { agentLabel, ago } from "../src/state.ts";
 
 test("agentLabel: agent, short model and effort; unset parts omitted", { timeout: 5000 }, () => {
   assert.equal(agentLabel({ agent: "claude", model: "opus", thinking: "high" }), "claude opus/high");
@@ -32,4 +32,21 @@ test("footerLines line 1: path and branch right-aligned, dim", { timeout: 5000 }
   const c = { cwd: "/x", getContextUsage: () => undefined } as unknown as ExtensionContext;
   const l = footerLines(c, "main", new Map(), (_col, t) => `\x1b[2m${t}\x1b[0m`, 20)[0]!;
   assert.equal(l, " ".repeat(11) + "\x1b[2m/x (main)\x1b[0m");
+});
+
+test("ago: words in prompt text, short in rows; same rounding", { timeout: 5000 }, () => {
+  const min = 60_000;
+  assert.deepEqual([0, 3, 120, 60 * 48].map((m) => ago(m * min)), ["<1 min", "3 min", "2 h", "2 days"]);
+  assert.deepEqual([0, 3, 120, 60 * 48].map((m) => ago(m * min, true)), ["<1m", "3m", "2h", "2d"]);
+});
+
+test("threadRow: the PR number carries the CI colour, no dot; running is blue, the age binds to it", { timeout: 5000 }, () => {
+  const th = { fg: (c: string, t: string) => `<${c}>${t}</>`, bold: (t: string) => `<b>${t}</b>` };
+  const sep = "<dim> · </>";
+  const pr = (n: number, mark: "red" | "yellow" | "green" | "merged" | "closed" | "") => ({ text: `#${n}`, mark });
+  assert.equal(threadRow(th, "Fix hunt 4", "claude opus/medium", "running", "1m", [pr(271, "green")]), `<b>Fix hunt 4</b>${sep}<dim>claude opus/medium</>${sep}<mdLink>running</> <dim>1m</>${sep}<success>#271</>`);
+  const prs = [pr(1, "closed"), pr(2, "merged"), pr(3, "red"), pr(4, "yellow"), pr(5, "")];
+  assert.equal(threadRow(th, "t", "pi", "idle", "", prs), `<b>t</b>${sep}<dim>pi</>${sep}<muted>idle</>${sep}<dim>+2 </><error>#3</> <warning>#4</> <muted>#5</>`);
+  assert.equal(threadRow(th, "t", "pi", "unreported", "", [pr(1, "closed"), pr(2, "merged")]), `<b>t</b>${sep}<dim>pi</>${sep}<error>unreported</>${sep}<dim>#1</> <accent>#2</>`);
+  assert.equal(threadRow(th, "t", "pi", "waiting", "", []), `<b>t</b>${sep}<dim>pi</>${sep}<muted>waiting</>`);
 });
