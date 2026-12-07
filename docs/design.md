@@ -203,7 +203,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 2,500 lines of source, including the copied helpers, and about 1,670 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 2,630 lines of source, including the copied helpers, and about 1,910 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -272,3 +272,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 36. Bug hunt 3 fixes (#246-#252: the coordinator never trusts pp.json itself, pp_status lists every thread, pi aborted or truncated answers and claude error reasons are errors, a running command wake no longer looks failed, tests for breakages no test caught, deterministic flaky tests) put source at 2,489 lines and tests at 1,662; budgets raised to about 2,500 and 1,670 (operator, 2026-12-07).
 37. Stale-build notice (#286): a running pi keeps the extension build it loaded, and `/reload` does not load a new built one. At each poll the extension reads the `version` of its own `package.json`; once it differs from the loaded one (an upgrade, or a mounted global install changed under it) the status line names both versions and asks for a restart, and a `pp_stale` prompt section tells the model to ask for one and to use only plain timed `pp_wake`s meanwhile. It is never cleared, and an unreadable `package.json` shows nothing. The seven tool schemas set `additionalProperties: false`, so pi rejects an unknown argument instead of dropping it. No guide line, version stamp or auto-restart (advice: t152). Source 2,593 lines, tests 1,875 (operator approved about +10 each).
 38. Update check (t154): the first poll, then at most once a day per pi process, sends one anonymous GET for the latest `@gscode1/pi-projects` on npm (3 s timeout, kept in memory, no file). A newer `x.y.z` than the installed one shows in the status line only, after the restart notice when both apply. Off when `PI_OFFLINE` or `PI_SKIP_VERSION_CHECK` is set or when running from a source checkout; any failure shows nothing. Source 2,613 lines, tests 1,889 (operator approved about +18 and +12).
+39. Budgets raised to about 2,630 lines of source and about 1,910 of tests (operator, 2026-12-07; an earlier step for bug hunt 4 was about 2,580 and 1,800). The growth came from the bug hunt 4 fixes, the tidier footer thread rows, the stale-build notice (37) and the update check (38): source 2,626 lines, tests 1,906.
