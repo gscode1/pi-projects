@@ -30,23 +30,32 @@ export interface ArgvOptions {
   thinking?: Thinking;
   extra: string[];
   noContext?: boolean; // research threads: keep the project home's AGENTS.md and CLAUDE.md out of the agent
-  live?: boolean; // the prompt and later messages go over stdin (`live` below), not in argv
+  live?: boolean; // the agent takes messages during the run (`live` below)
+  turnDir?: string; // opencode's live script keeps its server's files there
 }
 
 type Json = Record<string, unknown>;
 
-// Live-only (docs/midturn-pp-send.md §3): the stdin protocol of an agent that takes messages during a run.
-// The caller keeps the running state; these are pure.
-interface Live {
+// Live-only (docs/midturn-pp-send.md §3): how an agent takes messages during a run, over its stdin or
+// over its own HTTP server. The caller keeps the running state.
+interface StdinLive {
+  send?: never;
   line(text: string): string; // one JSON line for stdin, without the newline
   read(e: Json): string | null; // the text of a user message the agent echoes as taken
   settled(e: Json): boolean; // the agent is idle until the next line
+}
+type Server = { url: string; password: string; session: string };
+interface HttpLive {
+  line?: never; read?: never; settled?: never; // the prompt stays in argv, the output never shows a message
+  send(s: Server, text: string): Promise<string>; // the new item in the server's inbox
+  pending(s: Server): Promise<string[]>; // the items no model step has taken yet
+  drop(s: Server, item: string): Promise<unknown>;
 }
 
 interface Adapter {
   argv(o: ArgvOptions): string[];
   parse(out: string): Parsed;
-  live?: Live;
+  live?: StdinLive | HttpLive;
 }
 
 // from pi-tick agents/pi.mjs and claude.mjs: a leading `-`, `@` or `/` makes
@@ -82,6 +91,26 @@ export function claudeSessionExists(sessionId: string, home = homedir(), configD
 
 // codex's -m beats any -c model=, so a -m in agentArgs would silently override the thread's model.
 const withoutModel = (a: string[]): string[] => a.filter((x, i) => !/^(-m|--model)(=|$)/.test(x) && !/^(-m|--model)$/.test(a[i - 1] ?? ""));
+
+// A live opencode turn's private server (docs/midturn-pp-send.md §3.3). $0 is the turn dir, "$@" run's arguments.
+// An empty password would leave the server open. pp-run empties the server's inbox before run (server-ready) and
+// after it (server-done); the caps keep a dead pp-run from holding the turn.
+const SERVE = `: "\${OPENCODE_SERVER_PASSWORD:?is empty, so the server would be open}"
+opencode serve --hostname 127.0.0.1 --port 0 >"$0/server.txt" 2>&1 & s=$!
+trap 'kill $s 2>/dev/null' EXIT; trap 'exit 143' HUP INT TERM
+n=0; until url=$(sed -n 's/^server listening on //p' "$0/server.txt"); [ "$url" ]; do
+  [ $((n+=1)) -le 300 ] && kill -0 $s || { cat "$0/server.txt"; exit 1; }; sleep 0.1
+done
+w() { n=0; until [ -e "$0/$1" ] || [ $((n+=1)) -gt $2 ]; do sleep 0.1; done; }
+w server-ready 30; opencode run --server "$url" --auto --format json "$@"; c=$?
+: >"$0/run-exit"; w server-done 100; exit $c`;
+
+async function openCodeApi<T>(s: Server, path: string, method = "GET", body?: Json): Promise<T> {
+  const headers = { authorization: `Basic ${Buffer.from(`opencode:${s.password}`).toString("base64")}`, "content-type": "application/json" };
+  const r = await fetch(`${s.url}/api/session/${s.session}${path}`, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(3000) });
+  if (!r.ok) throw new Error(`opencode server: HTTP ${r.status}`);
+  return ((await r.json().catch(() => ({}))) as { data: T }).data;
+}
 
 export const agents: Record<AgentName, Adapter> = {
   pi: {
@@ -219,12 +248,12 @@ export const agents: Record<AgentName, Adapter> = {
     },
   },
   opencode: {
-    // --standalone: a private server that ends with the run; the shared background service
-    // would escape the kill. --auto approves what is not denied. --session creates a missing one.
+    // A private server that ends with the run (print mode: --standalone, live: SERVE above); the shared
+    // background service would escape the kill. --auto approves what is not denied. --session creates a missing one.
     // The file watcher would walk / and $HOME first (40 s).
     argv: (o) => [
       "env", "OPENCODE_DISABLE_FILEWATCHER=1", // OPENCODE_CONFIG_DIR is set by pp-run
-      "opencode", "run", "--standalone", "--auto", "--format", "json",
+      ...(o.live ? ["/bin/sh", "-c", SERVE, o.turnDir!] : ["opencode", "run", "--standalone", "--auto", "--format", "json"]),
       ...o.extra,
       // No effort flag: thinking picks the model's variant, so it needs a model.
       ...(o.model ? ["--model", o.thinking ? `${o.model}#${o.thinking}` : o.model] : []),
@@ -251,6 +280,13 @@ export const agents: Record<AgentName, Adapter> = {
         completed = p.reason !== "tool-calls";
       }
       return { final, error, usage, completed };
+    },
+    // Taken before the next model call. resume:false: else a message that misses the run starts another
+    // one after `run` exits, unseen in out.jsonl.
+    live: {
+      send: async (s, text) => (await openCodeApi<{ id: string }>(s, "/prompt", "POST", { text, delivery: "steer", resume: false })).id,
+      pending: async (s) => (await openCodeApi<{ id: string }[]>(s, "/inbox")).map((i) => i.id),
+      drop: (s, item) => openCodeApi(s, `/inbox/${item}`, "DELETE"),
     },
   },
   codex: {

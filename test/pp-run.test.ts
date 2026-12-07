@@ -1,7 +1,9 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { agents } from "../src/agents.ts";
 import { MIDTURN, paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
 import { finish, runTurn, spawnWrapper } from "../src/pp-run.ts";
@@ -141,18 +143,20 @@ test("a setup that changes directory leaves the agent in the turn's cwd", async 
 });
 
 // A live turn (docs/midturn-pp-send.md §6.1): prompt.md and inbox/ as startTurn leaves them; `before` queues ahead of the agent.
-async function live(agent: "pi" | "claude", env: Record<string, string>, spec: Partial<RunSpec> = {}, before: string[] = [], prompt = "hi"): Promise<{ dir: string; ref: ThreadRef; send: (m: string) => string; result: () => Promise<Result> }> {
+async function live(agent: "pi" | "claude" | "opencode", env: Record<string, string>, spec: Partial<RunSpec> = {}, before: string[] = [], prompt = "hi"): Promise<{ dir: string; ref: ThreadRef; send: (m: string) => string; result: () => Promise<Result> }> {
   const home = tempDir();
   const dir = join(home, "turns", "1");
   mkdirSync(paths.inbox(dir), { recursive: true });
   writeFileSync(paths.prompt(dir), prompt);
-  writeJson(paths.run(dir), { agent, argv: [agent], cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000, graceMs: 300, idleMs: 300, live: true, ...spec });
+  const argv = agent === "opencode" ? ocArgv(dir, prompt) : [agent];
+  writeJson(paths.run(dir), { agent, argv, cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000, graceMs: 300, idleMs: 300, live: true, ...spec });
   const ref = { dir: home, meta: { id: "t1", title: "t", agent, sessionId: "s1", state: "open", created: "" } } satisfies ThreadRef;
   const send = (m: string) => queueMessage(ref, 1, m);
   before.forEach(send);
   await withEnv(env, () => spawnWrapper(dir));
   return { dir, ref, send, result: async () => (await waitFor(() => existsSync(paths.result(dir)), 20_000), readJson<Result>(paths.result(dir))!) };
 }
+const ocArgv = (turnDir: string, prompt = "hi") => agents.opencode.argv({ sessionId: "s1", prompt, extra: [], live: true, turnDir });
 const inboxFiles = (dir: string) => readdirSync(paths.inboxClosed(dir)).map((f) => f.replace(/^.*\./, ""));
 
 test("live pi: queued messages reach the running turn in order, one line per tick, and are marked read", async () => {
@@ -250,4 +254,48 @@ test("finish closes the inbox and lists queued and sent messages as unread, in n
     const r = readJson<Result>(paths.result(dir))!;
     assert.deepEqual([r.error, r.unread, existsSync(paths.inbox(dir))], [lost ? "lost: the wrapper died before the turn ended" : "stopped by the coordinator", ["a", "b"], false]);
   }
+});
+
+// The fake server's requests, and whether it still answers.
+const requests = (log: string) => readFileSync(log, "utf8").split("\n").filter((l) => /^\["(GET|POST|DELETE)"/.test(l)).map((l) => JSON.parse(l) as string[]);
+const serverUp = (dir: string) => fetch(readFileSync(join(dir, "server.txt"), "utf8").trim().split(" ").at(-1)!).then(() => true, () => false);
+
+test("live opencode: a message posted to the turn's server is read once it leaves the server's inbox", { timeout: 30_000 }, async () => {
+  const [gate, log] = [join(tempDir(), "gate"), join(tempDir(), "log")];
+  const { dir, send, result } = await live("opencode", { FAKE_OC: "1", FAKE_GATE: gate, FAKE_ARGV: log }, {}, ["m1"]);
+  await waitFor(() => readdirSync(paths.inbox(dir)).some((f) => f.endsWith(".read")));
+  writeFileSync(gate, "");
+  const r = await result();
+  assert.deepEqual([r.error, r.final, r.unread, inboxFiles(dir)], [null, "done", undefined, ["read"]]);
+  assert.deepEqual(requests(log).filter((q) => q[0] === "POST").map((q) => [q[1], JSON.parse(q[2]!)]), [["/api/session/s1/prompt", { text: `${MIDTURN}m1`, delivery: "steer", resume: false }]]);
+  assert.match(send("late"), /is ending/);
+  assert.equal(await serverUp(dir), false);
+});
+
+test("live opencode: what a killed turn left and what this run never took are deleted from the server, and its own is unread", { timeout: 30_000 }, async () => {
+  const [gate, log] = [join(tempDir(), "gate"), join(tempDir(), "log")];
+  const { dir, result } = await live("opencode", { FAKE_OC: "left", FAKE_GATE: gate, FAKE_ARGV: log, FAKE_STDIN_IGNORE: "1" }, {}, ["m1"]);
+  await waitFor(() => readdirSync(paths.inbox(dir)).some((f) => f.endsWith(".sent")));
+  writeFileSync(gate, "");
+  const r = await result();
+  assert.deepEqual([r.error, r.unread, existsSync(join(dir, "server-done"))], [null, ["m1"], true]);
+  const q = requests(log).map((x) => `${x[0]} ${x[1]}`);
+  assert.deepEqual([q.slice(0, q.indexOf("GET /run")).includes("DELETE /api/session/s1/inbox/msg_0"), q.at(-1)], [true, "DELETE /api/session/s1/inbox/msg_1"]);
+});
+
+test("live opencode: the deadline kills the server with the run", { timeout: 30_000 }, async () => {
+  const { dir, result } = await live("opencode", { FAKE_OC: "1", FAKE_GATE: join(tempDir(), "never") }, { deadline: Date.now() + 2000 });
+  assert.equal((await result()).timedOut, true);
+  assert.equal(await serverUp(dir), false);
+});
+
+test("opencode's live script refuses an empty password, and without its pp-run stops the server after the cap", { timeout: 30_000 }, async () => {
+  const dir = tempDir();
+  const [cmd, ...args] = ocArgv(dir);
+  const script = (password: string) => spawnSync(cmd!, args, { env: { ...process.env, FAKE_OC: "1", OPENCODE_SERVER_PASSWORD: password }, encoding: "utf8", timeout: 25_000 });
+  const open = script("");
+  assert.deepEqual([open.status !== 0, existsSync(join(dir, "server.txt"))], [true, false]);
+  assert.match(open.stderr, /server would be open/);
+  assert.equal(script("pw").status, 0);
+  assert.deepEqual([existsSync(join(dir, "run-exit")), await serverUp(dir)], [true, false]);
 });

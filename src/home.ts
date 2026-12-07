@@ -46,7 +46,7 @@ export interface RunSpec {
   graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
   setup?: string; // the project setup command, run before the agent until it has succeeded once (thread dir `setup-done`)
   resume?: boolean; // an earlier turn started the agent, so its session should exist
-  live?: boolean; // prompt.md and inbox/ messages go to the agent's stdin (docs/midturn-pp-send.md)
+  live?: boolean; // inbox/ messages reach the running agent, over its stdin (as prompt.md does) or its server (docs/midturn-pp-send.md)
   idleMs?: number; // from closing stdin after the agent settled to the kill; tests shorten it
 }
 
