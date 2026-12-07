@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { initTheme, loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import extension, { latestCheck, parseAt, versionNotice } from "../src/extension.ts";
+import extension, { changelogNews, latestCheck, parseAt, restartNotice, updateNotice } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
 import { hostErrors } from "../src/rex.ts";
@@ -509,8 +509,8 @@ test("a build older than the installed package.json says so in the status line a
   await pi.emit("session_shutdown", {}, "");
 });
 
-test("update check: a restart beats an upgrade; one GET a day, none when opted out; a failure or odd answer keeps the last value and retries in an hour", { timeout: 5_000 }, async () => {
-  assert.deepEqual([versionNotice("0.4.0", "0.5.0", "0.6.0"), versionNotice("0.4.0", "0.4.0", "0.10.0"), versionNotice("0.4.0", "", "0.4.0"), versionNotice("0.4.0", "0.4.0", "1.0.0-rc.1")], ["pi-projects 0.5.0 installed, this session runs 0.4.0: restart pi", "pi-projects 0.10.0 available: npm i -g @gscode1/pi-projects", "", ""]);
+test("update check: one GET a day, none when opted out; a failure or odd answer keeps the last value and retries in an hour", { timeout: 5_000 }, async () => {
+  assert.deepEqual([restartNotice("0.4.0", "0.5.0"), restartNotice("0.4.0", ""), updateNotice("0.4.0", "0.10.0"), updateNotice("0.4.0", "0.4.0"), updateNotice("0.4.0", "1.0.0-rc.1")], ["pi-projects 0.5.0 installed, this session runs 0.4.0: restart pi", "", "pi-projects 0.10.0 available, update it: npm i -g @gscode1/pi-projects", "", ""]);
   const answers: unknown[] = [new Error("offline"), { version: "0.6.0" }, { version: 5 }, { version: "0.7.0" }];
   const get = mock.fn(async () => ({ json: async () => { const a = answers.shift(); if (a instanceof Error) throw a; return a; } }) as Response);
   const c = latestCheck(get, {}), h = 3_600_000, d = 86_400_000;
@@ -521,4 +521,25 @@ test("update check: a restart beats an upgrade; one GET a day, none when opted o
   }
   for (const env of [{ PI_OFFLINE: "1" }, { PI_SKIP_VERSION_CHECK: "1" }]) latestCheck(get, env).poll(0);
   assert.equal(get.mock.callCount(), 4);
+});
+
+test("update notice colours: version, hint and command differ", { timeout: 5_000 }, () => {
+  const th = { fg: (c: string, t: string) => `<${c}>${t}</>`, bold: (t: string) => `*${t}*` };
+  assert.equal(updateNotice("0.5.0", "0.5.1", th), "<accent>*pi-projects 0.5.1*</> <muted>available, update it:</> <mdCode>npm i -g @gscode1/pi-projects</>");
+});
+
+test("changelog: only releases newer than the running one, capped; says when notes are missing or unreadable", { timeout: 5_000 }, () => {
+  const md = "# Changelog\n\n## [Unreleased]\n\n- draft\n\n## [0.10.0] - d\n\n- ten\n\n## [0.9.0] - d\n\n- nine\n";
+  assert.equal(changelogNews(md, "0.9.0"), "## [0.10.0] - d\n\n- ten");
+  assert.equal(changelogNews(md, "0.10.0"), "pp: the installed changelog has nothing newer than 0.10.0");
+  assert.match(changelogNews(md, "0.10.0", "0.11.0"), /^pi-projects 0\.11\.0 is available; its notes are not in the installed changelog: https:/);
+  assert.match(changelogNews(`## [1.0.0]\n${"- x\n".repeat(50)}`, "0.9.0"), /\n… 11 more lines: https:\S+$/);
+  for (const bad of [undefined, "", "# Changelog\n\njunk"]) assert.match(changelogNews(bad, "0.9.0"), /^pp: no readable CHANGELOG\.md/);
+});
+
+test("/pp changelog reads the bundled file, with or without a project", { timeout: 5_000 }, async () => {
+  const pi = fakePi();
+  const said: string[] = [];
+  await pi.command().handler("changelog", { ui: { notify: (m: string) => void said.push(m) } });
+  assert.match(said[0] ?? "", /^pp: the installed changelog has nothing newer than \d/);
 });

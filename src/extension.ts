@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { isToolCallEventType, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType, type ExtensionAPI, type ExtensionContext, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { footerLines, threadRow, type RowState } from "./footer.ts";
@@ -38,9 +38,26 @@ const pkgVersion = (): string => { try { return String((JSON.parse(readFileSync(
 const LOADED = pkgVersion();
 // x.y.z only: a prerelease or malformed version is never newer.
 const newer = (a: string, b: string) => { const [x, y] = [a, b].map((v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number)); return !!x && !!y && (x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!) > 0; };
-// One status part at most: a restart comes before an upgrade, which would need a restart too.
-export const versionNotice = (loaded: string, onDisk: string, latest = "") =>
-  loaded && onDisk && onDisk !== loaded ? `pi-projects ${onDisk} installed, this session runs ${loaded}: restart pi` : newer(latest, onDisk || loaded) ? `pi-projects ${latest} available: npm i -g @gscode1/pi-projects` : "";
+// A restart comes before an upgrade, which would need a restart too: updateNotice is shown only while this is "".
+export const restartNotice = (loaded: string, onDisk: string) => (loaded && onDisk && onDisk !== loaded ? `pi-projects ${onDisk} installed, this session runs ${loaded}: restart pi` : "");
+type Paint = { fg(c: ThemeColor, t: string): string; bold(t: string): string };
+const PLAIN: Paint = { fg: (_c, t) => t, bold: (t) => t };
+// Three tones, no background: what it is, what to do, and the command to copy.
+export const updateNotice = (current: string, latest: string, th = PLAIN) =>
+  newer(latest, current) ? `${th.fg("accent", th.bold(`pi-projects ${latest}`))} ${th.fg("muted", "available, update it:")} ${th.fg("mdCode", "npm i -g @gscode1/pi-projects")}` : "";
+const CHANGELOG_URL = "https://github.com/gscode1/pi-projects/blob/main/CHANGELOG.md";
+const CHANGELOG_ROWS = 40;
+// The changelog is the installed package's, so it ends at the installed version: notes for a release not yet installed are only online.
+export function changelogNews(md: string | undefined, running: string, latest = ""): string {
+  const sections = (md ?? "").split(/^(?=## )/m).flatMap((body) => { const v = /^## \[(\d+\.\d+\.\d+)\]/.exec(body)?.[1]; return v ? [{ v, body: body.trim() }] : []; });
+  if (!sections.length) return `pp: no readable CHANGELOG.md; see ${CHANGELOG_URL}`;
+  const news = sections.filter((s) => newer(s.v, running));
+  const missing = newer(latest, running) && !news.some((s) => s.v === latest) ? `pi-projects ${latest} is available; its notes are not in the installed changelog: ${CHANGELOG_URL}` : "";
+  if (!news.length) return missing || `pp: the installed changelog has nothing newer than ${running}`;
+  const rows = news.map((s) => s.body).join("\n\n").split("\n");
+  const cut = rows.length > CHANGELOG_ROWS ? [`… ${rows.length - CHANGELOG_ROWS} more lines: ${CHANGELOG_URL}`] : [];
+  return [...rows.slice(0, CHANGELOG_ROWS), ...cut, ...(missing ? [missing] : [])].join("\n");
+}
 // The latest release on npm: one anonymous GET at the first poll, then daily after a success (hourly after a failure) per pi process, in memory only.
 // A failure or an unusable reply (an error body, a proxy page) keeps the last value and retries in an hour; pi's opt-outs turn it off.
 export function latestCheck(get: typeof fetch = fetch, env = process.env) {
@@ -152,7 +169,7 @@ export default function (pi: ExtensionAPI): void {
     const now = stale || !LOADED ? "" : pkgVersion(); // "" when unreadable: no notice
     if (now && now !== LOADED) stale = now;
     if (!ctx?.hasUI) return;
-    const parts = [versionNotice(LOADED, stale || LOADED, latest.version())].filter(Boolean);
+    const parts = [restartNotice(LOADED, stale || LOADED)].filter(Boolean);
     const rows: string[] = [];
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     const agentArgs = (() => { try { return loadConfig(home!).agentArgs; } catch { return {}; } })();
@@ -177,7 +194,9 @@ export default function (pi: ExtensionAPI): void {
     if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
     // Status text is flattened to one line by pi, so thread rows go in a widget below the editor.
     ctx.ui.setWidget("pp", rows.length && !watching ? [...rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? [`+${rows.length - MAX_ROWS} more`] : [])] : undefined, { placement: "belowEditor" });
-    ctx.ui.setStatus("pp", parts.length ? `pp: ${parts.join(" · ")}` : undefined);
+    // Last, so it never pushes an error off a narrow screen. Only the TUI gets colour codes; RPC clients get plain text.
+    const update = stale ? "" : updateNotice(LOADED, latest.version(), ctx.mode === "tui" ? ctx.ui.theme : PLAIN);
+    ctx.ui.setStatus("pp", [parts.length ? `pp: ${parts.join(" · ")}` : "", update].filter(Boolean).join(" · ") || undefined);
   }
 
   async function tick(): Promise<void> {
@@ -492,16 +511,21 @@ export default function (pi: ExtensionAPI): void {
       };
     }, { overlay: true, overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 } });
   }
+  function changelog(c: ExtensionContext): void {
+    let md: string | undefined;
+    try { md = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8"); } catch {}
+    c.ui.notify(changelogNews(md, LOADED, latest.version()), "info");
+  }
   const completions = (prefix: string) => {
     if (!home) return null;
     if (prefix.startsWith("view ")) return changesOf(openThreads()).map((i) => ({ value: `view ${i.file}`, label: `${i.thread} · ${i.rel}` })).filter((i) => i.label.includes(prefix.slice(5).trim()));
-    const items = [{ value: "view", label: "view", description: "a file an open thread changed" }, ...openThreads().map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) }))];
+    const items = [{ value: "view", label: "view", description: "a file an open thread changed" }, { value: "changelog", label: "changelog", description: "changes newer than the running version" }, ...openThreads().map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) }))];
     return items.filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix));
   };
   pi.registerCommand("pp", {
-    description: "[thread [id]] | view [path]: watch an open thread's current or last turn, or view a file a thread changed (f in the viewer picks one; Esc closes)",
+    description: "[thread [id]] | view [path] | changelog: watch an open thread's current or last turn, or view a file a thread changed (f in the viewer picks one; Esc closes), or list installed changes newer than the running version",
     getArgumentCompletions: completions,
-    handler: (args, c) => (/^view(\s|$)/.test(args.trim()) ? view(c, args.trim().slice(4).trim()) : watch(c, args)),
+    handler: async (args, c) => (args.trim() === "changelog" ? changelog(c) : /^view(\s|$)/.test(args.trim()) ? view(c, args.trim().slice(4).trim()) : watch(c, args)),
   });
   pi.registerShortcut("ctrl+q", { description: "Watch a thread (/pp)", handler: (c) => watch(c) });
 
