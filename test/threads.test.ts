@@ -73,7 +73,11 @@ test("one running turn per thread, the cap, and stop", async () => {
   const { ref } = await withEnv({ FAKE_SLEEP_MS: "60000" }, () => newThread(home, cfg, { title: "slow", agent: "claude", brief: "b", worktree: false }));
   assert.equal(ref.meta.worktree, undefined);
   assert.throws(() => startTurn(home, cfg, ref, "again"), /already has a running turn/);
+  const { ref: idle } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, { ...cfg, cap: 2 }, { title: "idle", agent: "pi", brief: "b", worktree: false }));
+  await result(idle, 1);
+  assert.throws(() => startTurn(home, cfg, idle, "x"), /cap of 1/);
   await assert.rejects(() => newThread(home, cfg, { title: "other", agent: "pi", brief: "b" }), /cap of 1/);
+  assert.ok(!existsSync(join(home, "threads", ".ids", "3")), "refused before it claims an id or adds a worktree");
   await waitFor(() => existsSync(paths.pid(paths.turn(ref.dir, 1))));
   await waitFor(() => readJson<PidFile>(paths.pid(paths.turn(ref.dir, 1)))?.agent !== undefined);
   assert.match(await stopThread(ref), /stopped/);
@@ -179,6 +183,7 @@ test("a failed setup is reported as such and rerun on the next turn", async () =
   const { ref, turn } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, { ...cfg, setup }, { title: "s", agent: "pi", brief: "b" }));
   assert.match((await result(ref, turn)).error ?? "", /setup failed/);
   writeFileSync(flag, "");
+  writeFileSync(paths.out(paths.turn(ref.dir, turn)), "sh: setup output, not a session\n");
   const argvLog = join(tempDir(), "argv");
   const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_ARGV: argvLog }, () => startTurn(home, { ...cfg, setup }, ref, "again"));
   assert.equal((await result(ref, n)).error, null);
