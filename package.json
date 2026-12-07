@@ -1,6 +1,6 @@
 {
   "name": "@gscode1/pi-projects",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Projects for coding agents: a pi coordinator chat that starts threads run by headless coding agents.",
   "keywords": [
     "pi-package",
