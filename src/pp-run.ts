@@ -164,8 +164,10 @@ export async function runTurn(turnDir: string): Promise<void> {
     if (!url || inbox === paths.inboxClosed(turnDir)) return;
     const server = { url, password, session: spec.sessionId };
     const ending = existsSync(join(turnDir, "run-exit")); // before the GET, so its answer is from after the run
-    const left = await http!.pending(server).catch(() => null); // fails until `run` has made the session
+    let missing = false; // 404 until `run` has made the session
+    const left = await http!.pending(server).catch((e: Error) => ((missing = e.message.endsWith("HTTP 404")), null));
     if (!existsSync(join(turnDir, "server-ready"))) { // opencode keeps what a killed turn left, and run would take it first
+      if (!left && !missing) return; // the leftovers are unknown: the next tick asks again
       for (const item of left ?? []) await http!.drop(server, item).catch(() => {});
       return writeFileSync(join(turnDir, "server-ready"), "");
     }

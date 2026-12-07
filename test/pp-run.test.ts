@@ -270,17 +270,21 @@ test("live opencode: a message posted to the turn's server is read once it leave
   assert.deepEqual(requests(log).filter((q) => q[0] === "POST").map((q) => [q[1], JSON.parse(q[2]!)]), [["/api/session/s1/prompt", { text: `${MIDTURN}m1`, delivery: "steer", resume: false }]]);
   assert.match(send("late"), /is ending/);
   assert.equal(await serverUp(dir), false);
+  // A missing session has nothing to clean: run must not sit out the 3 s cap (about 12 asks).
+  assert.ok(requests(log).findIndex((q) => q[1] === "/run") < 5);
 });
 
-test("live opencode: what a killed turn left and what this run never took are deleted from the server, and its own is unread", { timeout: 30_000 }, async () => {
+for (const fail of [0, 2]) test(`live opencode: what a killed turn left and what this run never took are deleted from the server, and its own is unread (${fail} failed GETs first)`, { timeout: 30_000 }, async () => {
   const [gate, log] = [join(tempDir(), "gate"), join(tempDir(), "log")];
-  const { dir, result } = await live("opencode", { FAKE_OC: "left", FAKE_GATE: gate, FAKE_ARGV: log, FAKE_STDIN_IGNORE: "1" }, {}, ["m1"]);
+  const { dir, result } = await live("opencode", { FAKE_OC: "left", FAKE_OC_FAIL: String(fail), FAKE_GATE: gate, FAKE_ARGV: log, FAKE_STDIN_IGNORE: "1" }, {}, ["m1"]);
   await waitFor(() => readdirSync(paths.inbox(dir)).some((f) => f.endsWith(".sent")));
   writeFileSync(gate, "");
   const r = await result();
   assert.deepEqual([r.error, r.unread, existsSync(join(dir, "server-done"))], [null, ["m1"], true]);
   const q = requests(log).map((x) => `${x[0]} ${x[1]}`);
-  assert.deepEqual([q.slice(0, q.indexOf("GET /run")).includes("DELETE /api/session/s1/inbox/msg_0"), q.at(-1)], [true, "DELETE /api/session/s1/inbox/msg_1"]);
+  // run waits for server-ready, so a delete before it means the failed GETs did not write the marker.
+  const dropped = q.indexOf("DELETE /api/session/s1/inbox/msg_0");
+  assert.deepEqual([dropped > fail, dropped < q.indexOf("GET /run"), q.at(-1)], [true, true, "DELETE /api/session/s1/inbox/msg_1"]);
 });
 
 test("live opencode: the deadline kills the server with the run", { timeout: 30_000 }, async () => {
