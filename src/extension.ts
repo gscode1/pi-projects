@@ -41,7 +41,7 @@ const newer = (a: string, b: string) => { const [x, y] = [a, b].map((v) => /^(\d
 // One status part at most: a restart comes before an upgrade, which would need a restart too.
 export const versionNotice = (loaded: string, onDisk: string, latest = "") =>
   loaded && onDisk && onDisk !== loaded ? `pi-projects ${onDisk} installed, this session runs ${loaded}: restart pi` : newer(latest, onDisk || loaded) ? `pi-projects ${latest} available: npm i -g @gscode1/pi-projects` : "";
-// The latest release on npm: one anonymous GET at the first poll, then at most once a day per pi process, in memory only.
+// The latest release on npm: one anonymous GET at the first poll, then daily after a success (hourly after a failure) per pi process, in memory only.
 // A failure or an unusable reply (an error body, a proxy page) keeps the last value and retries in an hour; pi's opt-outs turn it off.
 export function latestCheck(get: typeof fetch = fetch, env = process.env) {
   let version = "", next = 0;
