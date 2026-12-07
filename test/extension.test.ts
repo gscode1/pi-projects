@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { initTheme, loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import extension, { latestCheck, parseAt, versionNotice } from "../src/extension.ts";
+import extension, { changelogNews, latestCheck, parseAt, restartNotice, updateNotice } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
 import { hostErrors } from "../src/rex.ts";
@@ -509,16 +509,58 @@ test("a build older than the installed package.json says so in the status line a
   await pi.emit("session_shutdown", {}, "");
 });
 
-test("update check: a restart beats an upgrade; one GET a day, none when opted out; a failure or odd answer shows nothing", { timeout: 5_000 }, async () => {
-  assert.deepEqual([versionNotice("0.4.0", "0.5.0", "0.6.0"), versionNotice("0.4.0", "0.4.0", "0.10.0"), versionNotice("0.4.0", "", "0.4.0"), versionNotice("0.4.0", "0.4.0", "1.0.0-rc.1")], ["pi-projects 0.5.0 installed, this session runs 0.4.0: restart pi", "pi-projects 0.10.0 available: npm i -g @gscode1/pi-projects", "", ""]);
-  const answers: unknown[] = [new Error("offline"), { version: "0.6.0" }, { version: 5 }];
+test("update check: one GET a day, none when opted out; a failure or odd answer keeps the last value and retries in an hour", { timeout: 5_000 }, async () => {
+  assert.deepEqual([restartNotice("0.4.0", "0.5.0"), restartNotice("0.4.0", ""), updateNotice("0.4.0", "0.10.0"), updateNotice("0.4.0", "0.4.0"), updateNotice("0.4.0", "1.0.0-rc.1")], ["pi-projects 0.5.0 installed, this session runs 0.4.0: restart pi", "", "pi-projects 0.10.0 available, update it: npm i -g @gscode1/pi-projects", "", ""]);
+  const answers: unknown[] = [new Error("offline"), { version: "0.6.0" }, { version: 5 }, { version: "0.7.0" }];
   const get = mock.fn(async () => ({ json: async () => { const a = answers.shift(); if (a instanceof Error) throw a; return a; } }) as Response);
-  const c = latestCheck(get, {});
-  for (const [t, want] of [[0, ""], [1000, ""], [86_400_000, "0.6.0"], [86_400_500, "0.6.0"], [2 * 86_400_000, ""]] as const) {
+  const c = latestCheck(get, {}), h = 3_600_000, d = 86_400_000;
+  for (const [t, want] of [[0, ""], [h - 1, ""], [h, "0.6.0"], [h + d - 1, "0.6.0"], [h + d, "0.6.0"], [2 * h + d - 1, "0.6.0"], [2 * h + d, "0.7.0"]] as const) {
     c.poll(t);
     await new Promise((r) => setTimeout(r, 10));
     assert.equal(c.version(), want, `at ${t}`);
   }
   for (const env of [{ PI_OFFLINE: "1" }, { PI_SKIP_VERSION_CHECK: "1" }]) latestCheck(get, env).poll(0);
-  assert.equal(get.mock.callCount(), 3);
+  assert.equal(get.mock.callCount(), 4);
+});
+
+test("update notice colours: version, hint and command differ", { timeout: 5_000 }, () => {
+  const th = { fg: (c: string, t: string) => `<${c}>${t}</>`, bold: (t: string) => `*${t}*` };
+  assert.equal(updateNotice("0.5.0", "0.5.1", th), "<accent>*pi-projects 0.5.1*</> <muted>available, update it:</> <mdCode>npm i -g @gscode1/pi-projects</>");
+});
+
+test("changelog: only releases newer than the running one, capped; says when notes are missing or unreadable", { timeout: 5_000 }, () => {
+  const md = "# Changelog\n\n## [Unreleased]\n\n- draft\n\n## [0.10.0] - d\n\n- ten\n\n## [0.9.0] - d\n\n- nine\n";
+  assert.equal(changelogNews(md, "0.9.0"), "## [0.10.0] - d\n\n- ten");
+  assert.equal(changelogNews(md, "0.10.0"), "pp: the changelog has nothing newer than 0.10.0: https://github.com/gscode1/pi-projects/blob/main/CHANGELOG.md");
+  assert.match(changelogNews(md, "0.10.0", "0.11.0"), /^pi-projects 0\.11\.0 is available; its notes could not be read here: https:/);
+  assert.match(changelogNews(`## [1.0.0]\n${"- x\n".repeat(50)}`, "0.9.0"), /\n… 11 more lines: https:\S+$/);
+  for (const bad of [undefined, "", "# Changelog\n\njunk"]) assert.match(changelogNews(bad, "0.9.0"), /^pp: no readable CHANGELOG\.md/);
+});
+
+test("/pp changelog reads the bundled file, with or without a project", { timeout: 5_000 }, async () => {
+  const pi = fakePi();
+  const said: string[] = [];
+  await pi.command().handler("changelog", { ui: { notify: (m: string) => void said.push(m) } });
+  assert.match(said[0] ?? "", /^pp: the changelog has nothing newer than \d/);
+});
+
+test("changelog online: the release's tag, else main, once per session; offline or a failure leaves the bundled file", { timeout: 5_000 }, async () => {
+  const md = "## [0.6.0] - d\n\n- six\x1b\n";
+  for (const [tag, env, want, calls] of [[200, {}, md, 1], [404, {}, md, 2], [500, {}, undefined, 2], [200, { PI_OFFLINE: "1" }, undefined, 0]] as const) {
+    const urls: string[] = [];
+    const get = async (url: string | URL | Request) => {
+      if (String(url).endsWith("/latest")) return Response.json({ version: "0.6.0" });
+      urls.push(String(url));
+      return new Response(md, { status: String(url).includes("/v0.6.0/") ? tag : 200 });
+    };
+    const vars: NodeJS.ProcessEnv = {};
+    const c = latestCheck(get, vars);
+    c.poll(0);
+    await new Promise((r) => setTimeout(r, 10));
+    Object.assign(vars, env); // set after the check, so notes itself must honour it
+    assert.equal(await c.notes("0.6.0"), undefined, "installed already: the bundled file has it");
+    assert.equal(await c.notes("0.5.0"), want?.replace("\x1b", ""));
+    await c.notes("0.5.0");
+    assert.equal(urls.length, calls, `tag ${tag}`); // a success is cached, a failure is asked again next time
+  }
 });

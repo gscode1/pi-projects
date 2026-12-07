@@ -50,6 +50,8 @@ Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the 
 
 Watch a thread live: press Ctrl+Q or type `/pp` in the coordinator chat and pick one (a single open thread opens directly). `/pp thread` and `/pp threads` do the same; `/pp thread t3` opens one by id, and typing `/pp ` lists the open threads' ids with their titles as completions. It shows the running turn (or the last one) as text, tool calls and errors, updated every second; Tab moves to the next open thread and Esc closes it. Nothing reaches the coordinator's conversation. The raw stream is `.pp/threads/<thread>/turns/<n>/out.jsonl`.
 
+See what an upgrade changes: `/pp changelog` lists the releases newer than the running version. When a newer release is available it reads that release's `CHANGELOG.md` from GitHub; with `PI_OFFLINE` or on a failure it shows the installed file and a link.
+
 Read a file a thread wrote: `/pp view` shows the files the open threads changed (committed or not, since `base`) as a folder tree, each file tagged with its threads (`*` = not committed yet; Enter folds a folder or opens a file, and asks which thread's version when several changed it); press `f` in the thread viewer for the shown thread's files only, or give a path (`/pp view docs/plan.md`, relative to the project home). Markdown is rendered as in the chat, other files are plain text; it scrolls like the thread viewer and Esc closes it. Threads on Rex hosts are not listed: their files are on the host.
 
 A project over several repos, or with no code, needs a folder for its home. Give `--repo` the main repo, if any:
