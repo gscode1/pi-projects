@@ -13,7 +13,7 @@ import { isTrustedHome } from "./cli.ts";
 import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, writeJson, type AgentName, type Result, type ThreadRef, type Wake } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
-import { agentLabel, ago, guide, renderState, threadLines } from "./state.ts";
+import { agentLabel, ago, guide, renderState, staleGuide, threadLines } from "./state.ts";
 import { closeThread, newThread, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
 import { runWatch } from "./proc.ts";
 import { hostErrors, launch, pollRemote } from "./rex.ts";
@@ -29,6 +29,28 @@ const PR_RETRY_MS = 10 * 60_000;
 const READ_CHARS = 4000;
 // The package's skills/, beside src/ and dist/. Not in package.json "pi": an installed package's skills reach every pi, worker threads included.
 export const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
+// A running pi keeps the build it loaded, even after an upgrade or /reload, so the installed version is compared at each poll.
+const pkgVersion = (): string => { try { return String((JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: unknown }).version ?? ""); } catch { return ""; } };
+const LOADED = pkgVersion();
+// x.y.z only: a prerelease or malformed version is never newer.
+const newer = (a: string, b: string) => { const [x, y] = [a, b].map((v) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number)); return !!x && !!y && (x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!) > 0; };
+// One status part at most: a restart comes before an upgrade, which would need a restart too.
+export const versionNotice = (loaded: string, onDisk: string, latest = "") =>
+  loaded && onDisk && onDisk !== loaded ? `pi-projects ${onDisk} installed, this session runs ${loaded}: restart pi` : newer(latest, onDisk || loaded) ? `pi-projects ${latest} available: npm i -g @gscode1/pi-projects` : "";
+// The latest release on npm: one anonymous GET at the first poll, then at most once a day per pi process, in memory only.
+// Any failure leaves it unknown and shows nothing; pi's own opt-outs turn it off.
+export function latestCheck(get: typeof fetch = fetch, env = process.env) {
+  let version = "", next = 0;
+  return {
+    version: () => version,
+    poll(now = Date.now()): void {
+      if (now < next || env.PI_OFFLINE || env.PI_SKIP_VERSION_CHECK) return;
+      next = now + 86_400_000;
+      get("https://registry.npmjs.org/@gscode1/pi-projects/latest", { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((j: { version?: unknown }) => void (version = typeof j?.version === "string" ? j.version : "")).catch(() => {});
+    },
+  };
+}
+const latest = latestCheck();
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
 
@@ -56,6 +78,7 @@ export default function (pi: ExtensionAPI): void {
   let compacting = false;
   let watching = false; // the viewer is open: no thread rows below it
   let toolsRegistered = false;
+  let stale = ""; // the installed version once it differs from LOADED; never cleared, the old code stays loaded
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
   const claimErrors = new Map<string, string>(); // report ids claimNew could not build or mark
@@ -121,8 +144,11 @@ export default function (pi: ExtensionAPI): void {
   // unreported wakes, bad turns, unreadable meta.json, poll errors) and is cleared when there are none. No model call.
   const openThreads = (unreadable?: string[]) => listThreads(home!, unreadable).filter((t) => t.meta.state === "open");
   function updateStatus(): void {
-    if (!home || !ctx?.hasUI) return;
-    const parts: string[] = [];
+    if (!home) return;
+    const now = stale || !LOADED ? "" : pkgVersion(); // "" when unreadable: no notice
+    if (now && now !== LOADED) stale = now;
+    if (!ctx?.hasUI) return;
+    const parts = [versionNotice(LOADED, stale || LOADED, latest.version())].filter(Boolean);
     const rows: string[] = [];
     const unreported = retry.failed && retry.count >= MAX_RETRIES ? new Set([...open.values()].map((r) => r.thread ?? "wake")) : new Set<string>();
     const agentArgs = (() => { try { return loadConfig(home!).agentArgs; } catch { return {}; } })();
@@ -174,6 +200,7 @@ export default function (pi: ExtensionAPI): void {
       }
       updateStatus();
       pollPrs();
+      if (!import.meta.url.endsWith(".ts")) latest.poll(); // a source checkout is not an install
       pollRemote(home).catch(() => {}); // a hung host must not hold up local reports
     } catch (err) {
       ctx?.ui.setStatus("pp", `pp: poll error: ${(err as Error).message}`);
@@ -210,7 +237,7 @@ export default function (pi: ExtensionAPI): void {
         base: Type.Optional(Type.String({ description: "Base ref, defaults to pp.json base" })),
         worktree: Type.Optional(Type.Boolean({ description: "false for research threads without a repo; not for agy, opencode or codex (use pi or claude)" })),
         host: Type.Optional(Type.String({ description: "Run on this pp.json hosts entry through Rex; repo is then a path on that host" })),
-      }),
+      }, { additionalProperties: false }),
       async execute(_id, p) {
         needHome();
         const { ref, turn } = await newThread(home!, cfg(), { ...p, agent: p.agent as AgentName });
@@ -227,7 +254,7 @@ export default function (pi: ExtensionAPI): void {
         thread: Type.String(),
         message: Type.String(),
         timeout: Type.Optional(Type.Number({ description: "Minutes; defaults to pp.json timeout" })),
-      }),
+      }, { additionalProperties: false }),
       async execute(_id, p) {
         needHome();
         if (p.timeout !== undefined && !(p.timeout > 0 && p.timeout <= MAX_TIMEOUT)) throw new Error(`timeout must be 1 to ${MAX_TIMEOUT} minutes`);
@@ -242,7 +269,7 @@ export default function (pi: ExtensionAPI): void {
       name: "pp_status",
       label: "Status",
       description: "Open threads with their state, or one thread's turns.",
-      parameters: Type.Object({ thread: Type.Optional(Type.String()) }),
+      parameters: Type.Object({ thread: Type.Optional(Type.String()) }, { additionalProperties: false }),
       async execute(_id, p) {
         needHome();
         // No char budget: the state block's cut points here for the rest.
@@ -261,7 +288,7 @@ export default function (pi: ExtensionAPI): void {
       name: "pp_read",
       label: "Read turn",
       description: "A turn's final message (last 4k characters), or the output tail of a running turn. Defaults to the last turn.",
-      parameters: Type.Object({ thread: Type.String(), turn: Type.Optional(Type.Number()) }),
+      parameters: Type.Object({ thread: Type.String(), turn: Type.Optional(Type.Number()) }, { additionalProperties: false }),
       async execute(_id, p) {
         needHome();
         const ref = thread(p.thread);
@@ -280,7 +307,7 @@ export default function (pi: ExtensionAPI): void {
       name: "pp_stop",
       label: "Stop thread",
       description: "Kill the thread's running turn. Its report follows.",
-      parameters: Type.Object({ thread: Type.String() }),
+      parameters: Type.Object({ thread: Type.String() }, { additionalProperties: false }),
       async execute(_id, p) {
         needHome();
         return done(await stopThread(thread(p.thread)));
@@ -291,7 +318,7 @@ export default function (pi: ExtensionAPI): void {
       name: "pp_thread_close",
       label: "Close thread",
       description: "Mark the thread closed and drop its pending wakes. Its worktree is removed only if clean; the branch is kept.",
-      parameters: Type.Object({ thread: Type.String() }),
+      parameters: Type.Object({ thread: Type.String() }, { additionalProperties: false }),
       async execute(_id, p) {
         needHome();
         const note = await closeThread(thread(p.thread));
@@ -310,7 +337,7 @@ export default function (pi: ExtensionAPI): void {
         note: Type.String(),
         thread: Type.Optional(Type.String()),
         command: Type.Optional(Type.String({ description: "Shell command, run from the project home" })),
-      }),
+      }, { additionalProperties: false }),
       async execute(_id, p) {
         needHome();
         if (p.thread && thread(p.thread).meta.state === "closed") throw new Error(`${p.thread} is closed`);
@@ -535,7 +562,7 @@ export default function (pi: ExtensionAPI): void {
     // which is written for thread agents; .pp/AGENTS.md points to it instead (design §3.1).
     const above = (file: string) => !`${dirname(file)}${sep}`.startsWith(`${home}${sep}`) && `${home}${sep}`.startsWith(`${dirname(file)}${sep}`);
     if (o.contextFiles) o.contextFiles = o.contextFiles.filter((f) => !above(f.path));
-    Object.assign(o.sections, { pp_guide: guide(home), ...renderState(home) });
+    Object.assign(o.sections, { pp_guide: guide(home), ...renderState(home) }, stale ? { pp_stale: staleGuide(stale, LOADED) } : {});
   });
 
   pi.on("agent_before_settle", async (event) => {
