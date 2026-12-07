@@ -49,12 +49,11 @@ test("a thread's model and thinking are stored and reach the agent's argv on eve
   }
 });
 
-test("startTurn with model or thinking switches pi, claude, agy and opencode and resumes the same session", async () => {
+test("startTurn with model or thinking switches pi, claude and opencode and resumes the same session", async () => {
   const { home, cfg } = project(9);
   const cases = [
     { agent: "pi", ok: "pi-ok", resume: "--session-id", want: ["--model", "m2", "--thinking", "high"] },
     { agent: "claude", ok: "claude-ok", resume: "--resume", want: ["--model", "m2", "--effort", "high"] },
-    { agent: "agy", ok: "agy-ok", resume: "--conversation", want: ["--model", "m2", "--effort", "high"] },
     { agent: "opencode", ok: "", resume: "--session", want: ["--model", "m2#high"] },
   ] as const;
   for (const { agent, ok, resume, want } of cases) {
@@ -63,7 +62,7 @@ test("startTurn with model or thinking switches pi, claude, agy and opencode and
     await withEnv({ ...(ok ? { FAKE_FIXTURE: fixture(ok) } : { FAKE_OC: "1" }), FAKE_ARGV: argvLog }, async () => { // opencode: live
       const { ref } = await newThread(home, withArgs, { title: agent, agent, brief: "b", model: "m1", thinking: "low" });
       await result(ref, 1);
-      const sessionId = findThread(home, ref.meta.id)!.meta.sessionId; // agy's arrives with turn 1
+      const sessionId = findThread(home, ref.meta.id)!.meta.sessionId;
       if (agent === "claude") { // claude resumes only a session whose file it finds
         mkdirSync(join(process.env.CLAUDE_CONFIG_DIR!, "projects", "p"), { recursive: true });
         writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, "projects", "p", `${sessionId}.jsonl`), "");
@@ -81,6 +80,31 @@ test("startTurn with model or thinking switches pi, claude, agy and opencode and
       assert.match(claimNew(home).map((r) => r.text).join("\n"), new RegExp(`turn 1 finished \\(${agent} m1/low, [\\s\\S]*turn 2 finished \\(${agent} m2/high, `));
     });
   }
+});
+
+test("startTurn with model or thinking switches agy through ACP config options, not argv, and the switch stays", async () => {
+  const { home, cfg } = project();
+  const argvLog = join(tempDir(), "argv");
+  const withArgs = { ...cfg, agentArgs: { agy: ["--keep", "me"] } };
+  await withEnv({ FAKE_STDIN: "agy", FAKE_ARGV: argvLog }, async () => {
+    const { ref } = await newThread(home, withArgs, { title: "a", agent: "agy", brief: "b", model: "m1", thinking: "low" });
+    await result(ref, 1);
+    startTurn(home, withArgs, findThread(home, ref.meta.id)!, "harder", { model: "m2", thinking: "high" });
+    await result(ref, 2);
+    startTurn(home, withArgs, findThread(home, ref.meta.id)!, "more"); // the switch stays
+    await result(ref, 3);
+    const lines = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as unknown[]);
+    const argv = lines.find((x) => x[0] === "acp") as string[]; // agy's own argv, once per turn
+    assert.deepEqual([argv.includes("--keep"), argv.includes("--model"), argv.includes("--effort")], [true, false, false]);
+    const configs = lines.filter((x) => x[0] === "session/set_config_option").map((x) => {
+      const p = x[1] as { configId: string; value: string };
+      return [p.configId, p.value];
+    });
+    assert.deepEqual(configs, [["model", "m1"], ["thought_level", "low"], ["model", "m2"], ["thought_level", "high"], ["model", "m2"], ["thought_level", "high"]]);
+    const { model, thinking } = findThread(home, ref.meta.id)!.meta;
+    assert.deepEqual([model, thinking], ["m2", "high"]);
+    assert.match(claimNew(home).map((r) => r.text).join("\n"), new RegExp(`turn 1 finished \\(agy m1/low, [\\s\\S]*turn 2 finished \\(agy m2/high, `));
+  });
 });
 
 test("a bad model or thinking switch is refused: no turn, and the thread keeps its own", () => {
