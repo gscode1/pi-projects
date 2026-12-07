@@ -19,7 +19,8 @@ The previous attempt is `gscode1/pi-projects-old`. It is a reference for ideas a
 ## Toolchain
 
 - Pin pi exactly (`@earendil-works/pi-coding-agent` 1.8.0) and any packages it pulls in. Upgrade only on purpose, and rerun the agent smoke runs when you do.
-- The check command is `npm run check` (type-check of `src/` and `test/`, then `node --test`). CI runs it on every pull request, on Linux and macOS. Tests are TypeScript run directly by Node (type stripping); `npm run build` emits `dist/`.
+- The check command is `npm run check` (type-check of `src/` and `test/`, then `node --test`). Tests are TypeScript run directly by Node (type stripping); `npm run build` emits `dist/`.
+- CI (`.github/workflows/ci.yml`) runs on every pull request. A `changes` job diffs the PR against its base. If any file outside `docs/`, `.pp/` and `*.md` changed (source, tests, package files, scripts, the workflows), the `test` matrix runs `npm ci`, `npm run check` and `scripts/smoke-pack.sh` (which builds) on Linux and macOS. A doc-only PR skips the matrix and does not wait for a macOS runner. The `check` job always reports and passes when `test` passed or was skipped, so it is the one check name to require or watch. A new push cancels the PR's running checks.
 - Tests use a fake agent script, temp dirs and no real clock dependency for deadlines. They must not depend on run order, fixed ports or paths outside a temp dir. Every test has a timeout.
 - Never run tests against a real project home or against `~/.pi/agent`.
 

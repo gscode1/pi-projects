@@ -3,8 +3,32 @@ on:
   pull_request:
 permissions:
   contents: read
+# A new push to a PR supersedes its running checks.
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
-  check:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # The checkout is the PR merged into its base, so HEAD^1..HEAD is the whole PR.
+      # Anything outside docs/, .pp/ and *.md counts as code, the workflow included.
+      - id: diff
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -Ev '^(docs/|\.pp/)|\.md$' | grep -q .; then
+            echo code=true >> "$GITHUB_OUTPUT"
+          else
+            echo code=false >> "$GITHUB_OUTPUT"
+          fi
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -18,5 +42,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: npm run build
+      # npm pack runs prepack, which builds dist/, so there is no separate build step.
       - run: scripts/smoke-pack.sh
+  # One check name that is always present: passes when the tests pass or were skipped.
+  check:
+    needs: [changes, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          test "${{ needs.changes.result }}" = success
+          case "${{ needs.test.result }}" in success|skipped) ;; *) exit 1 ;; esac
