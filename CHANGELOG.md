@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.4.0]
+
+- A running coordinator pauses (pp tools refuse, no polling) when `pp.json` changes after it was trusted; the coordinator is told never to trust it itself.
+- `pi-projects init` refuses a base that is not a plain branch or ref name.
+- A thread keeps its own base (`meta.json`), used by `/pp view` and a host relaunch.
+- Every finished turn is reported, even when a `result.json` or marker is bad; an empty or malformed `result.json` is reported as failed.
+- A pi answer that was aborted or cut off at the token limit is a failed turn; claude error results carry their reasons.
+- A stop or deadline is reported as the turn's cause, not the agent's kill error.
+- The brief is sent again when no earlier turn started the agent; `setup` runs in a subshell, so a `cd` cannot move the agent.
+- A report dropped from pi's queue (Esc) is resent.
+- `pp_status` lists every open thread; a command wake says "has not reported" only when it fires before the command ends; a command wake is limited to 24 days.
+- Remote hosts: a turn gets the lost verdict after its host leaves `pp.json`; `pp_stop` settles a turn the host never received.
+- Fixes: trust list only in a real `.git` dir, main checkout found in submodules and separate-git-dir repos, viewer no longer crashes on an unreadable file, PR polling stops only when `gh` is missing.
+- Many more tests; flaky tests made deterministic. Size budget raised.
+
 ## [0.3.2]
 
 - Claude Code threads may use Read, Grep and Glob outside their working directory.
