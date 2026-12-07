@@ -147,7 +147,7 @@ export default function (pi: ExtensionAPI): void {
     if (unreported.has("wake")) parts.push("wake unreported");
     if (unreadable.length) parts.push(`unreadable: ${unreadable.join(", ")}`);
     if (claimErrors.size) parts.push(`report error: ${[...claimErrors].map(([id, e]) => `${id}: ${e}`).join("; ")}`);
-    for (const [h, e] of hostErrors) parts.push(`host ${h}: ${e}`);
+    for (const [h, e] of hostErrors) parts.push(`host ${h}: ${e.slice(0, 300)}`);
     if (sweepErrors.size) parts.push(`bad turn: ${[...sweepErrors].map(([d, e]) => `${basename(d)} of ${basename(dirname(dirname(d)))}: ${e}`).join("; ")}`);
     // Status text is flattened to one line by pi, so thread rows go in a widget below the editor.
     ctx.ui.setWidget("pp", rows.length && !watching ? [...rows.slice(0, MAX_ROWS), ...(rows.length > MAX_ROWS ? [`+${rows.length - MAX_ROWS} more`] : [])] : undefined, { placement: "belowEditor" });
