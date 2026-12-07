@@ -274,6 +274,7 @@ Review must-fixes (M1-M8, t179 §3) and gaps (A1-A6, t182 §A). Line numbers at 
 
 Phase 1 total, items 1-9, 11-19 (agy's ACP client is phase 3, §7.1): about **120 source / 125 test** lines.
 Items 22-26 (potok, §8; line numbers at 83cc9b0) are independent of the phases: about **14 source / 33 test** lines.
+22 and 23 are done (#328, 2026-12-07) and 25 needs no change; item 24's test and item 26 are open.
 
 ## 6. Tests
 
@@ -419,24 +420,27 @@ before the extraction, §8 moves to design.md first.
 potok's own SIGHUP and EPIPE work is still on its branch `31-agent-fixes`, not on its `main`
 (2026-12-07): do not assume it is upstream.
 
-- **Pid reuse on kill: real gap, narrow.** `isSameProcess` trusts the pid alone when no start was
-  recorded, and also when `ps` fails now. A recorded start that differs is already caught. Two kill
-  paths rely on it: `stopThread` and `sweepLost`'s deadline kill of an orphaned agent (item 22). The
-  other `killTree` calls (pp-run's deadline, `runWatch`) target their own child.
-- **pi's unknown-session warning: real gap.** pi 1.8.0 prints
+- **Pid reuse on kill: fixed in #328 (2026-12-07).** Both kill paths, `stopThread` and `sweepLost`'s
+  deadline kill of an orphaned agent, now need a recorded, matching start time (`isProvenProcess`,
+  item 22). Before, they relied on `isSameProcess`, which trusts the pid alone when no start was
+  recorded or `ps` fails; it still does, for "still running?". The other `killTree` calls (pp-run's
+  deadline, `runWatch`) target their own child.
+- **pi's unknown-session warning: fixed in #328 (2026-12-07).** pi 1.8.0 prints
   `Warning: No project session found with id '<id>'; creating a new session with that id.` on stderr
-  and runs on. pp-run sends stderr to `out.jsonl`, but nothing reads the line, so a resumed turn that
-  lost its context reports success. It is printed on **every first turn** too, so only a resumed turn
-  fails (item 23). claude and opencode have a similar hole by construction (their argv creates a
-  missing session: `claudeSessionExists`, `--session`); item 23 does not cover them.
-- **SIGHUP: already prevented.** `spawnWrapper` spawns `detached: true`, which is `setsid`: the
-  wrapper has its own session and no controlling terminal, and the agent is detached again. A closed
-  pane sends neither a SIGHUP. potok needs the handler because it runs in its caller's session. An
-  explicit `kill -HUP` of the wrapper is an ordinary lost turn (item 24).
-- **stdout EPIPE: no gap today.** No source file calls `process.stdout.write`; the wrapper's and the
-  agent's stdout are files; the CLI prints with `console.log`, which ignores a closed pipe. The rule
-  for the shared module: it writes nothing to stdout, and a caller that does must not let EPIPE
-  replace its last stderr line (item 25). Item 2 is a different EPIPE (agent stdin).
+  and runs on, also on **every first turn**. So it is an error only on a follow-up turn
+  (`Parsed.newSession` with `RunSpec.resume`, item 23). claude and opencode have a similar hole by
+  construction (their argv creates a missing session: `claudeSessionExists`, `--session`); item 23
+  does not cover them.
+- **SIGHUP: verified, not a gap (2026-12-07); no handler.** `spawnWrapper` spawns `detached: true`,
+  which is `setsid`: the wrapper has its own session and no controlling terminal, and the agent is
+  detached again. A closed pane sends neither a SIGHUP. potok needs the handler because it runs in its
+  caller's session. An explicit `kill -HUP` of the wrapper is an ordinary lost turn. Item 24's test is
+  still open.
+- **stdout EPIPE: verified, not a gap (2026-12-07); no pipe writer to handle.** No source file calls
+  `process.stdout.write`; the wrapper's and the agent's stdout are files; the CLI prints with
+  `console.log`, which ignores a closed pipe. The rule for the shared module: it writes nothing to
+  stdout, and a caller that does must not let EPIPE replace its last stderr line (item 25). Item 2 is
+  a different EPIPE (agent stdin).
 
 ### 8.3 Facts potok verified (2026-12-07): reuse, do not re-spike
 
