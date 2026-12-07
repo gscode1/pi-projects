@@ -78,6 +78,7 @@ export interface Wake {
   at: string; // ISO time
   note: string;
   thread?: string;
+  command?: string; // set while a pp_wake command has not reported
 }
 
 // A larger value overflows the deadline to Infinity, which run.json stores as null.
