@@ -48,11 +48,19 @@ Then tell the coordinator what you want, for example "add a --verbose flag and o
 
 Edit `.pp/AGENTS.md` first: it holds your instructions for this project and the coordinator reads it at every start. `.pp` is a plain folder in your repo. Commit it: git picks up only your rules and config (`AGENTS.md`, `SYSTEM.md`, `pp.json`, `.pi/settings.json`). The coordinator's notes (`NOW.md`, `MEMORY.md`, `memory/`) and the threads stay on your machine; `.pp/.gitignore` says how to commit memory too, or put a single `*` in it to keep the whole folder private. Local files have no backup: never run `git clean -x` in the main checkout without `-e .pp`, and add `.pp` to `.dockerignore`. On a fresh clone, or after `pp.json` changes, `pi-projects chat` asks you to trust the home first, because `pp.json` can run a setup command. Read `pp.json`, then run `pi-projects trust`.
 
-Watch a thread live: press Ctrl+Q or type `/pp` in the coordinator chat and pick one (a single open thread opens directly). `/pp thread` and `/pp threads` do the same; `/pp thread t3` opens one by id, and typing `/pp ` lists the open threads' ids with their titles as completions. It shows the running turn (or the last one) as text, tool calls and errors, updated every second; Tab moves to the next open thread and Esc closes it. Nothing reaches the coordinator's conversation. The raw stream is `.pp/threads/<thread>/turns/<n>/out.jsonl`.
+In the coordinator chat, `/pp` shows what the threads do, read-only and without a model call; nothing reaches the coordinator's conversation:
 
-See what an upgrade changes: `/pp changelog` lists the releases newer than the running version. When a newer release is available it reads that release's `CHANGELOG.md` from GitHub; with `PI_OFFLINE` or on a failure it shows the installed file and a link.
+| Command | What it shows |
+|---|---|
+| `/pp` or Ctrl+Q | Pick an open thread (one opens directly) and watch its running or last turn: text, tool calls and errors, updated every second |
+| `/pp t3` | That thread, open or closed |
+| `/pp status` | Every open thread with agent, state and next step, wakes, running turns against `cap`, running and installed versions |
+| `/pp view` | The files open threads changed since `base`, as a folder tree tagged by thread (`*` = not committed yet); Enter opens one |
+| `/pp view <path>` or `/pp view t3` | A file, looked up in the project home and then in the repo (`/pp view NOW.md`, `/pp view README.md`); or that thread's changed files |
+| `/pp changelog` | The releases newer than the running version; when a newer one is available, read from GitHub, else from the installed `CHANGELOG.md` |
+| `/pp help` | The commands and viewer keys |
 
-Read a file a thread wrote: `/pp view` shows the files the open threads changed (committed or not, since `base`) as a folder tree, each file tagged with its threads (`*` = not committed yet; Enter folds a folder or opens a file, and asks which thread's version when several changed it); press `f` in the thread viewer for the shown thread's files only, or give a path (`/pp view docs/plan.md`, relative to the project home). Markdown is rendered as in the chat, other files are plain text; it scrolls like the thread viewer and Esc closes it. Threads on Rex hosts are not listed: their files are on the host.
+In the viewer: Up/Down and PgUp/PgDn scroll, g/G (or Home/End) jump to the top or end, `[` and `]` step to the previous or next turn, `b` shows the thread's brief, `f` its changed files, Tab the next open thread, Esc closes. Markdown is rendered as in the chat. Typing `/pp ` completes thread ids, the home's notes and changed files. Threads on Rex hosts have no file tree here: their files are on the host. The raw stream is `.pp/threads/<thread>/turns/<n>/out.jsonl`.
 
 A project over several repos, or with no code, needs a folder for its home. Give `--repo` the main repo, if any:
 
