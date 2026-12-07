@@ -65,6 +65,6 @@ Steps:
 12. **pp.json:** show the operator the diff, then add `"hosts": { "<label>": { "repo": "<path>", "home": "<path on the persistent volume>" } }`.
     - `home` is optional (default `~/.pp-remote/<repo name>`), and `~` is fine.
     - pp.json is tracked, so the operator commits it.
-    - The next `pi-projects chat` asks once to trust the changed pp.json, and prints the command for it.
+    - Once pp.json changes, the running coordinator's pp tools refuse and polling pauses until the operator runs `pi-projects trust`. Never run it yourself.
 13. **Smoke test:** `pp_thread_new` with `host: "<label>"`, an agent that passed step 10 and the brief "Print hostname and `git remote -v`. Change nothing. Done means: both printed." Check that the report shows the host, then `pp_thread_close`.
 14. **Memory:** add one line to MEMORY.md: the host label, its agents, the repo path, and anything unusual (container, proxy). No secrets.
