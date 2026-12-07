@@ -46,6 +46,8 @@ export interface RunSpec {
   graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
   setup?: string; // the project setup command, run before the agent until it has succeeded once (thread dir `setup-done`)
   resume?: boolean; // an earlier turn started the agent, so its session should exist
+  live?: boolean; // prompt.md and inbox/ messages go to the agent's stdin (docs/midturn-pp-send.md)
+  idleMs?: number; // from closing stdin after the agent settled to the kill; tests shorten it
 }
 
 // Written next to out.jsonl once the agent is running.
@@ -67,6 +69,7 @@ export interface Result {
   usage: Usage | null;
   startedAt: string;
   endedAt: string;
+  unread?: string[]; // messages queued during the turn that the agent was not seen to read (first 200 chars each)
 }
 
 export interface Wake {
@@ -98,7 +101,12 @@ export const paths = {
   pid: (turnDir: string) => join(turnDir, "pid"),
   out: (turnDir: string) => join(turnDir, "out.jsonl"),
   result: (turnDir: string) => join(turnDir, "result.json"),
+  inbox: (turnDir: string) => join(turnDir, "inbox"), // <name>.txt queued, .sent written to stdin, .read seen read
+  inboxClosed: (turnDir: string) => join(turnDir, "inbox.closed"),
 };
+
+// Starts every message handed to a running turn, so its echo can be told from the prompt's.
+export const MIDTURN = "The coordinator adds, during your turn:\n";
 
 export function isHome(dir: string): boolean {
   return existsSync(paths.config(dir));

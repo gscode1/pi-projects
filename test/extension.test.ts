@@ -262,6 +262,24 @@ test("pp_wake rejects a closed thread and a command at over 24 days; pp_read a m
   await pi.emit("session_shutdown", {}, home);
 });
 
+test("pp_send to a running live turn queues into its inbox, refuses a timeout, and answers 'ending' once it closed", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  trust(home);
+  const dir = paths.turn(`${paths.threads(home)}/t1-a`, 1);
+  mkdirSync(paths.inbox(dir), { recursive: true }); // no pid file yet: running for the start grace
+  writeJson(paths.meta(`${paths.threads(home)}/t1-a`), { id: "t1", title: "a", agent: "claude", sessionId: "s", state: "open", created: "" });
+  writeJson(paths.run(dir), { agent: "claude", argv: [], cwd: dir, sessionId: "s", deadline: Date.now() + 60_000, live: true });
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  assert.equal(await pi.call("pp_send", { thread: "t1", message: "also X" }), "t1 turn 1 is running; message queued, read before its next step. Its report says if it was not read.");
+  assert.match(readdirSync(paths.inbox(dir))[0]!, /^\d{13}-\d+-\d{4}\.txt$/);
+  await assert.rejects(pi.call("pp_send", { thread: "t1", message: "x", timeout: 5 }), /keeps its deadline/);
+  rmSync(paths.inbox(dir), { recursive: true });
+  assert.match(await pi.call("pp_send", { thread: "t1", message: "x" }), /^t1 turn 1 is ending; not delivered\. .*background task/);
+  await pi.emit("session_shutdown", {}, home);
+});
+
 test("parseAt takes relative times and ISO dates only", () => {
   const now = Date.UTC(2026, 0, 1);
   assert.equal(parseAt("30m", now).getTime(), now + 30 * 60_000);

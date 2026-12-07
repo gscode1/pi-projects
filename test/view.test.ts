@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { changeTree, viewLines } from "../src/view.ts";
+import { MIDTURN } from "../src/home.ts";
 
 const jsonl = (...events: unknown[]) => events.map((e) => JSON.stringify(e)).join("\n") + "\n";
 
@@ -70,4 +71,9 @@ test("changeTree: folders first and sorted, one row per path with every thread's
 test("a line that is just null, a number or a string is skipped, not a crash", { timeout: 5000 }, () => {
   const out = "null\n42\n\"x\"\n" + jsonl({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } });
   assert.deepEqual(viewLines("pi", out), ["ok"]);
+});
+
+test("a message handed to a running claude turn shows as the coordinator's; its own prompt and tool results do not", () => {
+  const user = (content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content } });
+  assert.deepEqual(viewLines("claude", [user("brief"), user(`${MIDTURN}use X`), user([{ type: "tool_result", content: "ok" }])].join("\n")), ["› coordinator: use X"]);
 });

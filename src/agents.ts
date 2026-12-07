@@ -30,11 +30,23 @@ export interface ArgvOptions {
   thinking?: Thinking;
   extra: string[];
   noContext?: boolean; // research threads: keep the project home's AGENTS.md and CLAUDE.md out of the agent
+  live?: boolean; // the prompt and later messages go over stdin (`live` below), not in argv
+}
+
+type Json = Record<string, unknown>;
+
+// Live-only (docs/midturn-pp-send.md §3): the stdin protocol of an agent that takes messages during a run.
+// The caller keeps the running state; these are pure.
+interface Live {
+  line(text: string): string; // one JSON line for stdin, without the newline
+  read(e: Json): string | null; // the text of a user message the agent echoes as taken
+  settled(e: Json): boolean; // the agent is idle until the next line
 }
 
 interface Adapter {
   argv(o: ArgvOptions): string[];
   parse(out: string): Parsed;
+  live?: Live;
 }
 
 // from pi-tick agents/pi.mjs and claude.mjs: a leading `-`, `@` or `/` makes
@@ -42,8 +54,6 @@ interface Adapter {
 function protect(prompt: string): string {
   return /^[-@/]/.test(prompt) ? ` ${prompt}` : prompt;
 }
-
-type Json = Record<string, unknown>;
 
 function events(out: string): Json[] {
   const list: Json[] = [];
@@ -77,7 +87,8 @@ export const agents: Record<AgentName, Adapter> = {
   pi: {
     // pi creates the session with this id if it is missing, per cwd.
     argv: (o) => [
-      "pi", "-p", "--mode", "json", "--no-extensions", // built-in MCP is an extension too
+      // rpc: no pp extension is loaded either, so no extension_ui_request waits for an answer.
+      "pi", ...(o.live ? ["--mode", "rpc"] : ["-p", "--mode", "json"]), "--no-extensions", // built-in MCP is an extension too
       ...(o.noContext ? ["--no-context-files"] : []),
       // Unattended: a trusted repo's .pi/settings.json can run shell (npmCommand, shellCommandPrefix).
       "--no-approve",
@@ -86,7 +97,7 @@ export const agents: Record<AgentName, Adapter> = {
       // After extra: both CLIs take the last --model/--thinking, so the thread wins over agentArgs.
       ...(o.model ? ["--model", o.model] : []),
       ...(o.thinking ? ["--thinking", o.thinking] : []),
-      protect(o.prompt),
+      ...(o.live ? [] : [protect(o.prompt)]),
     ],
     // The last assistant message is the answer; pi exits 0 on a model error.
     parse: (out) => {
@@ -96,6 +107,8 @@ export const agents: Record<AgentName, Adapter> = {
       const usage: Usage = { input: 0, output: 0, cost: 0 };
       for (const e of events(out)) {
         if (e.type === "agent_end") completed = true;
+        // A refused rpc prompt (no model, no login) never reaches agent_end (rpc-mode.js:333).
+        if (e.type === "response" && e.command === "prompt" && e.success === false) [completed, error] = [true, String(e.error ?? "prompt refused")];
         const m = e.message as Json | undefined;
         if (e.type !== "message_end" || m?.role !== "assistant") continue;
         const u = (m.usage ?? {}) as Json;
@@ -113,6 +126,17 @@ export const agents: Record<AgentName, Adapter> = {
       const newSession = /^[^{\n]*Warning: No project session found with id /m.test(out);
       return { final, error, usage, completed, newSession };
     },
+    // steer: a plain prompt while pi works is refused, and steer alone is lost once it settled (t175).
+    // pi reads it after the current tool batch, also after a final answer (agent-loop.js:191).
+    live: {
+      line: (text) => JSON.stringify({ type: "prompt", message: text, streamingBehavior: "steer" }),
+      read: (e) => {
+        const m = (e.message ?? {}) as Json;
+        if (e.type !== "message_end" || m.role !== "user") return null;
+        return typeof m.content === "string" ? m.content : ((Array.isArray(m.content) ? m.content : []) as Json[]).filter((c) => c.type === "text").map((c) => String(c.text)).join("");
+      },
+      settled: (e) => e.type === "agent_settled" || (e.type === "response" && e.command === "prompt" && e.success === false),
+    },
   },
   claude: {
     // claude has no flag for this; the env var is set by `env` because agentEnv strips CLAUDE_CODE_*.
@@ -129,7 +153,7 @@ export const agents: Record<AgentName, Adapter> = {
       ...(o.model ? ["--model", o.model] : []),
       ...(o.thinking ? ["--effort", o.thinking] : []),
       ...(claudeSessionExists(o.sessionId) ? ["--resume", o.sessionId] : ["--session-id", o.sessionId]),
-      "--", protect(o.prompt),
+      ...(o.live ? ["--input-format", "stream-json", "--replay-user-messages"] : ["--", protect(o.prompt)]),
     ],
     // A background task adds a later `result` line; the last one can be a short
     // follow-up, so all result texts are kept. `is_error` decides, not `subtype`.
@@ -152,6 +176,12 @@ export const agents: Record<AgentName, Adapter> = {
       if (denied.length) texts.push(`(permission denied: ${[...new Set(denied)].join(", ")})`);
       const final = texts.join("\n\n");
       return { final, error: errors.length ? errors.join("; ") : null, usage: results.length ? usage : null, completed: results.length > 0 };
+    },
+    // Read after the current tool result; a line after `result` starts another model turn (t177, t182).
+    live: {
+      line: (text) => JSON.stringify({ type: "user", message: { role: "user", content: text } }),
+      read: (e) => (e.type === "user" && typeof (e.message as Json | undefined)?.content === "string" ? String((e.message as Json).content) : null),
+      settled: (e) => e.type === "result",
     },
   },
   agy: {

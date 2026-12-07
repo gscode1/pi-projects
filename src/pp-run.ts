@@ -2,11 +2,11 @@
 // `node pp-run.js <turnDir>`; runs the agent from run.json in its own process
 // group, enforces the deadline and writes exactly one result.json.
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents, type Parsed } from "./agents.ts";
-import { paths, readJson, writeJson, writeOnce, type Result, type RunSpec, type ThreadMeta } from "./home.ts";
+import { MIDTURN, paths, readJson, writeJson, writeOnce, type Result, type RunSpec, type ThreadMeta } from "./home.ts";
 import { killTree, processStart, agentEnv } from "./proc.ts";
 
 // Per thread, not per turn: a later turn reruns setup until it has worked once.
@@ -33,8 +33,25 @@ function plainTail(out: string): string {
   return lines.length ? `: ${lines.slice(-5).join(" | ").slice(-600)}` : "";
 }
 
+// Closed first, so a later pp_send is told the turn is ending instead of queueing a message nobody reads.
+// Everything not seen read is unread, a message written to stdin (.sent) included.
+function unreadMessages(turnDir: string): string[] {
+  try {
+    renameSync(paths.inbox(turnDir), paths.inboxClosed(turnDir));
+  } catch {
+    // ENOENT: already closed, or a turn without an inbox
+  }
+  const dir = [paths.inboxClosed(turnDir), paths.inbox(turnDir)].find((d) => existsSync(d));
+  try {
+    return dir ? readdirSync(dir).filter((f) => !f.endsWith(".read")).sort().map((f) => readFileSync(join(dir, f), "utf8").slice(0, 200)) : [];
+  } catch (err) {
+    return [`(${dir} could not be read: ${(err as Error).message})`]; // named, not dropped
+  }
+}
+
 // Also used by the poller for a lost turn; whoever writes first wins.
 export function finish(turnDir: string, spec: RunSpec, startedAt: string, partial: Partial<Result>): void {
+  const unread = unreadMessages(turnDir);
   let out = "";
   try {
     out = readFileSync(paths.out(turnDir), "utf8");
@@ -75,6 +92,7 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
     usage: parsed.usage,
     startedAt,
     endedAt: new Date().toISOString(),
+    ...(unread.length ? { unread } : {}),
   } satisfies Result);
 }
 
@@ -90,28 +108,99 @@ export async function runTurn(turnDir: string): Promise<void> {
   // The setup command runs in the same process, which then becomes the agent,
   // so the deadline and the tree kill cover it too. A subshell, so a `cd` or export in setup can't move the agent
   // away from the cwd later turns (and the agent's session lookup) use.
-  const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n(\n${spec.setup}\n)\n: > "$0"\nexec "$@"`, setupDone(turnDir), ...spec.argv] : spec.argv;
+  // Its stdin is /dev/null: a `read` in setup would take the live prompt (t182).
+  const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n(\n${spec.setup}\n) </dev/null\n: > "$0"\nexec "$@"`, setupDone(turnDir), ...spec.argv] : spec.argv;
   // caffeinate -i keeps the spawned pid for the agent and keeps the laptop awake.
   const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...cmd] : cmd;
   const env = agentEnv();
   // Drops the operator's opencode plugins and MCP servers. Made here, not in argv: argv is built on the
   // coordinator, but this runs on the host, and /var/empty exists only on macOS.
   if (spec.agent === "opencode") mkdirSync((env.OPENCODE_CONFIG_DIR = join(dirname(dirname(turnDir)), "opencode-config")), { recursive: true });
+  const live = spec.live ? agents[spec.agent].live : undefined;
   let child;
   try {
-    child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: ["ignore", out, out], env });
+    const prompt = live ? readFileSync(paths.prompt(turnDir), "utf8") : "";
+    child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: [live ? "pipe" : "ignore", out, out], env });
+    child.stdin?.on("error", () => {}); // EPIPE once the agent closed stdin; unhandled it would end the wrapper
+    if (live) child.stdin!.write(`${live.line(prompt)}\n`);
   } catch (err) { // e.g. E2BIG for a huge prompt; uncaught, the turn would show as lost on every retry
     return finish(turnDir, spec, startedAt, { error: `could not start ${spec.argv[0]}: ${(err as Error).message}` });
   }
   const agentPid = child.pid;
   writeJson(paths.pid(turnDir), { wrapper: process.pid, wrapperStart: processStart(process.pid), agent: agentPid, agentStart: agentPid ? processStart(agentPid) : null });
 
+  // A live turn's pp-run is the agent's one protocol client (docs/midturn-pp-send.md §2): it tails out.jsonl
+  // for receipts and settles, and hands queued inbox files to stdin. stdout never passes through it.
+  let offset = 0;
+  let inbox = paths.inbox(turnDir);
+  const deliveries: string[][] = []; // file names without extension, per stdin line
+  let receipts = 0;
+  let settles = 0; // since the last line written or read
+  let idleSince = 0; // stdin ended after a settle
+  let heard = Date.now(); // the agent's last output
+  const idleMs = spec.idleMs ?? 60_000;
+  const step = (deliver: boolean) => {
+    const fd = openSync(paths.out(turnDir), "r");
+    let buf: Buffer;
+    try {
+      buf = Buffer.alloc(Math.max(0, fstatSync(fd).size - offset));
+      readSync(fd, buf, 0, buf.length, offset);
+    } finally {
+      closeSync(fd);
+    }
+    const end = buf.lastIndexOf(10) + 1; // a partial last line waits for the next tick
+    offset += end;
+    if (end) heard = Date.now();
+    for (const line of buf.subarray(0, end).toString("utf8").split("\n")) {
+      let e: Record<string, unknown>;
+      try {
+        e = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        continue; // stderr or a cut line
+      }
+      if (!e || typeof e !== "object") continue;
+      // Receipts come in delivery order, so the k-th confirms the k-th line. The agent works on it now, so an
+      // earlier settle no longer counts: EOF would abort pi mid-step.
+      if (live!.read(e)?.startsWith(MIDTURN)) {
+        // Quietly: the offset already moved past this line, so a throw would also lose the settles after it.
+        for (const f of deliveries[receipts++] ?? []) try { renameSync(join(inbox, `${f}.sent`), join(inbox, `${f}.read`)); } catch {}
+        settles = 0;
+      }
+      if (live!.settled(e)) settles++;
+    }
+    if (!deliver || idleSince) return;
+    const queued = readdirSync(inbox).filter((f) => f.endsWith(".txt")).sort();
+    if (queued.length) {
+      const text = MIDTURN + queued.map((f) => readFileSync(join(inbox, f), "utf8")).join("\n\n");
+      for (const f of queued) renameSync(join(inbox, f), join(inbox, f.replace(/\.txt$/, ".sent"))); // before the write: a failed one is unread, never sent twice
+      deliveries.push(queued.map((f) => f.slice(0, -4)));
+      settles = 0;
+      child.stdin!.write(`${live!.line(text)}\n`);
+      return;
+    }
+    // A line still unread at a settle may have crossed it: one more settle decides, or a quiet agent
+    // (the settle seen was that line's own, and its echo was missed).
+    if (!settles || (receipts < deliveries.length && settles < 2 && Date.now() < heard + idleMs)) return;
+    renameSync(inbox, paths.inboxClosed(turnDir));
+    inbox = paths.inboxClosed(turnDir);
+    idleSince = Date.now();
+    child.stdin!.end(); // pi and claude exit on EOF
+  };
+
   await new Promise<void>((resolve) => {
+    let killed = false;
     let timedOut = false;
     // Checked against the wall clock, so laptop sleep can't stretch the deadline.
     const timer = setInterval(() => {
-      if (timedOut || Date.now() < spec.deadline || !agentPid) return;
-      timedOut = true;
+      try {
+        if (live) step(true);
+      } catch {
+        // a broken tick leaves its messages unread and the turn running; the deadline below still holds
+      }
+      const idle = idleSince > 0 && Date.now() >= idleSince + idleMs;
+      if (killed || !agentPid || (Date.now() < spec.deadline && !idle)) return;
+      killed = true;
+      timedOut = !idleSince; // after a settle the parsed answer stands
       void killTree(agentPid, spec.graceMs);
     }, 250);
     child.on("error", (err) => {
@@ -121,6 +210,9 @@ export async function runTurn(turnDir: string): Promise<void> {
     });
     child.on("exit", (code, signal) => {
       clearInterval(timer);
+      try {
+        if (live) step(false); // receipts printed after the last tick
+      } catch {}
       finish(turnDir, spec, startedAt, { exit: code, signal, timedOut });
       resolve();
     });

@@ -3,7 +3,7 @@
 // synchronous, so parallel tool calls cannot interleave there.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { agents, newSessionId } from "./agents.ts";
 import {
@@ -96,8 +96,10 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   const outs = listTurns(ref.dir).map((t) => paths.out(paths.turn(ref.dir, t)));
   const started = outs.some((f) => existsSync(f) && /^\{/m.test(readFileSync(f, "utf8")));
   if (n > 1) message = started ? `${message}\n\n${REPORT_REMINDER}` : `${briefPrompt(meta, readFileSync(paths.brief(ref.dir), "utf8"))}\n\nThe coordinator adds:\n${message}`;
-  // Linux refuses a single argument over 128 KiB (E2BIG); the prompt is one.
-  if (Buffer.byteLength(message) > 120_000) throw new Error(`the message is ${Buffer.byteLength(message)} bytes with the brief and reminder, over the limit of 120000; put long text in a file and give its path`);
+  // A host's pp-run may be older, and Rex has no inbox route yet, so host turns stay in print mode.
+  const live = !meta.host && !!agents[meta.agent].live;
+  // Linux refuses a single argument over 128 KiB (E2BIG); in print mode the prompt is one.
+  if (!live && Buffer.byteLength(message) > 120_000) throw new Error(`the message is ${Buffer.byteLength(message)} bytes with the brief and reminder, over the limit of 120000; put long text in a file and give its path`);
   const dir = paths.turn(ref.dir, n);
   ensureDir(paths.turns(ref.dir));
   mkdirSync(dir); // atomic: the one-turn lock
@@ -105,13 +107,15 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
     writeFileSync(paths.prompt(dir), message);
     const spec: RunSpec = {
       agent: meta.agent,
-      argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree }),
+      argv: agents[meta.agent].argv({ sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree, live }),
       cwd: meta.worktree ?? ref.dir,
       sessionId: meta.sessionId,
       deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
       ...(started ? { resume: true } : {}),
       ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
+      ...(live ? { live } : {}),
     };
+    if (live) mkdirSync(paths.inbox(dir));
     writeJson(paths.run(dir), spec);
     if (!meta.host) spawnWrapper(dir); // a remote turn is launched by the caller (rex.ts launch), which is async
   } catch (err) {
@@ -119,6 +123,34 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
     throw err;
   }
   return n;
+}
+
+let queued = 0;
+
+// pp_send to a running turn (docs/midturn-pp-send.md §4): the message goes to the turn's inbox, and its
+// pp-run hands it to the agent. Refusals throw; "ending" is an answer, as the next turn can take it.
+export function queueMessage(ref: ThreadRef, turn: number, message: string, timeout?: number): string {
+  const { meta } = ref;
+  const dir = paths.turn(ref.dir, turn);
+  const refuse = (why: string) => new Error(`${meta.id} already has a running turn (${turn}); ${why}. Wait for its report, or pp_stop it and pp_send after.`);
+  if (meta.host) throw refuse(`it runs on Rex host ${meta.host}`);
+  if (meta.agent === "codex") throw refuse("codex exec has no input channel");
+  if (!readJson<RunSpec>(paths.run(dir))?.live) throw refuse("this turn started without a message channel");
+  if (timeout !== undefined) throw new Error("timeout only applies to a new turn; the running turn keeps its deadline");
+  if (message.includes("\0")) throw new Error("the message contains a NUL byte; remove it");
+  // Names sort in queue order; only pp-run renames a file once it is in the inbox.
+  const name = `${String(Date.now()).padStart(13, "0")}-${process.pid}-${String(++queued % 10_000).padStart(4, "0")}.txt`;
+  const tmp = join(dir, `.${name}.tmp`);
+  writeFileSync(tmp, message);
+  try {
+    renameSync(tmp, join(paths.inbox(dir), name));
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    // The inbox is inbox.closed: the agent settled and its stdin is closed.
+    return `${meta.id} turn ${turn} is ending; not delivered. pp_send it again after its report.${meta.agent === "claude" ? " A background task may still be running." : ""}`;
+  }
+  return `${meta.id} turn ${turn} is running; message queued, read before its next step. Its report says if it was not read.`;
 }
 
 export interface NewThread {

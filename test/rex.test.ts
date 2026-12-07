@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFile
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, paths, readJson, writeJson, type Config, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
-import { closeThread, newThread, startTurn, stopThread, threadStatus } from "../src/threads.ts";
+import { closeThread, newThread, queueMessage, startTurn, stopThread, threadStatus } from "../src/threads.ts";
 import { hostErrors, launch, pollRemote, rexTimeout } from "../src/rex.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
@@ -41,6 +41,9 @@ test("a host thread: worktree on the host, results pulled, claude resumed there,
   assert.equal(ref.meta.worktree, "~/worktrees/code-t1-r");
   assert.ok(existsSync(join(host, "worktrees", "code-t1-r", ".git")));
   assert.equal(threadStatus(ref).state, "running");
+  const spec = readJson<RunSpec>(paths.run(paths.turn(ref.dir, 1)))!; // a host's pp-run may predate live turns
+  assert.deepEqual([spec.live, spec.argv.at(-2), existsSync(paths.inbox(paths.turn(ref.dir, 1)))], [undefined, "--", false]);
+  assert.throws(() => queueMessage(ref, 1, "x"), /running turn \(1\); it runs on Rex host h1\./);
   assert.equal((await pulled(home, ref)).final, "HERON-4");
   mkdirSync(join(host, ".claude", "projects", "p"), { recursive: true });
   writeFileSync(join(host, ".claude", "projects", "p", `${ref.meta.sessionId}.jsonl`), "");
