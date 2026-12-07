@@ -22,6 +22,8 @@ const GRACE_MS = 15 * 60_000; // after the deadline: poll lag, a sleeping laptop
 
 // unreachable: Rex or the transport failed, so the host may or may not have run the command.
 type RexError = Error & { unreachable?: boolean };
+// Exported for a test: a launch must outlast the host's fetch and worktree add without a 150 s wait.
+export const rexTimeout = (args: string[]): number => (args[0] === "cp" ? CP_MS : args.includes("launch") ? LAUNCH_MS : RUN_MS);
 const fail = (message: string, unreachable = false): RexError => Object.assign(new Error(message), { unreachable });
 
 // One chain per host for every call: a sweep, a pull and a launch never overlap on one turn dir.
@@ -40,7 +42,7 @@ async function rex(host: string, args: string[]): Promise<void> {
   const on = ["-S", host, "--autostart=false"];
   const cp = args[0] === "cp";
   type Exit = { stdout?: string; stderr?: string; code?: unknown; killed?: boolean; message?: string };
-  const r: Exit = await exec("rex", [...on, ...args], { encoding: "utf8", timeout: cp ? CP_MS : args.includes("launch") ? LAUNCH_MS : RUN_MS }).then((ok) => ({ ...ok, code: 0 }), (e: Exit) => e);
+  const r: Exit = await exec("rex", [...on, ...args], { encoding: "utf8", timeout: rexTimeout(args) }).then((ok) => ({ ...ok, code: 0 }), (e: Exit) => e);
   if (r.code === "ENOENT") throw fail("rex is not installed or not on PATH; Rex mode needs it");
   const said = r.stderr?.trim() || r.message || "";
   if (cp) {

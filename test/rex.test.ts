@@ -6,7 +6,7 @@ import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, paths, readJson, writeJson, type Config, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
 import { closeThread, newThread, startTurn, stopThread, threadStatus } from "../src/threads.ts";
-import { hostErrors, launch, pollRemote } from "../src/rex.ts";
+import { hostErrors, launch, pollRemote, rexTimeout } from "../src/rex.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
 fakeAgentsOnPath();
@@ -165,4 +165,12 @@ test("a launch that failed on the host is lost once a stop finds no turn there; 
   assert.equal((await pulled(home, y)).error, "stopped by the coordinator", "which the probe stopped");
   assert.equal(hostErrors.get("h1"), undefined);
   await stopThread(z);
+});
+
+test("remote launch gets 150 s for the host's fetch and worktree add; other ops 60 s, cp 120 s", { timeout: 5000 }, async () => {
+  const { home, cfg } = project();
+  const log = join(tempDir(), "log");
+  await newOn(home, cfg, { FAKE_REX_LOG: log, FAKE_FIXTURE: fixture("pi-ok") });
+  const calls = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]).map((a) => a.slice(a.indexOf("--autostart=false") + 1)).filter((a) => a[0] !== "block"); // block close has its own 60 s
+  assert.deepEqual(calls.map((a) => [a.includes("launch") ? "launch" : a[0], rexTimeout(a)]), [["run", 60_000], ["cp", 120_000], ["launch", 150_000]]);
 });
