@@ -37,9 +37,10 @@ function fakePi() {
   let widget: string[] = [];
   const labels: string[] = [];
   const branch: unknown[] = []; // the session's entries, as ctx.sessionManager.getBranch() gives them
-  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => true, sessionManager: { getBranch: () => branch }, ui: { theme: { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
+  let idle = true;
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => idle, sessionManager: { getBranch: () => branch }, ui: { theme: { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
-  return { emit, tools, sent, branch, shortcuts, command: () => command, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
+  return { emit, tools, sent, branch, setIdle: (v: boolean) => void (idle = v), shortcuts, command: () => command, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
 
 test("inert without pp.json", async () => {
@@ -138,7 +139,7 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   assert.equal(await settle("error"), undefined);
   const r = (await settle("completed")) as { continue: boolean; entries: { content: string }[] };
   assert.equal(r.continue, true);
-  assert.match(r.entries[0]!.content, /^t1 has no next step/);
+  assert.match(r.entries[0]!.content, /^t1 has no next step[\s\S]*t1 "a" \(pi\)/);
   assert.equal(await settle("completed"), undefined);
   await pi.emit("session_shutdown", {}, home);
 });
@@ -155,11 +156,50 @@ test("a report dropped from pi's queue (Esc) is resent at the next idle tick, on
     await pi.emit("session_start", { reason: "startup" }, home);
     const poll = async () => { mock.timers.tick(4000); await new Promise((r) => setTimeout(r, 100)); };
     await poll();
+    pi.setIdle(false);
+    await poll();
+    assert.equal(pi.sent.length, 1, "not resent while a run is busy");
+    pi.setIdle(true);
     await poll();
     assert.equal(pi.sent.length, 2, "claimed, then resent: it never reached the session");
     pi.branch.push({ type: "custom_message", customType: "pp-report", details: pi.sent[1]!.details });
     await poll();
     assert.equal(pi.sent.length, 2);
+    await pi.emit("session_shutdown", {}, home);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a failed run arms a retry five minutes later; a queued report is not handled; a pending wake is a next step", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+  try {
+    const home = tempDir();
+    writeJson(paths.config(home), { repo: home });
+    trust(home);
+    const dir = `${paths.threads(home)}/t1-a`;
+    const turn = paths.turn(dir, 1);
+    mkdirSync(turn, { recursive: true });
+    writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
+    writeJson(paths.result(turn), { exit: 0, signal: null, timedOut: false, lost: false, final: "done", error: null, sessionId: "s", usage: null, startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:01:00Z" });
+    writeFileSync(`${turn}/reported`, "");
+    mkdirSync(paths.wakes(home), { recursive: true });
+    writeJson(`${paths.wakes(home)}/1-a.json`, { at: "2999-01-01T00:00:00Z", note: "n", thread: "t1" });
+    const pi = fakePi();
+    await pi.emit("session_start", { reason: "startup" }, home);
+    pi.branch.push({ type: "custom_message", customType: "pp-report", details: pi.sent[0]!.details });
+    const msg = { role: "custom", customType: "pp-report", details: pi.sent[0]!.details };
+    const settle = (outcome: string, pendingMessages: unknown[] = []) => pi.emit("agent_before_settle", { outcome, entries: [], context: { contextMessages: [msg], pendingMessages } }, home);
+    await settle("completed", [msg]);
+    assert.equal(existsSync(`${turn}/handled`), false, "still queued: not seen");
+    await settle("error");
+    const poll = async (ms: number) => { mock.timers.tick(ms); await new Promise((r) => setTimeout(r, 100)); };
+    await poll(4000);
+    assert.equal(pi.sent.length, 1, "no retry before five minutes");
+    await poll(5 * 60_000);
+    assert.deepEqual(pi.sent.map((m) => m.customType), ["pp-report", "pp-retry"]);
+    assert.equal(await settle("completed"), undefined, "no nudge: t1's pending wake is its next step");
+    assert.equal(existsSync(`${turn}/handled`), true);
     await pi.emit("session_shutdown", {}, home);
   } finally {
     mock.timers.reset();
@@ -356,7 +396,7 @@ async function wakeNote(home: string, until: (n: string) => boolean): Promise<st
   throw new Error("wake not rewritten");
 }
 
-test("pp_wake command: exit code and tail arrive before at; a command past at is killed; a closed thread is not rewritten", { timeout: 20_000 }, async () => {
+test("pp_wake command: exit code and tail arrive before at; a command past at is killed; a closed thread or claimed wake is not rewritten", { timeout: 20_000 }, async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });
   trust(home);
@@ -372,8 +412,12 @@ test("pp_wake command: exit code and tail arrive before at; a command past at is
   mkdirSync(dir, { recursive: true });
   writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
   await pi.call("pp_wake", { at: "1h", note: "x", thread: "t1", command: "sleep 1" });
+  await pi.call("pp_wake", { at: "1h", note: "y", command: "sleep 1" });
   await pi.call("pp_thread_close", { thread: "t1" });
+  const [y] = readdirSync(paths.wakes(home));
+  writeFileSync(`${paths.wakes(home)}/${y}.reported`, ""); // claimed before its command ends
   await new Promise((r) => setTimeout(r, 1500));
-  assert.deepEqual(readdirSync(paths.wakes(home)), []);
+  assert.deepEqual(readdirSync(paths.wakes(home)).sort(), [y, `${y}.reported`]);
+  assert.equal(readJson<{ note: string }>(`${paths.wakes(home)}/${y}`)?.note, "y");
   await pi.emit("session_shutdown", {}, home);
 });

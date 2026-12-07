@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { paths, writeJson, type Result, type ThreadMeta } from "../src/home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, unhandled, type Report } from "../src/reports.ts";
@@ -68,6 +68,16 @@ test("a malformed or empty result.json is reported as failed, a deleted turn is 
   assert.deepEqual(claimNew(home).map((r) => `${r.id} ${r.failed ?? false}`), ["threads/t1-x/turns/1 true", "threads/t2-x/turns/1 true", "threads/t3-x/turns/1 false"]);
   markHandled(home, ["threads/t9-x/turns/1", "threads/t3-x/turns/1"]);
   assert.equal(unhandled(home).length, 2);
+});
+
+test("a turn whose claim cannot be written does not hold up the others", () => {
+  const home = tempDir();
+  const turn = paths.turn(thread(home, 1), 1);
+  thread(home, 2);
+  chmodSync(turn, 0o500); // its reported marker cannot be created
+  const ids = claimNew(home).map((r) => r.id);
+  chmodSync(turn, 0o755);
+  assert.deepEqual(ids, ["threads/t2-x/turns/1"]);
 });
 
 test("settle: handles seen reports, nudges once per result, nothing after an error", () => {
