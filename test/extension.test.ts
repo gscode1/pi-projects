@@ -8,7 +8,7 @@ import extension, { parseAt } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
 import { GUIDE } from "../src/state.ts";
-import { tempDir, trust } from "./helpers.ts";
+import { tempDir, trust, waitFor } from "./helpers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown>;
 
@@ -411,13 +411,17 @@ test("pp_wake command: exit code and tail arrive before at; a command past at is
   const dir = `${paths.threads(home)}/t1-a`;
   mkdirSync(dir, { recursive: true });
   writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
-  await pi.call("pp_wake", { at: "1h", note: "x", thread: "t1", command: "sleep 1" });
-  await pi.call("pp_wake", { at: "1h", note: "y", command: "sleep 1" });
+  const go = `${home}/go`, wait = `until [ -e ${go} ]; do sleep 0.05; done`;
+  await pi.call("pp_wake", { at: "1h", note: "x", thread: "t1", command: wait });
   await pi.call("pp_thread_close", { thread: "t1" });
+  await pi.call("pp_wake", { at: "1h", note: "y", command: wait });
   const [y] = readdirSync(paths.wakes(home));
   writeFileSync(`${paths.wakes(home)}/${y}.reported`, ""); // claimed before its command ends
-  await new Promise((r) => setTimeout(r, 1500));
-  assert.deepEqual(readdirSync(paths.wakes(home)).sort(), [y, `${y}.reported`]);
+  await pi.call("pp_wake", { at: "1h", note: "z", command: `${wait}; sleep 0.5` }); // ends after the other two
+  writeFileSync(go, "");
+  const z = () => readdirSync(paths.wakes(home)).find((f) => f !== y && f.endsWith(".json"));
+  await waitFor(() => / after \d+ s:/.test(readJson<{ note: string }>(`${paths.wakes(home)}/${z()}`)?.note ?? ""));
+  assert.deepEqual(readdirSync(paths.wakes(home)).sort(), [y, `${y}.reported`, z()].sort());
   assert.equal(readJson<{ note: string }>(`${paths.wakes(home)}/${y}`)?.note, "y");
   await pi.emit("session_shutdown", {}, home);
 });

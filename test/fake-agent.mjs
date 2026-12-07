@@ -5,13 +5,14 @@
 // SIGTERM (like an agent's Bash tool command); FAKE_EXIT: exit code;
 // FAKE_STDERR: text to print on stderr; FAKE_ARGV: append argv as a JSON line.
 import { spawn } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 
 const env = process.env;
 if (env.FAKE_ARGV) appendFileSync(env.FAKE_ARGV, JSON.stringify(process.argv.slice(2)) + "\n");
 if (env.FAKE_ESCAPE) {
-  const c = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{}); setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
-  writeFileSync(env.FAKE_ESCAPE, String(c.pid));
+  // The child writes its pid only once it ignores SIGTERM.
+  const js = "process.on('SIGTERM',()=>{}); require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(()=>{},1000)";
+  spawn(process.execPath, ["-e", js, env.FAKE_ESCAPE], { detached: true, stdio: "ignore" });
 }
 if (env.FAKE_FIXTURE) process.stdout.write(readFileSync(env.FAKE_FIXTURE, "utf8"));
 if (env.FAKE_STDERR) process.stderr.write(env.FAKE_STDERR + "\n");

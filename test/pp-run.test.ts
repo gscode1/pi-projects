@@ -1,11 +1,11 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec } from "../src/home.ts";
 import { isPidAlive } from "../src/proc.ts";
 import { finish, runTurn, spawnWrapper } from "../src/pp-run.ts";
-import { fakeAgentsOnPath, fixture, tempDir, waitFor } from "./helpers.ts";
+import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
 
 fakeAgentsOnPath();
 
@@ -40,8 +40,20 @@ test("a model error with exit 0 is still an error", async () => {
 });
 
 test("the deadline kills the whole tree, including a group that ignores SIGTERM", async () => {
-  const escape = join(tempDir(), "escape.pid");
-  const { dir, result } = await turn("claude", { FAKE_SLEEP_MS: "60000", FAKE_ESCAPE: escape }, { deadline: Date.now() + 3000 }); // late enough that the agent has started its escaped child
+  const [dir, escape] = [join(tempDir(), "turns", "1"), join(tempDir(), "escape.pid")];
+  mkdirSync(dir, { recursive: true });
+  writeJson(paths.run(dir), { agent: "claude", argv: ["claude"], cwd: dir, sessionId: "s1", deadline: 1000, graceMs: 300 });
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 }); // the deadline passes only once the escaped child runs
+  try {
+    const ran = withEnv({ FAKE_SLEEP_MS: "60000", FAKE_ESCAPE: escape }, () => runTurn(dir));
+    await waitFor(() => existsSync(escape) && Number(readFileSync(escape, "utf8")) > 0);
+    mock.timers.tick(1000); // past the deadline: SIGTERM
+    mock.timers.tick(300); // past the grace: SIGKILL
+    await ran;
+  } finally {
+    mock.timers.reset();
+  }
+  const result = readJson<Result>(paths.result(dir))!;
   assert.equal(result.timedOut, true);
   assert.match(result.error ?? "", /deadline/);
   const agent = readJson<PidFile>(paths.pid(dir))!.agent!;
