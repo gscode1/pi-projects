@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Each thread row below the editor ends with the thread's usage so far: cost (`$0.42`), or tokens (`812k tok`) for agents that report no cost. It is left out when the row would not fit the terminal.
+
 ## [0.5.2] - 2026-12-07
 
 - A failed update check, or a reply without a version, is retried after an hour instead of a day and no longer removes a notice already shown.
