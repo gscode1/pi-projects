@@ -18,12 +18,14 @@ const MAX_CHARS = 2000;
 const NOW_CHARS = 1300, NOW_SOFT = 600; // 1300 shown + notice stays within 1,500
 const COMPACT_ABOVE = 15;
 
-export function ago(ms: number): string {
+// short ("3m", "2h", "4d") is for the footer rows and the viewer header; the prompt text keeps words.
+export function ago(ms: number, short = false): string {
+  const [m, h, d] = short ? ["m", "h", "d"] : [" min", " h", " days"];
   const min = Math.round(ms / 60_000);
-  if (min < 1) return "<1 min";
-  if (min < 90) return `${min} min`;
-  const h = Math.round(min / 60);
-  return h < 36 ? `${h} h` : `${Math.round(h / 24)} days`;
+  if (min < 1) return `<1${m}`;
+  if (min < 90) return `${min}${m}`;
+  const hours = Math.round(min / 60);
+  return hours < 36 ? `${hours}${h}` : `${Math.round(hours / 24)}${d}`;
 }
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);

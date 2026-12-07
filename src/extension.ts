@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { footerLines } from "./footer.ts";
+import { footerLines, threadRow, type RowState } from "./footer.ts";
 import { hiddenRenderers, runMarker } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
 import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, writeJson, type AgentName, type Result, type ThreadRef, type Wake } from "./home.ts";
@@ -133,14 +133,10 @@ export default function (pi: ExtensionAPI): void {
       const name = title ? (title.length > 24 ? title.slice(0, 23) + "…" : title) : id;
       const s = threadStatus(t);
       const prs = prMarks.get(id) ?? [];
-      const th = ctx.ui.theme;
-      const shown = prs.slice(-3).map((pr) => th.fg("muted", pr.text) + (pr.mark ? " " + th.fg({ red: "error", yellow: "warning", green: "success", merged: "accent", closed: "dim" }[pr.mark] as "error", "●") : ""));
-      const sep = th.fg("dim", " · ");
-      const prText = shown.length ? sep + (prs.length > 3 ? th.fg("dim", `+${prs.length - 3} `) : "") + shown.join(" ") : "";
-      const row = (state: string, color: "accent" | "muted" | "error" | "warning", extra = "") => rows.push(th.bold(th.fg("accent", name)) + sep + th.fg("dim", agentLabel(t.meta, agentArgs[t.meta.agent])) + sep + th.fg(color, state) + (extra ? sep + th.fg("dim", extra) : "") + prText);
-      if (s.state === "running") row("running", "warning", ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now())));
-      else if (unreported.has(id)) row("unreported", "error");
-      else row(hasNextStep(id) ? "waiting" : "idle", "muted");
+      const row = (state: RowState, age = "") => rows.push(threadRow(ctx!.ui.theme, name, agentLabel(t.meta, agentArgs[t.meta.agent]), state, age, prs));
+      if (s.state === "running") row("running", ago(Date.now() - (statSync(paths.prompt(paths.turn(t.dir, s.turn)), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()), true));
+      else if (unreported.has(id)) row("unreported");
+      else row(hasNextStep(id) ? "waiting" : "idle");
     }
     const due = listWakes(home).filter((w) => Date.parse(w.wake.at) <= Date.now()).length;
     if (due) parts.push(`${due} wake due`);
@@ -431,7 +427,7 @@ export default function (pi: ExtensionAPI): void {
         const out = paths.out(paths.turn(ref.dir, s.turn));
         const st = s.turn ? statSync(out, { throwIfNoEntry: false }) : undefined;
         if (`${ref.meta.id}:${s.turn}:${st?.size}` !== seen) [seen, lines] = [`${ref.meta.id}:${s.turn}:${st?.size}`, viewLines(ref.meta.agent, st?.size ? read(out) ?? "" : "")];
-        const state = s.result?.error ? `failed: ${oneLine(s.result.error)}` : s.state === "running" && st ? `running, quiet ${ago(Date.now() - st.mtimeMs)}` : s.state;
+        const state = s.result?.error ? `failed: ${oneLine(s.result.error)}` : s.state === "running" && st ? `running, quiet ${ago(Date.now() - st.mtimeMs, true)}` : s.state;
         head = theme.fg(s.result?.error ? "error" : "accent", theme.bold(`${ref.meta.id} turn ${s.turn} ${state} · ${ref.meta.agent} · ${oneLine(ref.meta.title)}`));
         tui.requestRender();
       };
