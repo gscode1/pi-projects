@@ -122,6 +122,9 @@ Data:
 - Project memory is MEMORY.md in this folder (one line per lasting fact; details in memory/<topic>.md), not a memory tool or server.
 - The pp_now and pp_threads sections are a snapshot from the start of this run; tool results are newer.`;
 
+// Only while the installed version differs from the running build (extension.ts LOADED).
+export const staleGuide = (installed: string, loaded: string) => `pi-projects ${installed} is installed but this session still runs ${loaded}. Your tools and this guide are the older ones; files on disk may describe tool arguments you do not have. Use only the arguments in your tool schemas. Tell the operator once that pi needs a restart (\`/reload\` is not enough). Until then never wait inside a tool call: set a plain pp_wake with a time and check again when it fires.`;
+
 // Read at each prompt build, like AGENTS.md and NOW.md, so edits apply without a restart.
 export function guide(home: string): string {
   const file = paths.system(home);
