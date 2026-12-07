@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { footerLines, threadRow, type RowState } from "./footer.ts";
@@ -27,6 +27,10 @@ const MAX_ROWS = 8;
 const PR_MS = 60_000;
 const PR_RETRY_MS = 10 * 60_000;
 const READ_CHARS = 4000;
+// The guide asks for about 20 s; the cap is a backstop that still lets a slow fetch or merge finish (design §4.8).
+const BASH_CAP_S = 60;
+const WATCH = /\bgh\s([^|;&\n]*\s)?(--watch|run\s+watch)\b/;
+const WATCH_REFUSED = "Refused: this waits inside a tool call and blocks the chat. Run it without --watch for the status now, or give the command to pp_wake as `command` to be woken when it exits.";
 // The package's skills/, beside src/ and dist/. Not in package.json "pi": an installed package's skills reach every pi, worker threads included.
 export const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 // A running pi keeps the build it loaded, even after an upgrade or /reload, so the installed version is compared at each poll.
@@ -563,6 +567,12 @@ export default function (pi: ExtensionAPI): void {
     const above = (file: string) => !`${dirname(file)}${sep}`.startsWith(`${home}${sep}`) && `${home}${sep}`.startsWith(`${dirname(file)}${sep}`);
     if (o.contextFiles) o.contextFiles = o.contextFiles.filter((f) => !above(f.path));
     Object.assign(o.sections, { pp_guide: guide(home), ...renderState(home) }, stale ? { pp_stale: staleGuide(stale, LOADED) } : {});
+  });
+
+  pi.on("tool_call", async (event) => {
+    if (!home || !isToolCallEventType("bash", event)) return;
+    if (WATCH.test(event.input.command)) return { block: true, reason: WATCH_REFUSED };
+    event.input.timeout = Math.min(event.input.timeout ?? BASH_CAP_S, BASH_CAP_S);
   });
 
   pi.on("agent_before_settle", async (event) => {
