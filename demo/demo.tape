@@ -4,6 +4,7 @@
 # with defaultThinkingLevel high for the coordinator, and pp.json agentArgs pick fast thread models
 # (claude: --model claude-sonnet-5-5 --effort low; agy: --model gemini-4-hydrogen-low). /tmp/ppdemo/bin/pi-projects
 # execs the main checkout's dist/cli.js: run `npm run build` there first. The real path (not /tmp) keeps the footer at ~/demo/....
+# demo/ci-green.sh (started in the hidden first line, run from the repo root) ends the take once both PRs pass CI.
 # Reset between takes with demo/reset.sh (closes demo PRs and deletes their branches, moves the clone to origin/main).
 # Every wait for a model is hidden, so the GIF only shows something happening.
 # Render: vhs demo/demo.tape   (the Output path can be overridden: vhs -o take1.gif demo/demo.tape)
@@ -21,7 +22,8 @@ Set Theme "Catppuccin Mocha"
 Set WaitTimeout 20m
 
 Hide
-Type "export PATH=/tmp/ppdemo/bin:$PATH PS1='$ ' && cd ~/demo/pi-projects && clear" Enter
+# ci-green.sh writes "ci green" to /tmp/ppdemo/ci.txt once both demo PRs pass CI (see the end).
+Type "export PATH=/tmp/ppdemo/bin:$PATH PS1='$ ' && : > /tmp/ppdemo/ci.txt && (sh demo/ci-green.sh > /tmp/ppdemo/ci.txt &) && cd ~/demo/pi-projects && clear" Enter
 Show
 
 Type@40ms "pi-projects chat" Sleep 300ms Enter
@@ -41,29 +43,26 @@ Sleep 6s
 Show
 Sleep 3s
 
-# The chat stays free while the threads run.
-Type "what's on the list?" Sleep 400ms Enter
-Sleep 1s
+# While the threads work, watch one live (/pp or Ctrl+Q; with two threads open, a selector picks one).
 Hide
-Sleep 12s
+Sleep 15s
 Show
-Sleep 3s
-
-# While the threads work, look at the files they changed so far (tagged by thread).
+Ctrl+Q
+Sleep 1500ms
+Enter
 Hide
-Wait+Screen@20m /· running · 2 min/
+Wait+Screen@30s /turn \d+ running/
 Show
-# Esc closes the argument menu: Enter there would only apply the completion.
-Type@40ms "/pp view" Sleep 500ms Escape Sleep 200ms Enter
+Sleep 4s
+# Cut to the same viewer a little later, when it has grown to six tool rows or the turn is done.
 Hide
-Wait+Screen@30s /\d+ changed/
+Wait+Screen@5m /(→[\s\S]*){6}|turn \d+ done/
 Show
 Sleep 5s
-Down Sleep 700ms Down Sleep 700ms Down Sleep 2s
 Escape
-Sleep 1500ms
+Sleep 1200ms
 
-# Threads finish and report by themselves; CI on the PRs turns green (PR dots poll every minute).
+# Threads finish and report by themselves.
 Hide
 Wait+Screen@20m /of \d met/
 Sleep 5s
@@ -71,6 +70,29 @@ Show
 Sleep 3500ms
 Hide
 Wait+Screen@20m /of \d met[\s\S]*of \d met/
-Sleep 150s
+Sleep 5s
+Show
+Sleep 3500ms
+
+# The files they changed, tagged by thread; Enter opens one.
+# Esc closes the argument menu: Enter there would only apply the completion.
+Type@40ms "/pp view" Sleep 500ms Escape Sleep 200ms Enter
+Hide
+Wait+Screen@30s /\d+ changed/
+Show
+Sleep 3500ms
+Down Sleep 1500ms
+Enter
+Sleep 4500ms
+Escape
+Sleep 1200ms
+
+# CI on the PRs turns green. The dot colour is not on the screen as text, so while hidden the viewer shows
+# ci-green.sh's output file until it says so; the PR dots poll every minute, hence the wait after Esc.
+Hide
+Type "/pp view /tmp/ppdemo/ci.txt" Sleep 500ms Escape Sleep 200ms Enter
+Wait+Screen@40m /ci green/
+Escape
+Sleep 70s
 Show
 Sleep 9s
