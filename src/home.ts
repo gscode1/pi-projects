@@ -153,11 +153,13 @@ export function mark(file: string): boolean {
 
 export function loadConfig(home: string): Config {
   const raw = readJson<Partial<Config>>(paths.config(home));
-  if (!raw || typeof raw.repo !== "string") throw new Error(`${paths.config(home)}: missing or without "repo"`);
+  if (!raw || typeof raw.repo !== "string" || !raw.repo) throw new Error(`${paths.config(home)}: missing or without "repo"`);
   const cfg = { ...CONFIG_DEFAULTS, agentArgs: {}, ...raw } as Config;
   // A bad value would otherwise surface as a NaN deadline that kills every agent at once.
   const bad = (k: string, why: string) => new Error(`${paths.config(home)}: "${k}" must be ${why}`);
   if (!Number.isFinite(cfg.timeout) || cfg.timeout <= 0 || cfg.timeout > MAX_TIMEOUT) throw bad("timeout", `a number of minutes up to ${MAX_TIMEOUT}`);
+  if (typeof cfg.base !== "string") throw bad("base", "a string");
+  if (!["string", "undefined"].includes(typeof cfg.setup)) throw bad("setup", "a string");
   if (!Number.isInteger(cfg.cap) || cfg.cap < 0) throw bad("cap", "a non-negative integer");
   if (typeof cfg.agentArgs !== "object" || cfg.agentArgs === null || Array.isArray(cfg.agentArgs)) throw bad("agentArgs", "an object");
   for (const [agent, args] of Object.entries(cfg.agentArgs)) {
