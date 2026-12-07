@@ -148,7 +148,7 @@ export function writeSystem(dir: string): string {
   return file;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)";
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)\n       pi-projects --version";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
@@ -192,6 +192,8 @@ function main(argv: string[]): void {
       console.error(`pi-projects: ${e.message}`);
       process.exit(1);
     });
+  } else if (cmd === "--version") { // ../package.json is right from both src/ and dist/
+    console.log(readJson<{ version: string }>(fileURLToPath(new URL("../package.json", import.meta.url)))!.version);
   } else {
     console.log(USAGE);
     process.exitCode = cmd ? 1 : 0;
