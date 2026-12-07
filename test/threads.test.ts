@@ -210,7 +210,7 @@ test("a thread whose first turn cannot start leaves no dir, worktree or branch",
 
 test("startTurn refuses a NUL byte or a huge message in argv and leaves no turn dir behind when it fails", async () => {
   const { home, cfg } = project();
-  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("agy-ok") }, () => newThread(home, cfg, { title: "x", agent: "agy", brief: "b" }));
+  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("codex-ok") }, () => newThread(home, cfg, { title: "x", agent: "codex", brief: "b" }));
   await result(ref, 1);
   assert.throws(() => startTurn(home, cfg, ref, "a\0b"), /NUL byte/);
   assert.throws(() => startTurn(home, cfg, ref, "é".repeat(60_000)), /over the limit/); // E2BIG on Linux
@@ -291,24 +291,25 @@ test("a failed thread creation keeps a branch that already existed", async () =>
   assert.equal(g("rev-parse", "pp/t1-t"), tip);
 });
 
-test("agy: the conversation id from init is kept even when the first turn is killed, and used on turn 2", async () => {
+test("agy: research threads are refused; a live turn runs agy acp with config options, keeps the session id when killed and loads it on turn 2", async () => {
   const { home, cfg } = project();
   const argvLog = join(tempDir(), "argv");
   await assert.rejects(() => newThread(home, cfg, { title: "r", agent: "agy", brief: "b", worktree: false }), /use pi or claude/);
   await assert.rejects(() => newThread(home, cfg, { title: "r", agent: "opencode", brief: "b", worktree: false }), /^Error: opencode has no switch/);
   await assert.rejects(() => newThread(home, cfg, { title: "r", agent: "codex", brief: "b", worktree: false }), /^Error: codex has no switch/);
-  const { ref } = await withEnv({ FAKE_FIXTURE: fixture("agy-killed"), FAKE_SLEEP_MS: "60000", FAKE_ARGV: argvLog }, async () => {
-    const t = await newThread(home, cfg, { title: "a", agent: "agy", brief: "b" });
-    await waitFor(() => readJson<PidFile>(paths.pid(paths.turn(t.ref.dir, 1)))?.agent !== undefined);
-    await waitFor(() => existsSync(argvLog));
+  const acfg = { ...cfg, agentArgs: { agy: ["--settings", '{"permissions":{"deny":[]}}', "--effort", "low"] } };
+  const { ref } = await withEnv({ FAKE_STDIN: "agy", FAKE_GATE: join(tempDir(), "never"), FAKE_ARGV: argvLog }, async () => {
+    const t = await newThread(home, acfg, { title: "a", agent: "agy", brief: "b", model: "m" });
+    await waitFor(() => existsSync(argvLog) && readFileSync(argvLog, "utf8").includes("session/prompt"));
     await stopThread(t.ref);
     return t;
   });
-  assert.equal((await result(ref, 1)).sessionId, "c0ffee-2");
-  assert.equal(readJson<{ sessionId: string }>(paths.meta(ref.dir))?.sessionId, "c0ffee-2");
-  await withEnv({ FAKE_FIXTURE: fixture("agy-ok"), FAKE_ARGV: argvLog }, () => startTurn(home, cfg, findThread(home, "t1")!, "next"));
-  assert.equal((await result(ref, 2)).final, "MANGO-3");
-  const runs = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
-  assert.ok(!runs[0]!.includes("--conversation"));
-  assert.equal(runs[1]![runs[1]!.indexOf("--conversation") + 1], "c0ffee-2");
+  const spec = readJson<{ argv: string[]; config: Record<string, string> }>(paths.run(paths.turn(ref.dir, 1)))!;
+  assert.deepEqual([spec.argv, spec.config], [["agy", "acp", "--dangerously-skip-permissions"], { model: "m", thought_level: "low" }]);
+  assert.equal((await result(ref, 1)).sessionId, "acp-1");
+  assert.equal(readJson<{ sessionId: string }>(paths.meta(ref.dir))?.sessionId, "acp-1");
+  await withEnv({ FAKE_STDIN: "agy", FAKE_ARGV: argvLog }, () => startTurn(home, acfg, findThread(home, "t1")!, "next"));
+  assert.match((await result(ref, 2)).final, /^got next\n\nEnd with a short report/);
+  const loads = readFileSync(argvLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as unknown[]).filter((x) => x[0] === "session/load" || x[0] === "session/new");
+  assert.deepEqual(loads.map((x) => [x[0], (x[1] as { sessionId?: string }).sessionId]), [["session/new", undefined], ["session/load", "acp-1"]]);
 });

@@ -10,6 +10,7 @@ import { agents, type Parsed } from "./agents.ts";
 import { MIDTURN, paths, readJson, writeJson, writeOnce, type Result, type RunSpec, type ThreadMeta } from "./home.ts";
 import { killTree, processStart, agentEnv } from "./proc.ts";
 
+type Json = Record<string, unknown>;
 // Per thread, not per turn: a later turn reruns setup until it has worked once.
 export const setupDone = (turnDir: string): string => join(dirname(dirname(turnDir)), "setup-done");
 
@@ -120,13 +121,15 @@ export async function runTurn(turnDir: string): Promise<void> {
   const live = spec.live ? agents[spec.agent].live : undefined;
   const stdin = live?.line ? live : undefined;
   const http = live?.send ? live : undefined;
+  const acp = live?.config ? live : undefined;
   const password = http ? (env.OPENCODE_SERVER_PASSWORD = randomBytes(24).toString("hex")) : ""; // env only: never argv or disk
   let child;
+  let first = "";
   try {
-    const prompt = stdin ? readFileSync(paths.prompt(turnDir), "utf8") : "";
-    child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: [stdin ? "pipe" : "ignore", out, out], env });
+    first = stdin || acp ? readFileSync(paths.prompt(turnDir), "utf8") : "";
+    child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: [stdin || acp ? "pipe" : "ignore", out, out], env });
     child.stdin?.on("error", () => {}); // EPIPE once the agent closed stdin; unhandled it would end the wrapper
-    if (stdin) child.stdin!.write(`${stdin.line(prompt)}\n`);
+    if (stdin) child.stdin!.write(`${stdin.line(first)}\n`);
   } catch (err) { // e.g. E2BIG for a huge prompt; uncaught, the turn would show as lost on every retry
     return finish(turnDir, spec, startedAt, { error: `could not start ${spec.argv[0]}: ${(err as Error).message}` });
   }
@@ -176,6 +179,33 @@ export async function runTurn(turnDir: string): Promise<void> {
     writeFileSync(join(turnDir, "server-done"), "");
   };
   let polling: Promise<void> | undefined; // one request chain at a time; never awaited by the timer
+  // ACP (agy, §3.4): JSON-RPC requests on stdin; step() hands each answer it tails to the request's waiter.
+  let rpcId = 0;
+  let lastPrompt = 0; // the session/prompt whose answer settles the turn
+  let session = ""; // set once the first prompt went out; deliveries wait for it
+  const waiting = new Map<unknown, (e: Json) => void>();
+  const prompts = new Map<unknown, string[]>(); // a delivery's request id → its files
+  const rpc = (msg: Json) => child.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
+  const request = (method: string, params: Json) => new Promise<Json>((ok, fail) => {
+    waiting.set(++rpcId, (e) => (e.error ? fail(new Error(JSON.stringify(e.error))) : ok((e.result ?? {}) as Json)));
+    rpc({ id: rpcId, method, params });
+  });
+  // A later prompt supersedes a running one: that one answers end_turn at once, and agy reads the new text after
+  // the running tool (observed on agy 1.5.25, not a documented contract).
+  const prompt = (text: string) => (rpc({ id: ++rpcId, method: "session/prompt", params: { sessionId: session, prompt: [{ type: "text", text }] } }), rpcId);
+  if (acp) void (async () => {
+    await request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+    // mcpServers is only the client's list: agy's own servers still load. session/load also opens an agy -p conversation.
+    const opened = await request(spec.sessionId ? "session/load" : "session/new", { cwd: spec.cwd, mcpServers: [], ...(spec.sessionId ? { sessionId: spec.sessionId } : {}) });
+    const id = spec.sessionId || String(opened.sessionId);
+    for (const [configId, value] of Object.entries(spec.config ?? {})) await request("session/set_config_option", { sessionId: id, configId, value });
+    session = id;
+    lastPrompt = prompt(first);
+  })().catch(() => { // no fallback: agy's error answer is in out.jsonl, and the parser reports it
+    try { close(); } catch {}
+    idleSince = Date.now();
+    child.stdin!.end();
+  });
   const step = (deliver: boolean) => {
     const fd = openSync(paths.out(turnDir), "r");
     let buf: Buffer;
@@ -196,20 +226,26 @@ export async function runTurn(turnDir: string): Promise<void> {
         continue; // stderr or a cut line
       }
       if (!e || typeof e !== "object") continue;
+      const answer = acp && !e.method ? e.id : undefined; // agy's own requests carry a method; none came under skip-permissions
+      if (acp && e.method && e.id !== undefined) rpc({ id: e.id, error: { code: -32601, message: "not supported by pp" } });
+      waiting.get(answer)?.(e);
       // Receipts come in delivery order, so the k-th confirms the k-th line. The agent works on it now, so an
-      // earlier settle no longer counts: EOF would abort pi mid-step.
-      if (stdin!.read(e)?.startsWith(MIDTURN)) {
-        markRead(deliveries[receipts++] ?? []);
+      // earlier settle no longer counts: EOF would abort pi mid-step. ACP: a delivery is read once its prompt is answered.
+      const names = acp ? (e.result ? prompts.get(answer) : undefined) : stdin!.read(e)?.startsWith(MIDTURN) ? (deliveries[receipts] ?? []) : undefined;
+      if (names) {
+        markRead(names);
+        receipts++;
         settles = 0;
       }
-      if (stdin!.settled(e)) settles++;
+      if (acp ? answer === lastPrompt : stdin!.settled(e)) settles++;
     }
-    if (!deliver || idleSince) return;
+    if (!deliver || idleSince || (acp && !session)) return;
     const next = take();
     if (next) {
       deliveries.push(next.names);
       settles = 0;
-      child.stdin!.write(`${stdin!.line(next.text)}\n`);
+      if (acp) prompts.set((lastPrompt = prompt(next.text)), next.names);
+      else child.stdin!.write(`${stdin!.line(next.text)}\n`);
       return;
     }
     // A line still unread at a settle may have crossed it: one more settle decides, or a quiet agent
@@ -217,7 +253,7 @@ export async function runTurn(turnDir: string): Promise<void> {
     if (!settles || (receipts < deliveries.length && settles < 2 && Date.now() < heard + idleMs)) return;
     close();
     idleSince = Date.now();
-    child.stdin!.end(); // pi and claude exit on EOF
+    child.stdin!.end(); // pi, claude and agy exit on EOF
   };
 
   await new Promise<void>((resolve) => {
@@ -226,7 +262,7 @@ export async function runTurn(turnDir: string): Promise<void> {
     // Checked against the wall clock, so laptop sleep can't stretch the deadline.
     const timer = setInterval(() => {
       try {
-        if (stdin) step(true);
+        if (stdin || acp) step(true);
         if (http) polling ??= poll().catch(() => {}).finally(() => (polling = undefined));
       } catch {
         // a broken tick leaves its messages unread and the turn running; the deadline below still holds
@@ -246,7 +282,7 @@ export async function runTurn(turnDir: string): Promise<void> {
       clearInterval(timer);
       await polling; // its receipts count
       try {
-        if (stdin) step(false); // receipts printed after the last tick
+        if (stdin || acp) step(false); // receipts printed after the last tick
       } catch {}
       finish(turnDir, spec, startedAt, { exit: code, signal, timedOut });
       resolve();

@@ -23,6 +23,8 @@ const texts = (content: unknown, key = "text") => ((Array.isArray(content) ? con
 export function viewLines(agent: AgentName, out: string): string[] {
   const items: string[] = [];
   const agySteps = new Map<unknown, number>(); // agy step index → its entry in items
+  let acpOpen = false; // agy ACP: what comes before the session's open answer replays earlier turns
+  let chunkAt: number | undefined; // the agy ACP message being streamed
   for (const line of out.split("\n")) {
     if (!line.trim()) continue;
     let e: Json;
@@ -63,6 +65,17 @@ export function viewLines(agent: AgentName, out: string): string[] {
       if (e.type === "text") items.push(String(p.text));
       if (e.type === "tool_use") items.push(tool(p.tool, s.input), ...(s.status === "error" ? [failed(s.error)] : []));
       if (e.type === "error") items.push(failed((e.error as Json | undefined)?.message ?? "opencode error"));
+    } else if (e.jsonrpc) { // agy over ACP (agents.ts parseAcp)
+      const r = (e.result ?? {}) as Json;
+      const u = ((e.params as Json | undefined)?.update ?? {}) as Json;
+      if (typeof r.sessionId === "string") acpOpen = true;
+      if (e.error) items.push(failed((e.error as Json).message ?? "agy error"));
+      if (typeof r.stopReason === "string" && r.stopReason !== "end_turn") items.push(failed(`agy stopped: ${r.stopReason}`));
+      if (!acpOpen) continue;
+      if (u.sessionUpdate === "agent_message_chunk") items[(chunkAt ??= items.push("") - 1)] = (items[chunkAt] + String((u.content as Json | undefined)?.text ?? "")).trimStart();
+      if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") chunkAt = undefined;
+      if (u.sessionUpdate === "tool_call") items.push(tool(u.name ?? u.title, u.args ?? u.rawInput));
+      if (u.sessionUpdate === "tool_call_update" && u.status === "failed") items.push(failed(`${clean(u.title ?? u.name)} failed`));
     } else {
       const s = e.step_update as Json | undefined;
       // agy streams a response in deltas and repeats a tool step per state change.

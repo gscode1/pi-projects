@@ -10,7 +10,9 @@
 // FAKE_OC: opencode's `serve` (basic auth, an inbox whose items are taken after 100 ms, not with
 // FAKE_STDIN_IGNORE; requests go to FAKE_ARGV) and `run`, which makes the session and ends once FAKE_GATE exists.
 // FAKE_OC=left: the session exists, and a killed turn left msg_0 in its inbox.
-// FAKE_REFUSE: pi refuses the prompt; FAKE_CLOSE_STDIN: close stdin after the first line; FAKE_IGNORE_EOF.
+// FAKE_STDIN=agy: ACP (JSON-RPC; requests go to FAKE_ARGV). session/load replays a turn; a prompt answers a running one
+// end_turn at once (supersede), runs a tool, waits for FAKE_GATE as above, says "got <text>" and answers end_turn.
+// FAKE_REFUSE: pi refuses the prompt, agy refuses set_config_option; FAKE_CLOSE_STDIN: close stdin after the first line; FAKE_IGNORE_EOF.
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -59,8 +61,29 @@ async function run() {
   while (env.FAKE_GATE && !existsSync(env.FAKE_GATE)) await new Promise((r) => setTimeout(r, 20));
   say({ type: "text", part: { messageID: "m", text: "done" } }, { type: "step_finish", part: { reason: "stop" } });
 }
+let running; // agy: the prompt being worked on
+function acp({ id, method, params }) {
+  if (env.FAKE_ARGV) appendFileSync(env.FAKE_ARGV, JSON.stringify([method, params]) + "\n");
+  const answer = (result, error) => say({ jsonrpc: "2.0", id, ...(error ? { error } : { result }) });
+  const update = (u) => say({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "acp-1", update: u } });
+  const chunk = (kind, text) => update({ sessionUpdate: kind, content: { type: "text", text } });
+  if (method === "session/load") chunk("user_message_chunk", "old"), chunk("agent_message_chunk", "old answer");
+  if (method === "session/set_config_option" && env.FAKE_REFUSE) return answer(null, { code: -32602, message: `Unknown model ID: ${params.value}` });
+  if (method !== "session/prompt") return answer(method.startsWith("session/") ? { sessionId: params.sessionId ?? "acp-1" } : {});
+  if (running) say({ jsonrpc: "2.0", id: running, result: { stopReason: "end_turn" } });
+  const [i, text] = [step++, params.prompt[0].text];
+  running = id;
+  update({ sessionUpdate: "tool_call", name: "run_command", args: { CommandLine: "sleep 1" }, status: "in_progress" });
+  return (steps = (async () => {
+    while (env.FAKE_GATE && !(existsSync(env.FAKE_GATE) && Number(readFileSync(env.FAKE_GATE, "utf8")) > i)) await new Promise((r) => setTimeout(r, 20));
+    if (running !== id) return; // superseded: the newer prompt answers
+    update({ sessionUpdate: "tool_call_update", status: "completed" }), chunk("agent_message_chunk", `got ${text}`);
+    answer({ stopReason: "end_turn", usage: { inputTokens: 10, cachedReadTokens: 5, outputTokens: 2, thoughtTokens: 1 } }), (running = undefined);
+  })());
+}
 if (env.FAKE_OC) await (process.argv[2] === "serve" ? serve() : run());
 else if (env.FAKE_STDIN) createInterface({ input: process.stdin }).on("line", function (line) {
+  if (env.FAKE_STDIN === "agy") return acp(JSON.parse(line));
   const text = pi ? JSON.parse(line).message : JSON.parse(line).message.content;
   const i = step++;
   steps = steps.then(async () => {
