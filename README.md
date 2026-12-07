@@ -33,6 +33,8 @@ npm install -g @gscode1/pi-projects
 
 This puts the `pi-projects` command on your `PATH`. `pi-projects chat` loads the extension itself, so `pi install` is not needed. If you install it as a pi package anyway, the extension stays inert in every directory that is not a project home.
 
+After an upgrade, restart every running coordinator: a running pi keeps the old build, and `/reload` is not enough. The status line says so when it happens.
+
 ## Quick start
 
 ```sh
