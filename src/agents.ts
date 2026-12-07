@@ -69,6 +69,8 @@ export const agents: Record<AgentName, Adapter> = {
     argv: (o) => [
       "pi", "-p", "--mode", "json", "--no-extensions", // built-in MCP is an extension too
       ...(o.noContext ? ["--no-context-files"] : []),
+      // Unattended: a trusted repo's .pi/settings.json can run shell (npmCommand, shellCommandPrefix).
+      "--no-approve",
       "--session-id", o.sessionId,
       ...o.extra,
       // After extra: both CLIs take the last --model/--thinking, so the thread wins over agentArgs.
@@ -109,6 +111,8 @@ export const agents: Record<AgentName, Adapter> = {
       "--permission-mode", "dontAsk",
       "--allowedTools", "Bash,Read,Grep,Glob,Edit(./**),Write(./**)",
       "--disallowedTools", CLAUDE_TOOLS_DENIED,
+      // Unattended: the worktree's .claude/settings.json would otherwise run hook commands.
+      "--settings", '{"disableAllHooks":true}',
       ...o.extra,
       ...(o.model ? ["--model", o.model] : []),
       ...(o.thinking ? ["--effort", o.thinking] : []),
