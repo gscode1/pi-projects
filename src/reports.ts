@@ -3,8 +3,8 @@
 // claims it (one pi instance reports it); `handled` confirms a completed run saw it.
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { listThreads, listTurns, listWakes, mark, paths, readJson, type Result, type Wake } from "./home.ts";
-import { ago } from "./state.ts";
+import { listThreads, listTurns, listWakes, mark, paths, readJson, type Result, type RunSpec, type Wake } from "./home.ts";
+import { agentLabel, ago } from "./state.ts";
 
 export interface Report {
   id: string;
@@ -26,12 +26,16 @@ function resultReport(home: string, threadId: string, id: string): Report {
       const took = ago(Date.parse(r.endedAt) - Date.parse(r.startedAt));
       const cost = r.usage?.cost ? `, $${r.usage.cost.toFixed(2)}` : "";
       const how = r.error ? `failed: ${r.error}` : "finished";
+      // From run.json, not meta.json, which a later pp_send may have changed; its argv has an agentArgs --model.
+      const spec = readJson<RunSpec>(paths.run(join(home, id)));
+      const label = spec ? agentLabel(spec, spec.argv) : "";
+      const ran = label === spec?.agent ? "" : label && `${label}, `; // a bare agent name says nothing new
       // Agents put the outcome first, so a cut keeps the beginning.
       const final = r.final.length > FINAL_CHARS ? `${r.final.slice(0, FINAL_CHARS)}…` : r.final;
       // Not a failure: the agent may have acted on it anyway, the coordinator decides.
       const n = r.unread?.length ?? 0;
       const unread = n ? `\n${n} mid-turn message${n > 1 ? "s were" : " was"} not confirmed read: "${String(r.unread![0]).slice(0, 100)}"; pp_send ${n > 1 ? "them" : "it"} again if still needed.` : "";
-      return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}${unread}` };
+      return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${ran}${r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}${unread}` };
     }
   } catch {}
   // A torn or foreign result.json still ends the turn, so it is still reported (§4 item 3).

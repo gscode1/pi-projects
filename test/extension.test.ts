@@ -275,6 +275,8 @@ test("pp_send to a running live turn queues into its inbox, refuses a timeout, a
   assert.equal(await pi.call("pp_send", { thread: "t1", message: "also X" }), "t1 turn 1 is running; message queued, read before its next step. Its report says if it was not read.");
   assert.match(readdirSync(paths.inbox(dir))[0]!, /^\d{13}-\d+-\d{4}\.txt$/);
   await assert.rejects(pi.call("pp_send", { thread: "t1", message: "x", timeout: 5 }), /keeps its deadline/);
+  for (const flag of [{ model: "opus" }, { thinking: "high" }]) await assert.rejects(pi.call("pp_send", { thread: "t1", message: "x", ...flag }), /only apply to a new turn; .*nothing was sent/);
+  assert.deepEqual([readdirSync(paths.inbox(dir)).length, readJson<{ model?: string }>(paths.meta(`${paths.threads(home)}/t1-a`))?.model], [1, undefined]);
   rmSync(paths.inbox(dir), { recursive: true });
   assert.match(await pi.call("pp_send", { thread: "t1", message: "x" }), /^t1 turn 1 is ending; not delivered\. .*background task/);
   await pi.emit("session_shutdown", {}, home);

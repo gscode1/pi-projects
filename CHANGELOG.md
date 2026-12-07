@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Features
+
+- `pp_send` takes optional `model` and `thinking`: the thread's next turn runs on them with its session and context kept, and so do later turns. Refused while a turn runs, and for codex threads.
+- A turn's report names the agent, model and thinking it ran with, when a model or thinking is set.
+
 ## [0.6.0] - 2026-12-07
 
 After an upgrade, restart every running coordinator, and update pi-projects on your hosts too.
