@@ -177,7 +177,7 @@ Non-goals for v1:
 ## 4. Enforced in code (only these)
 
 1. One git worktree per thread (when the thread has a worktree). The branch is kept; nothing is force-pushed or deleted automatically, and the worktree is removed only when clean, on close.
-2. Every thread turn ends in exactly one `result.json`, also on timeout kill, crash or loss. It is written by temp file plus `link()`, and the first writer wins. Liveness is pid plus process start time.
+2. Every thread turn ends in exactly one `result.json`, also on timeout kill, crash or loss. It is written by temp file plus `link()`, and the first writer wins. Liveness is pid plus process start time. A pid from the `pid` file is killed (`pp_stop`, the sweep) only if a start time was recorded and still matches; otherwise the sweep writes the lost result at the deadline without killing.
 3. No silent stop. Every result and due wake is reported to the coordinator at least once and is `handled` only after a run that saw it completed without error (persisted; re-reported at startup). A failed run gets one retry trigger every 5 minutes, at most 3, then a status-line flag. A handled result whose thread has no next step gets one nudge.
 4. At most one running turn per thread (`mkdir turns/<n>`), and a project-wide cap on running turns (default 3).
 5. A per-turn wall-clock deadline that kills the process group.

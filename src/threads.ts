@@ -10,7 +10,7 @@ import {
   ensureDir, idNumber, listThreads, listTurns, mark, paths, readJson, THINKING, writeJson,
   type AgentName, type Config, type PidFile, type Result, type RunSpec, type Thinking, type ThreadMeta, type ThreadRef,
 } from "./home.ts";
-import { isSameProcess, killTree, agentEnv } from "./proc.ts";
+import { isProvenProcess, isSameProcess, killTree, agentEnv } from "./proc.ts";
 import { finish, setupDone, spawnWrapper } from "./pp-run.ts";
 import { closeRemote, launch, stopRemote } from "./rex.ts";
 
@@ -221,8 +221,10 @@ export async function stopThread(ref: ThreadRef): Promise<string> {
   const dir = paths.turn(ref.dir, turn);
   const pid = readJson<PidFile>(paths.pid(dir));
   if (!pid?.agent) return `${ref.meta.id} turn ${turn} is still starting; try again in a few seconds`;
+  const proven = isProvenProcess(pid.agent, pid.agentStart);
+  if (!proven && isSameProcess(pid.agent, pid.agentStart)) return `${ref.meta.id} turn ${turn} not stopped: pid ${pid.agent} cannot be verified as its agent; check it yourself`;
   writeFileSync(paths.stopped(dir), "");
-  if (!isSameProcess(pid.agent, pid.agentStart)) return `${ref.meta.id} turn ${turn} is ending; its report follows`;
+  if (!proven) return `${ref.meta.id} turn ${turn} is ending; its report follows`;
   await killTree(pid.agent, readJson<RunSpec>(paths.run(dir))?.graceMs);
   return `${ref.meta.id} turn ${turn} stopped; its report follows`;
 }
@@ -268,12 +270,14 @@ export async function sweepLost(home: string, now = Date.now(), onError: (turnDi
         const wrapperGone = pid ? !isSameProcess(pid.wrapper, pid.wrapperStart) : state === "lost";
         if (!wrapperGone) continue;
         let timedOut = false;
+        let error: string | undefined;
         if (state === "running") {
           if (now < spec.deadline || !pid?.agent) continue;
-          await killTree(pid.agent, spec.graceMs);
-          timedOut = true;
+          timedOut = isProvenProcess(pid.agent, pid.agentStart);
+          if (timedOut) await killTree(pid.agent, spec.graceMs);
+          else error = `lost: pid ${pid.agent} is alive past the deadline but cannot be verified as the agent, so it was not killed`;
         }
-        finish(dir, spec, new Date(statSync(existsSync(paths.run(dir)) ? paths.run(dir) : dir).mtimeMs).toISOString(), { lost: true, timedOut });
+        finish(dir, spec, new Date(statSync(existsSync(paths.run(dir)) ? paths.run(dir) : dir).mtimeMs).toISOString(), { lost: true, timedOut, error });
         written.push(dir);
       } catch (err) {
         onError(dir, err as Error);

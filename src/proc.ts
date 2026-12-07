@@ -20,12 +20,17 @@ export function processStart(pid: number): string | null {
   return r.stdout.trim().replace(/\s+/g, " ") || null;
 }
 
-// Alive and still the same process; an unverifiable start time trusts the pid alone.
+// Alive and still the same process; an unverifiable start time trusts the pid alone. Not for kills.
 export function isSameProcess(pid: number, start: string | null | undefined): boolean {
   if (!isPidAlive(pid)) return false;
   if (!start) return true;
   const now = processStart(pid);
   return now === null || now === start;
+}
+
+// For kill paths: a reused pid belongs to a stranger, so an unrecorded or unreadable start time proves nothing.
+export function isProvenProcess(pid: number, start: string | null | undefined): boolean {
+  return !!start && isPidAlive(pid) && processStart(pid) === start;
 }
 
 // Process groups of `root` and all its descendants. pi and claude run each Bash
