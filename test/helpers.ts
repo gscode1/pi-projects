@@ -32,11 +32,11 @@ export async function waitFor(cond: () => boolean, ms = 10000): Promise<void> {
   }
 }
 
-// A temp bin dir with the fake agent as `pi`, `claude`, `agy` and `opencode`, and the fake `rex`, put first on PATH.
+// A temp bin dir with the fake agent as `pi`, `claude`, `agy`, `opencode` and `codex`, and the fake `rex`, put first on PATH.
 export function fakeAgentsOnPath(): string {
   const bin = tempDir();
   const fake = fileURLToPath(new URL("./fake-agent.mjs", import.meta.url));
-  for (const name of ["pi", "claude", "agy", "opencode"]) symlinkSync(fake, join(bin, name));
+  for (const name of ["pi", "claude", "agy", "opencode", "codex"]) symlinkSync(fake, join(bin, name));
   symlinkSync(fileURLToPath(new URL("./fake-rex.mjs", import.meta.url)), join(bin, "rex"));
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
   process.env.CLAUDE_CONFIG_DIR = tempDir(); // claude's session lookup must not read the real ~/.claude

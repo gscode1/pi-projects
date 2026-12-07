@@ -1,6 +1,6 @@
 # Mid-turn `pp_send`: implementation document
 
-Status: phase 1 built (t191, 2026-12-07; design.md §3.2, §3.3, decision 45); phase 2 built (t196, 2026-12-07; design.md §3.3, decision 46); phase 3 not built (t184, agy switched to ACP in t186, 2026-12-07). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
+Status: phase 1 built (t191, 2026-12-07; design.md §3.2, §3.3, decision 45); phase 2 built (t196, 2026-12-07; design.md §3.3, decision 46); phase 3 built (t199, 2026-12-07; design.md §3.3, decision 47). Open: codex and Rex hosts (§7.3). Replaces the t177 plan. Evidence: t175 (`steer-pp-send.md`),
 t176 (`steering.md`), t177 runs, the t179 review (`midturn-review.md`) and the t182 gap check
 (`midturn-gap.md`), all in the coordinator's `.pp/memory/`, and the opencode steer spike (2026-12-07). When a phase ships, its parts go into
 `docs/design.md` (§3.2 `pp_send`, §3.3 flags table, §4 if a guarantee changes, §6, §8) in the same PR;
@@ -34,7 +34,7 @@ turn's report as not confirmed read.
 | pi | accepted (phase 1) | after the current tool batch, before the next model call | refused: host thread, old turn, turn ending |
 | claude | accepted (phase 1) | after the current tool result | same |
 | opencode | accepted (phase 2, built t196) | before the next model call, after the running tool ends | same |
-| agy | accepted (phase 3), ACP | after the current tool | same |
+| agy | accepted (phase 3, built t199), ACP | after the current tool | same |
 | codex | refused: "codex exec has no input channel" | — | hint: pp_stop, then pp_send after its report |
 
 "Mid-turn" never means "now": no route changes a model request in flight or interrupts a
@@ -162,9 +162,9 @@ after the last model step.
 - Needs one optional async `send` (HTTP) and `pending` (inbox GET) in the `live` entry; it is the
   second implementation, so it is added in phase 2, not in phase 1.
 
-### 3.4 agy 1.5.25 (phase 3, ACP)
+### 3.4 agy 1.5.25 (phase 3, ACP, built in t199; design.md §3.3 is the current description)
 
-Observed in t177 and t182; the supersede behaviour is not a documented contract.
+Observed in t177 and t182 and rechecked in t199; the supersede behaviour is not a documented contract.
 
 - argv (live): `agy acp --dangerously-skip-permissions`, in agy's normal directory. No `--gemini-dir`.
   `agy acp` has no `--settings` and exits 1 with its usage text when given one (checked), so the
@@ -186,6 +186,11 @@ Observed in t177 and t182; the supersede behaviour is not a documented contract.
   (skip those `session/load` replays); `completed`, error and usage come from the `result` (or
   `error`) of the **last** `session/prompt`. The stream-json parser stays for host turns (D5) and
   old turns, and the viewer gets an ACP branch.
+- Built (t199) with three changes, in design.md decision 47: usage is summed over every prompt answer (each
+  covers only its own model calls); the answer is the text after the last tool call; a prompt answer followed
+  by more agent output does not complete the turn (a killed turn would look finished from the superseded answer).
+  Also checked: `set_config_option` `model` takes a variant id (`gemini-4-hydrogen-low`) and sets
+  `thought_level` from it, so `model` goes first; an unknown model or level answers error -32602.
 
 ### 3.5 codex 0.174.0 (deferred)
 
@@ -341,7 +346,7 @@ turn starts), and the MCP probe of §7.2 risk 1 (read-only `list_spaces` only).
 |---|---|---|---|---|
 | 1 | pi + claude + common (§5) | ~120 | ~125 | operator start (D1); run it for a few days before phase 2 |
 | 2 | opencode private serve + HTTP steer, inbox receipts, shutdown order. **Built in t196: about 71 source / 62 test lines** (3,000 / 2,341), over the budget; also empties the server's inbox before `run` (design decision 46) | ~45 | ~40 | phase 1 in daily use |
-| 3 | agy ACP: ~15-line JSON-RPC `request` helper, client sequence, parser (last `session/prompt` `result`), viewer branch, argv without `--settings` | ~53 | ~50 | phase 2 shipped; budget approved 2026-12-07 |
+| 3 | agy ACP: ~15-line JSON-RPC `request` helper, client sequence, parser (last `session/prompt` `result`), viewer branch, argv without `--settings`. **Built in t199: about 99 source / 67 test lines** (3,099 / 2,408), over the budget (design decision 47) | ~53 | ~50 | phase 2 shipped; budget approved 2026-12-07 |
 | — | codex app-server, Rex hosts (~20 / ~25) | — | — | §7.3 |
 | — | potok fixes, items 22-26 (§5), own PR | ~14 | ~33 | any time before the §8 extraction |
 | **Total 1-3 + fixes** | | **~232** → ~2,968, within the approved 2,970 | **~248** → ~2,327, within the approved 2,330 | budget approved 2026-12-07 (D6) |
@@ -352,7 +357,7 @@ live only.
 
 ### 7.2 Risks, highest first
 
-1. **agy threads can reach the operator's MCP servers (accepted, D2; applies once phase 3 ships).**
+1. **agy threads can reach the operator's MCP servers (accepted, D2; applies since phase 3, t199).**
    Under `agy acp`, `permissions.deny` is ignored
    ([agy #1966](https://github.com/google-antigravity/antigravity-cli/issues/1966), open; reproduced
    on agy 1.5.25, the issue reports permission rules not applied on 1.5.18 to 1.5.24). Both pp's
@@ -374,7 +379,7 @@ live only.
    thread prompt already forbids background tasks; the parsed first `result` stands.
 5. **Latency is next step**, not now; said in every tool result.
 6. **opencode's HTTP API** (phase 2) is partly experimental; a version bump can move it.
-7. **Budget:** phases 1-3 with the potok fixes end within the approved 2,970 / 2,330 (approved 2026-12-07, §7.1), with ~2 source and ~3 test lines to spare.
+7. **Budget:** phases 1-3 ended at 3,099 source / 2,408 test lines, over the approved 2,970 / 2,330 (going over allowed by the operator, 2026-12-07; design decisions 46, 47).
 
 ### 7.3 Reopen conditions and the spike each needs
 
@@ -474,4 +479,5 @@ These are potok's evidence, dated 2026-12-07. The CLI runs were not rerun here.
 ## 9. Not verified
 
 Compaction during a steer (any agent); claude several deliveries across steps; agy ACP
-`set_config_option`, EOF, usage fields, supersede after `session/load`, `agy mcp disable` under ACP; the 60 s grace value against real agents; every line estimate.
+EOF mid-turn, supersede after `session/load`, the MCP probe of §6.2 under phase 3, `agy mcp disable` under ACP; the 60 s grace value against real agents; every line estimate.
+agy `set_config_option` and the usage fields were checked in t199.

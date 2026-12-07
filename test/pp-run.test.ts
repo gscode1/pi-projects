@@ -143,7 +143,7 @@ test("a setup that changes directory leaves the agent in the turn's cwd", async 
 });
 
 // A live turn (docs/midturn-pp-send.md §6.1): prompt.md and inbox/ as startTurn leaves them; `before` queues ahead of the agent.
-async function live(agent: "pi" | "claude" | "opencode", env: Record<string, string>, spec: Partial<RunSpec> = {}, before: string[] = [], prompt = "hi"): Promise<{ dir: string; ref: ThreadRef; send: (m: string) => string; result: () => Promise<Result> }> {
+async function live(agent: "pi" | "claude" | "opencode" | "agy", env: Record<string, string>, spec: Partial<RunSpec> = {}, before: string[] = [], prompt = "hi"): Promise<{ dir: string; ref: ThreadRef; send: (m: string) => string; result: () => Promise<Result> }> {
   const home = tempDir();
   const dir = join(home, "turns", "1");
   mkdirSync(paths.inbox(dir), { recursive: true });
@@ -270,17 +270,21 @@ test("live opencode: a message posted to the turn's server is read once it leave
   assert.deepEqual(requests(log).filter((q) => q[0] === "POST").map((q) => [q[1], JSON.parse(q[2]!)]), [["/api/session/s1/prompt", { text: `${MIDTURN}m1`, delivery: "steer", resume: false }]]);
   assert.match(send("late"), /is ending/);
   assert.equal(await serverUp(dir), false);
+  // A missing session has nothing to clean: run must not sit out the 3 s cap (about 12 asks).
+  assert.ok(requests(log).findIndex((q) => q[1] === "/run") < 5);
 });
 
-test("live opencode: what a killed turn left and what this run never took are deleted from the server, and its own is unread", { timeout: 30_000 }, async () => {
+for (const fail of [0, 2]) test(`live opencode: what a killed turn left and what this run never took are deleted from the server, and its own is unread (${fail} failed GETs first)`, { timeout: 30_000 }, async () => {
   const [gate, log] = [join(tempDir(), "gate"), join(tempDir(), "log")];
-  const { dir, result } = await live("opencode", { FAKE_OC: "left", FAKE_GATE: gate, FAKE_ARGV: log, FAKE_STDIN_IGNORE: "1" }, {}, ["m1"]);
+  const { dir, result } = await live("opencode", { FAKE_OC: "left", FAKE_OC_FAIL: String(fail), FAKE_GATE: gate, FAKE_ARGV: log, FAKE_STDIN_IGNORE: "1" }, {}, ["m1"]);
   await waitFor(() => readdirSync(paths.inbox(dir)).some((f) => f.endsWith(".sent")));
   writeFileSync(gate, "");
   const r = await result();
   assert.deepEqual([r.error, r.unread, existsSync(join(dir, "server-done"))], [null, ["m1"], true]);
   const q = requests(log).map((x) => `${x[0]} ${x[1]}`);
-  assert.deepEqual([q.slice(0, q.indexOf("GET /run")).includes("DELETE /api/session/s1/inbox/msg_0"), q.at(-1)], [true, "DELETE /api/session/s1/inbox/msg_1"]);
+  // run waits for server-ready, so a delete before it means the failed GETs did not write the marker.
+  const dropped = q.indexOf("DELETE /api/session/s1/inbox/msg_0");
+  assert.deepEqual([dropped > fail, dropped < q.indexOf("GET /run"), q.at(-1)], [true, true, "DELETE /api/session/s1/inbox/msg_1"]);
 });
 
 test("live opencode: the deadline kills the server with the run", { timeout: 30_000 }, async () => {
@@ -298,4 +302,36 @@ test("opencode's live script refuses an empty password, and without its pp-run s
   assert.match(open.stderr, /server would be open/);
   assert.equal(script("pw").status, 0);
   assert.deepEqual([existsSync(join(dir, "run-exit")), await serverUp(dir)], [true, false]);
+});
+
+// The fake's JSON-RPC requests (method, params) in order; the other lines are its argv.
+const calls = (log: string) => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as [string, Record<string, unknown>]).filter((x) => typeof x[1] === "object");
+
+test("live agy (ACP): config options before the prompt; a message supersedes the running prompt, is read once answered, and the last answer settles", { timeout: 30_000 }, async () => {
+  const [gate, log] = [join(tempDir(), "gate"), join(tempDir(), "log")];
+  const { dir, send, result } = await live("agy", { FAKE_STDIN: "agy", FAKE_GATE: gate, FAKE_ARGV: log }, { sessionId: "", config: { model: "m-low", thought_level: "high" } }, ["m1"]);
+  await waitFor(() => existsSync(paths.out(dir)) && readFileSync(paths.out(dir), "utf8").includes('"id":5,"result":{"stopReason":"end_turn"}')); // the first prompt, superseded
+  await new Promise((r) => setTimeout(r, 600)); // two idle waits: only the last prompt's answer settles
+  assert.deepEqual(readdirSync(paths.inbox(dir)).map((f) => f.replace(/^.*\./, "")), ["sent"]);
+  writeFileSync(gate, "9");
+  const r = await result();
+  assert.deepEqual([r.error, r.final, r.sessionId, r.unread, r.usage, inboxFiles(dir)], [null, `got ${MIDTURN}m1`, "acp-1", undefined, { input: 15, output: 3 }, ["read"]]);
+  const c = calls(log);
+  assert.deepEqual(c.map((x) => x[0]), ["initialize", "session/new", "session/set_config_option", "session/set_config_option", "session/prompt", "session/prompt"]);
+  assert.deepEqual([c[1]![1], c[2]![1], c[3]![1]], [{ cwd: dir, mcpServers: [] }, { sessionId: "acp-1", configId: "model", value: "m-low" }, { sessionId: "acp-1", configId: "thought_level", value: "high" }]);
+  assert.deepEqual([c[4]![1].prompt, c[5]![1].prompt], [[{ type: "text", text: "hi" }], [{ type: "text", text: `${MIDTURN}m1` }]]);
+  assert.deepEqual(viewLines("agy", readFileSync(paths.out(dir), "utf8")), ["→ run_command sleep 1", "→ run_command sleep 1", `got ${MIDTURN.trim()}`, "m1"]);
+  assert.match(send("late"), /is ending/);
+});
+
+test("live agy (ACP): a resumed turn loads its session and the replay is not the answer; a refused config option fails the turn with agy's error", { timeout: 30_000 }, async () => {
+  const log = join(tempDir(), "log");
+  const { dir, result } = await live("agy", { FAKE_STDIN: "agy", FAKE_ARGV: log });
+  const r = await result();
+  assert.deepEqual([r.error, r.final, r.sessionId], [null, "got hi", "s1"]);
+  assert.deepEqual(calls(log)[1], ["session/load", { cwd: dir, mcpServers: [], sessionId: "s1" }]);
+  assert.ok(!viewLines("agy", readFileSync(paths.out(dir), "utf8")).includes("old answer"));
+  const refused = await (await live("agy", { FAKE_STDIN: "agy", FAKE_REFUSE: "1", FAKE_ARGV: log }, { config: { model: "x" } }, ["m1"])).result();
+  assert.deepEqual([refused.error, refused.final, refused.unread], ["Unknown model ID: x", "", ["m1"]]);
+  assert.equal(calls(log).filter((x) => x[0] === "session/prompt").length, 1); // only the first turn's
 });
