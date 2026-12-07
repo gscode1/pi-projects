@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, isTrustedHome, mainCheckout, piVersionWarning, trustLine, writeSystem } from "../src/cli.ts";
-import { loadConfig, paths } from "../src/home.ts";
+import { loadConfig, paths, writeOnce } from "../src/home.ts";
+import { processStart } from "../src/proc.ts";
 import { GUIDE } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -98,6 +99,24 @@ test("init in a repo makes a tracked <repo>/.pp home that chat finds from anywhe
   execFileSync("git", ["init", "-q", "--bare", join(cloned, "b")]);
   writeFileSync(join(cloned, "b", "pp-homes"), `${trustLine(cloned)}\n`);
   assert.equal(isTrustedHome(cloned), false);
+});
+
+test("refusals name the cause: an unknown init option, a git dir without .git, the lock file, a moved repo", { timeout: 10_000 }, () => {
+  const tmp = realpathSync(tempDir());
+  const cli = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.ts", import.meta.url)), ...args], { cwd: tmp, encoding: "utf8" }).stderr;
+  for (const arg of ["--base=dev", "--help"]) assert.match(cli("init", arg), new RegExp(`unknown option ${arg}\\nusage:`));
+  const [repo, sepRepo] = [join(tmp, "r"), join(tmp, "s")];
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  execFileSync("git", ["init", "-q", "-b", "main", "--separate-git-dir", join(tmp, "gd"), sepRepo]);
+  for (const r of [repo, sepRepo]) execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "b"], { cwd: r });
+  assert.throws(() => init(join(sepRepo, ".pp"), sepRepo, "main"), /trust list.*not supported/);
+  assert.equal(existsSync(join(sepRepo, ".pp")), false); // nothing written, so a retry is not "already a project home"
+  const home = join(tmp, "h");
+  init(home, repo, "main");
+  writeOnce(paths.lock(home), { pid: process.pid, start: processStart(process.pid) });
+  assert.match(cli("chat", home), /already runs .*coordinator\.lock/);
+  renameSync(repo, `${repo}-moved`);
+  assert.throws(() => checkHome(home), /repo path in pp\.json .* was not found/);
 });
 
 test("mainCheckout finds a submodule's checkout, from it and from its linked worktree", { timeout: 10_000 }, () => {

@@ -71,6 +71,8 @@ function defaultBase(repo: string): string {
 export function init(dir: string, repo: string, given?: string): void {
   if (isHome(dir)) throw new Error(`${dir} is already a project home`);
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
+  const list = listIn(gitCommonDir(resolve(repo)));
+  if (!list) throw new Error(`${repo}: its git dir has no .git path component to keep the trust list in (bare-repo and --separate-git-dir layouts are not supported)`);
   const base = given ?? defaultBase(repo);
   checkPlainRef(base);
   // Fail here, not at the first thread with a raw git error.
@@ -91,7 +93,7 @@ export function init(dir: string, repo: string, given?: string): void {
     mkdirSync(dirname(settings), { recursive: true });
     writeFileSync(settings, JSON.stringify({ hideThinkingBlock: true, defaultTools: COORDINATOR_TOOLS }, null, 2) + "\n");
   }
-  appendFileSync(trustList(dir)!, `${trustLine(dir)}\n`);
+  appendFileSync(list, `${trustLine(dir)}\n`);
 }
 
 // pp.json can run commands (setup), and a clone brings a tracked .pp. So `chat` uses only a home that
@@ -100,10 +102,16 @@ export function init(dir: string, repo: string, given?: string): void {
 // pp.json, so a pp.json changed later (a pull, a merged PR) must be trusted again. Old path-only lines never match.
 // repo comes from the untrusted pp.json and could name a fake bare repo planted in the clone, so the git dir must
 // have a path component .git (<repo>/.git, .git/modules/<sub>): git never checks out a file or folder of that name.
+const listIn = (common: string | null): string | null => (common && realpathSync(common).split(sep).includes(".git") ? join(common, "pp-homes") : null);
 export const trustList = (dir: string): string | null => {
   const repo = readJson<Partial<Config>>(paths.config(dir))?.repo;
-  const common = typeof repo === "string" ? gitCommonDir(resolve(dir, repo)) : null;
-  return common && realpathSync(common).split(sep).includes(".git") ? join(common, "pp-homes") : null;
+  return listIn(typeof repo === "string" ? gitCommonDir(resolve(dir, repo)) : null);
+};
+
+// A moved repo would otherwise read as "not trusted", and trust would then fail without naming the cause.
+const checkRepo = (dir: string): void => {
+  const repo = readJson<Partial<Config>>(paths.config(dir))?.repo;
+  if (typeof repo === "string" && !existsSync(resolve(dir, repo))) throw new Error(`${dir}: the repo path in pp.json (${repo}) was not found; fix "repo" in pp.json`);
 };
 
 export const trustLine = (dir: string): string => `${createHash("sha256").update(readFileSync(paths.config(dir))).digest("hex")} ${realpathSync(dir)}`;
@@ -115,6 +123,7 @@ export function isTrustedHome(dir: string): boolean {
 
 export function checkHome(dir: string): void {
   if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
+  checkRepo(dir);
   if (!isTrustedHome(dir)) throw new Error(`${dir} was not created by pi-projects init on this machine, or its pp.json changed since; check its pp.json, then trust it: echo '${trustLine(dir)}' >> '${trustList(dir) ?? "<repo>/.git/pp-homes"}'`);
 }
 
@@ -144,6 +153,8 @@ const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (i
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
   if (cmd === "init") {
+    const bad = rest.find((a, i) => a.startsWith("-") && !["--repo", "--base"].includes(a) && !["--repo", "--base"].includes(rest[i - 1] ?? ""));
+    if (bad) throw new Error(`unknown option ${bad}\n${USAGE}`);
     const at = (flag: string) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
     const dirArg = rest.find((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--"));
     const repo = at("--repo") ?? mainCheckout(process.cwd());
@@ -156,7 +167,7 @@ function main(argv: string[]): void {
     const dir = findHome(process.cwd(), rest[0] && isHome(resolve(rest[0])) ? rest.shift() : undefined);
     checkHome(dir);
     const other = lockHolder(dir);
-    if (other) throw new Error(`a coordinator (pid ${other}) already runs ${dir}`);
+    if (other) throw new Error(`a coordinator (pid ${other}) already runs ${dir} (lock file ${paths.lock(dir)})`);
     const warning = piVersionWarning(spawnSync("pi", ["--version"], { encoding: "utf8" }).stdout ?? "");
     if (warning) console.error(warning);
     const child = spawn("pi", chatArgs(loadConfig(dir).coordinatorExtensions, rest), { cwd: dir, stdio: "inherit" });
@@ -168,6 +179,7 @@ function main(argv: string[]): void {
   } else if (cmd === "trust") { // the same line the refusal asks the operator to paste
     const dir = findHome(process.cwd(), rest[0]);
     if (!isHome(dir)) throw new Error(`${dir} has no pp.json; run pi-projects init first`);
+    checkRepo(dir);
     const list = trustList(dir);
     if (!list) throw new Error(`${dir}: cannot find the code repo's git dir to keep the trust list in`);
     console.log(readFileSync(paths.config(dir), "utf8").trimEnd());
