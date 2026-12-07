@@ -23,7 +23,7 @@ Status: v0.2, in use. Design: [docs/design.md](https://github.com/gscode1/pi-pro
 - macOS or Linux (not Windows), Node 24.2+, git.
 - [pi](https://pi.dev) 1.8.0 on your `PATH`, logged in to a model provider (`/login` in pi, or an API key). Other pi versions are untested; `pi-projects chat` warns when pi is not 1.8.x.
 - For threads, the agent CLIs you want to use, each installed and logged in: `pi`, [`claude`](https://claude.com/claude-code) (Claude Code), `agy`, [`opencode`](https://opencode.ai), [`codex`](https://developers.openai.com/codex/cli) (Codex CLI).
-- Optional: [`gh`](https://cli.github.com), logged in, for a PR and CI dot next to each thread.
+- Optional: [`gh`](https://cli.github.com), logged in, for each thread's PR number, coloured by CI.
 
 ## Install
 
