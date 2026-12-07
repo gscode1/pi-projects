@@ -3,7 +3,7 @@
 // claims it (one pi instance reports it); `handled` confirms a completed run saw it.
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { listThreads, listTurns, listWakes, mark, paths, readJson, type Result } from "./home.ts";
+import { listThreads, listTurns, listWakes, mark, paths, readJson, type Result, type Wake } from "./home.ts";
 import { ago } from "./state.ts";
 
 export interface Report {
@@ -36,9 +36,10 @@ function resultReport(home: string, threadId: string, id: string): Report {
 }
 
 function wakeReport(home: string, id: string): Report | null {
-  const w = readJson<{ at: string; note: string; thread?: string }>(join(home, id));
+  const w = readJson<Wake>(join(home, id));
   if (!w) return null;
-  return { id, ...(w.thread ? { thread: w.thread } : {}), text: `Wake${w.thread ? ` for ${w.thread}` : ""} (set for ${w.at}): ${w.note}` };
+  const note = w.command ? `${w.note}\n\`${w.command}\` has not reported; check it yourself` : w.note;
+  return { id, ...(w.thread ? { thread: w.thread } : {}), text: `Wake${w.thread ? ` for ${w.thread}` : ""} (set for ${w.at}): ${note}` };
 }
 
 function candidates(home: string, now: number): { id: string; thread?: string; due: boolean }[] {

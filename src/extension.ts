@@ -316,8 +316,8 @@ export default function (pi: ExtensionAPI): void {
         if (p.command && at.getTime() - Date.now() > 2 ** 31 - 1) throw new Error("with command, at must be within 24 days");
         ensureDir(paths.wakes(home!));
         const file = join(paths.wakes(home!), `${at.getTime()}-${randomUUID().slice(0, 8)}.json`);
-        const wake: Wake = { at: at.toISOString(), note: p.command ? `${p.note}\n\`${p.command}\` has not reported; check it yourself` : p.note, ...(p.thread ? { thread: p.thread } : {}) };
-        writeFileSync(file, JSON.stringify(wake, null, 2) + "\n");
+        const wake: Wake = { at: at.toISOString(), note: p.note, ...(p.thread ? { thread: p.thread } : {}) };
+        writeFileSync(file, JSON.stringify(p.command ? { ...wake, command: p.command } : wake, null, 2) + "\n");
         if (p.command) {
           const started = Date.now();
           runWatch(p.command, home!, at.getTime(), (how, out) => {

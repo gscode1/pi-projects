@@ -53,6 +53,14 @@ test("claims each result and due wake once, re-reports until handled", () => {
   assert.match(formatBatch(first, threadLines(home)), /---[\s\S]*Open threads[\s\S]*next step/);
 });
 
+test("a command wake says it has not reported only when it fires with the command unfinished", () => {
+  const home = tempDir();
+  mkdirSync(paths.wakes(home), { recursive: true });
+  writeJson(join(paths.wakes(home), "1.json"), { at: "2000-01-01T00:00:00Z", note: "ci", command: "gh pr checks" });
+  assert.match(threadLines(home), /wake due: "ci"$/m);
+  assert.match(claimNew(home)[0]!.text, /: ci\n`gh pr checks` has not reported/);
+});
+
 test("a malformed or empty result.json is reported as failed, a deleted turn is skipped", () => {
   const home = tempDir();
   for (const [n, body] of [[1, '{"final":null}'], [2, ""]] as const) writeFileSync(paths.result(paths.turn(thread(home, n), 1)), body);
