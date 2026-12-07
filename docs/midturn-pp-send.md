@@ -97,7 +97,7 @@ confirms the k-th delivery (agy and opencode confirm differently, §3.3, §3.4).
 
 ### 3.1 pi 1.8.0 (phase 1)
 
-- argv (live): `pi --mode rpc --no-extensions [--no-context-files] --session-id <id> <agentArgs> [--model m] [--thinking t]`.
+- argv (live): `pi --mode rpc --no-extensions --no-approve [--no-context-files] --session-id <id> <agentArgs> [--model m] [--thinking t]`.
   No prompt argument. pp itself loads no extension (bare `--no-extensions`), so no
   `extension_ui_request` can block. `agentArgs` with `-e builtin:mcp` only emits a `notify`
   request, which needs no answer (A5, checked). An `agentArgs` extension that opens a dialog would
@@ -452,7 +452,7 @@ These are potok's evidence, dated 2026-12-07. The CLI runs were not rerun here.
 - pi 1.8.0 reads a piped stdin as the prompt (outside `--mode rpc`).
 - Untrusted repo config: claude needs `--settings '{"disableAllHooks":true}'`, because project and
   local settings load hooks that run shell; pi `--no-approve` ignores project files. pp threads pass
-  neither today; this is argv, so it stays per tool.
+  both; this is argv, so it stays per tool.
 
 ### 8.4 Process
 

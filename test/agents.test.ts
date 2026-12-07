@@ -42,7 +42,7 @@ test("claude: all result texts, is_error over subtype, per-run cost, denials", (
 test("argv: unattended flags, protected prompt, claude resumes only an existing session", () => {
   const pi = agents.pi.argv({ sessionId: "s1", prompt: "@file -x", model: "m", thinking: "high", extra: ["--model", "x", "--thinking", "low"] });
   // The thread's model and thinking come after agentArgs: the CLIs take the last one.
-  assert.deepEqual(pi, ["pi", "-p", "--mode", "json", "--no-extensions", "--session-id", "s1", "--model", "x", "--thinking", "low", "--model", "m", "--thinking", "high", " @file -x"]);
+  assert.deepEqual(pi, ["pi", "-p", "--mode", "json", "--no-extensions", "--no-approve", "--session-id", "s1", "--model", "x", "--thinking", "low", "--model", "m", "--thinking", "high", " @file -x"]);
   const cx = agents.claude.argv({ sessionId: "s2", prompt: "p", model: "m", thinking: "high", extra: ["--effort", "low"] }).join(" ");
   assert.match(cx, /--effort low --model m --effort high --session-id s2/);
   const cl = agents.claude.argv({ sessionId: "00000000-0000-4000-8000-000000000000", prompt: "/x", extra: [] });
@@ -58,6 +58,16 @@ test("argv: unattended flags, protected prompt, claude resumes only an existing 
   mkdirSync(join(config, "projects", "-w"), { recursive: true });
   writeFileSync(join(config, "projects", "-w", "abc.jsonl"), "");
   assert.equal(claudeSessionExists("abc", home, config), true);
+});
+
+test("threads run no repo hooks or settings; agentArgs come later and can override", () => {
+  const o = { sessionId: "s", prompt: "p", extra: ["EXTRA"] };
+  const cl = agents.claude.argv(o);
+  const at = cl.indexOf("--settings");
+  assert.equal(cl[at + 1], '{"disableAllHooks":true}');
+  assert.ok(at < cl.indexOf("EXTRA"));
+  const pi = agents.pi.argv(o);
+  assert.ok(pi.includes("--no-approve") && pi.indexOf("--no-approve") < pi.indexOf("EXTRA"));
 });
 
 test("research threads switch off the AGENTS.md and CLAUDE.md of the home and its parents", () => {
