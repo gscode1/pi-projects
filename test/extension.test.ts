@@ -90,6 +90,20 @@ test("only an active coordinator gets the pp skills, each with a name and descri
   await pi.emit("session_shutdown", {}, "");
 });
 
+test("pp_status lists every open thread, not cut like the state block", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  trust(home);
+  for (let n = 1; n <= 80; n++) {
+    mkdirSync(`${paths.threads(home)}/t${n}-a`, { recursive: true });
+    writeJson(paths.meta(`${paths.threads(home)}/t${n}-a`), { id: `t${n}`, title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
+  }
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  assert.doesNotMatch(await pi.call("pp_status", {}), /more; see pp_status/);
+  await pi.emit("session_shutdown", {}, home);
+});
+
 test("re-reports unhandled results at start, marks them handled, nudges once", async () => {
   const home = tempDir();
   writeJson(paths.config(home), { repo: home });

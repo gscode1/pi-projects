@@ -243,7 +243,8 @@ export default function (pi: ExtensionAPI): void {
       parameters: Type.Object({ thread: Type.Optional(Type.String()) }),
       async execute(_id, p) {
         needHome();
-        if (!p.thread) return text(`${threadLines(home!)}\nRunning: ${runningCount(home!)} of ${cfg().cap}.`);
+        // No char budget: the state block's cut points here for the rest.
+        if (!p.thread) return text(`${threadLines(home!, Date.now(), Infinity)}\nRunning: ${runningCount(home!)} of ${cfg().cap}.`);
         const ref = thread(p.thread);
         const turns = listTurns(ref.dir).map((n) => {
           const r = readJson<Result>(paths.result(paths.turn(ref.dir, n)));
