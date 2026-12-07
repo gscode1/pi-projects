@@ -249,3 +249,4 @@ export const agents: Record<AgentName, Adapter> = {
 export function newSessionId(agent: AgentName): string {
   return agent === "agy" || agent === "codex" ? "" : agent === "opencode" ? `ses_${randomUUID().replace(/-/g, "")}` : randomUUID();
 }
+
