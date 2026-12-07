@@ -10,6 +10,7 @@
 // FAKE_OC: opencode's `serve` (basic auth, an inbox whose items are taken after 100 ms, not with
 // FAKE_STDIN_IGNORE; requests go to FAKE_ARGV) and `run`, which makes the session and ends once FAKE_GATE exists.
 // FAKE_OC=left: the session exists, and a killed turn left msg_0 in its inbox.
+// FAKE_OC_FAIL=<n>: the first n GETs answer 500.
 // FAKE_REFUSE: pi refuses the prompt; FAKE_CLOSE_STDIN: close stdin after the first line; FAKE_IGNORE_EOF.
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -35,6 +36,7 @@ function serve() {
   let session = env.FAKE_OC === "left";
   const inbox = new Set(session ? ["msg_0"] : []);
   let n = 0;
+  let fail = Number(env.FAKE_OC_FAIL ?? 0);
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -43,6 +45,7 @@ function serve() {
     if (env.FAKE_ARGV) appendFileSync(env.FAKE_ARGV, JSON.stringify([req.method, req.url, body]) + "\n");
     if (req.url === "/run") return reply(200, (session = true));
     if (!session) return reply(404);
+    if (req.method === "GET" && fail-- > 0) return reply(500);
     if (req.method === "GET") return reply(200, [...inbox].map((id) => ({ id })));
     if (req.method === "DELETE") return reply(200, inbox.delete(req.url.split("/").at(-1)));
     const id = `msg_${++n}`;
