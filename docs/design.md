@@ -204,7 +204,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 2,740 lines of source, including the copied helpers, and about 2,080 lines of tests. Exceeding the budget needs an explicit operator decision.
+- At most about 2,970 lines of source, including the copied helpers, and about 2,330 lines of tests. Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -278,3 +278,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 41. Update notice and `/pp changelog` (t169): the notice is coloured with theme `accent`, `muted` and `mdCode` in the TUI only (the footer keeps ANSI codes), plain elsewhere. `/pp changelog` is mainly for deciding whether to update (operator), so when the update check knows a release newer than the installed one it fetches `CHANGELOG.md` from GitHub at that version's tag, or `main` if the tag is missing (3 s timeout each, no retry, kept in memory for the session); with `PI_OFFLINE` or on a failure it shows the installed file and the link. The notice does not mention it, for width. Source 2674 lines, tests 1957; with 42, budgets raised to about 2,720 and 2,060 (operator, 2026-12-07).
 42. `/pp` command improvements (follows 41; t170 review, proposals 1-6 and the cheap part of 9; t171): `/pp help`, unknown words show it; `/pp status` without a model call; `/pp view` falls back to the repo, names where it looked, and takes a thread id; dead-end messages name the next step; viewer keys `[` `]` for turns, `b` for the brief, g/G and Home/End; completions insert the typed form and offer the home's notes and the last closed threads. Not taken: `/pp stop` (proposal 7), the changelog in the viewer (proposal 8), a diff toggle in the file viewer. With 41, source 2,718 lines and tests 2,048; budgets raised to about 2,720 and 2,060 (operator, 2026-12-07).
 43. Thread rows show each thread's usage (operator, 2026-12-07; ends the "Usage: deferred" of §3.2, format there): `title · agent · running 3m · #271 · 2k tok`. One part, the thread's total tokens, not cost (operator), last and only where the row fits, so it never wraps a phone's row by itself. Source 2,736 lines and tests 2,079; budgets raised to about 2,740 and 2,080 (operator, 2026-12-07).
+44. Budgets raised to about 2,970 lines of source and about 2,330 of tests (operator, 2026-12-07), to cover mid-turn `pp_send` phases 1-3 and the potok fixes (`docs/midturn-pp-send.md` §7.1; estimated totals about 2,968 and 2,327).
