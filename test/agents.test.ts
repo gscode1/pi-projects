@@ -16,6 +16,9 @@ test("pi: final text, usage and a model error despite exit 0", () => {
   const bad = parse("pi", "pi-model-error");
   assert.match(bad.error ?? "", /not supported/);
   assert.equal(parse("pi", "pi-killed").completed, false);
+  const end = (stopReason: string) => agents.pi.parse(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [], stopReason } }));
+  assert.equal(end("aborted").error, "request aborted");
+  assert.match(end("length").error ?? "", /truncated/);
 });
 
 test("claude: all result texts, is_error over subtype, per-run cost, denials", () => {
@@ -26,6 +29,8 @@ test("claude: all result texts, is_error over subtype, per-run cost, denials", (
   const two = parse("claude", "claude-two-results");
   assert.equal(two.final, "started\n\nThe `sleep 287` background command finished with exit code 0.");
   assert.match(parse("claude", "claude-is-error").error ?? "", /^success: There's an issue/);
+  const maxTurns = { type: "result", subtype: "error_max_turns", is_error: true, errors: ["Reached maximum number of turns (3)"] };
+  assert.equal(agents.claude.parse(JSON.stringify(maxTurns)).error, "error_max_turns: Reached maximum number of turns (3)");
   const denied = parse("claude", "claude-denied");
   assert.equal(denied.error, null);
   assert.match(denied.final, /\(permission denied: Bash\)$/);

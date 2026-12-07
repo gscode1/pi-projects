@@ -89,7 +89,10 @@ export const agents: Record<AgentName, Adapter> = {
         usage.cost = (usage.cost ?? 0) + num((u.cost as Json | undefined)?.total);
         const text = ((m.content ?? []) as Json[]).filter((c) => c.type === "text").map((c) => String(c.text)).join("");
         if (text) final = text;
-        error = m.stopReason === "error" ? String(m.errorMessage ?? "model error") : null;
+        // As pi's own print mode: aborted is a failure and length means the answer was cut off.
+        const stop = m.stopReason;
+        error = stop === "error" || stop === "aborted" ? String(m.errorMessage ?? `request ${stop}`)
+          : stop === "length" ? "response truncated: output token limit reached" : null;
       }
       return { final, error, usage, completed };
     },
@@ -122,7 +125,7 @@ export const agents: Record<AgentName, Adapter> = {
         usage.output += num(u.output_tokens);
         // total_cost_usd is cumulative over the session; this run's is per model.
         for (const m of Object.values((r.model_usage_since_last_result ?? {}) as Record<string, Json>)) usage.cost = (usage.cost ?? 0) + num(m.costUSD);
-        if (r.is_error || (r.subtype && r.subtype !== "success")) errors.push(`${r.subtype}: ${String(r.result ?? "")}`.trim());
+        if (r.is_error || (r.subtype && r.subtype !== "success")) errors.push(`${r.subtype}: ${[r.result, ...((r.errors ?? []) as unknown[])].filter(Boolean).join("; ")}`.trim());
         for (const d of (r.permission_denials ?? []) as Json[]) denied.push(String(d.tool_name));
       }
       // Refused tools are worth surfacing but are not a failure of the turn.
