@@ -2,8 +2,14 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+After an upgrade, restart every running coordinator, and update pi-projects on your hosts too.
+
 ### Features
 
+- `pp_send` reaches a running local opencode turn, which now runs against its own private `opencode serve`: the message is queued and read before the agent's next step, and the turn's report names messages not confirmed read.
+- `pp_send` reaches a running local agy turn, which now runs over ACP (`agy acp`): the message is read after the running command, with the caveat that under ACP agy ignores every MCP deny ([agy #1966](https://github.com/google-antigravity/antigravity-cli/issues/1966)), so local agy threads can reach the MCP servers configured in agy, while host agy turns keep the deny. codex and host threads, and turns started by an older version, still refuse while running.
 - `pp_send` takes optional `model` and `thinking`: the thread's next turn runs on them with its session and context kept, and so do later turns. Refused while a turn runs, and for codex threads.
 - A turn's report names the agent, model and thinking it ran with, when a model or thinking is set.
 
