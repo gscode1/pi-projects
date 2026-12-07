@@ -139,7 +139,7 @@ export function writeSystem(dir: string): string {
   return file;
 }
 
-const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)";
+const USAGE = "usage: pi-projects init [dir] [--repo <path>] [--base <ref>]   (in a repo: creates <repo>/.pp)\n       pi-projects chat [dir] [pi args...]\n       pi-projects trust [dir]   (prints pp.json and trusts it on this machine)\n       pi-projects system [dir]   (writes the built-in guide to <home>/SYSTEM.md to edit; it replaces the guide)\n       pi-projects --version";
 
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
@@ -175,6 +175,8 @@ function main(argv: string[]): void {
     console.log(`trusted ${dir}`);
   } else if (cmd === "system") {
     console.log(`wrote ${writeSystem(findHome(process.cwd(), rest[0]))}; it replaces the built-in guide in the next prompt`);
+  } else if (cmd === "--version") { // ../ is the package root from both src/ and dist/
+    console.log(readJson<{ version: string }>(fileURLToPath(new URL("../package.json", import.meta.url)))!.version);
   } else if (cmd === "remote") { // Rex mode: run on a host by the coordinator's machine (design §3.6)
     remote(rest).catch((e: Error) => {
       console.error(`pi-projects: ${e.message}`);

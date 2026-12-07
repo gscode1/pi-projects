@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `pi-projects --version` prints the version.
 - A message over 120,000 bytes (with the brief) is refused; it used to kill the wrapper on Linux. A turn that cannot start, or whose worktree is gone, reports the real cause instead of "lost".
 - opencode threads start on Linux (`OPENCODE_CONFIG_DIR` is now an empty dir in the thread dir, set by the host's `pp-run`; update hosts with the coordinator). `-m`/`--model` in `agentArgs.codex` no longer overrides a thread's model. A command wake whose background child keeps stdout open is reported when the command exits.
 - Remote hosts: a poll error shows in the status line (`pp: host h1: …`) and in the lost verdict; an unreachable host no longer holds the tools up with a pull per turn; `remote launch` gets 150 s; a launch whose call ended unknown and that failed on the host is reported lost after about 10 min of failed pulls instead of deadline + 15 min. A host `repo` that is not absolute or `~/` is refused (pp.json stops loading until fixed), and so is a host thread whose base is a local branch (use `origin/main`).
