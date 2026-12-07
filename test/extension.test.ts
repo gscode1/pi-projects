@@ -165,6 +165,11 @@ test("a report dropped from pi's queue (Esc) is resent at the next idle tick, on
     pi.branch.push({ type: "custom_message", customType: "pp-report", details: pi.sent[1]!.details });
     await poll();
     assert.equal(pi.sent.length, 2);
+    writeJson(paths.config(home), { repo: home, setup: "pulled" }); // untrusted now: the tick pauses, no wake fires
+    writeJson(`${paths.wakes(home)}/2-b.json`, { at: "2020-01-01T00:00:00Z", note: "n" });
+    await poll();
+    assert.equal(pi.sent.length, 2);
+    assert.match(pi.status.at(-1) ?? "", /paused/);
     await pi.emit("session_shutdown", {}, home);
   } finally {
     mock.timers.reset();

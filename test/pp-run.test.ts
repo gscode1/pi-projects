@@ -98,6 +98,13 @@ test("output the adapter cannot parse still ends in a result", () => {
   assert.match(readJson<Result>(paths.result(dir))?.error ?? "", /could not parse/);
 });
 
+test("a deadline kill is the cause even when the agent printed an error on its way out", () => {
+  const dir = tempDir();
+  writeFileSync(paths.out(dir), readFileSync(fixture("pi-model-error")));
+  finish(dir, { agent: "pi", argv: [], cwd: dir, sessionId: "s1", deadline: 0 }, new Date().toISOString(), { exit: null, signal: "SIGTERM", timedOut: true });
+  assert.equal(readJson<Result>(paths.result(dir))?.error, "deadline reached; the turn was killed");
+});
+
 test("a setup that changes directory leaves the agent in the turn's cwd", async () => {
   const { dir } = await turn("pi", {}, { setup: "mkdir sub && cd sub", argv: ["/bin/sh", "-c", ": > here"] });
   assert.ok(existsSync(join(dir, "here")));

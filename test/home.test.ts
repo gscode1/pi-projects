@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig, lockHolder, mark, paths, readJson, takeLock, writeOnce } from "../src/home.ts";
+import { loadConfig, lockHolder, mark, paths, readJson, releaseLock, takeLock, writeOnce } from "../src/home.ts";
 import { processStart } from "../src/proc.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -52,4 +52,6 @@ test("takeLock takes over a stale lock but not a live one, and a stale takeover 
   assert.equal(takeLock(home), process.ppid);
   writeFileSync(lock, JSON.stringify(live));
   assert.equal(takeLock(home), process.ppid);
+  releaseLock(home); // another coordinator's lock stays
+  assert.equal(lockHolder(home), process.ppid);
 });

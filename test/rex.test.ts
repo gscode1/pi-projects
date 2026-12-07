@@ -73,6 +73,8 @@ test("a definite launch failure rolls back both sides; after a dropped connectio
   mkdirSync(join(mirror(ref), "turns", "9"));
   assert.match(hostOp(join(mirror(ref), "turns", "9"), Date.now() - 120_000).stderr, /clock differs/);
   assert.ok(!existsSync(join(mirror(ref), "turns", "9")));
+  writeJson(paths.config(home), { ...cfg, base: "gone" }); // the host gets the thread's own base, not pp.json's
+  await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, { ...cfg, base: "gone" }, { title: "b", agent: "pi", brief: "b", host: "h1", base: "main" }));
 });
 
 test("stop, a dead host wrapper, a host down past the grace, a hung host, and no rex call without hosts", async () => {
@@ -89,12 +91,21 @@ test("stop, a dead host wrapper, a host down past the grace, a hung host, and no
   const f = await newOn(home, cfg, { FAKE_FIXTURE: fixture("pi-ok") });
   await pulled(home, f);
   startTurn(home, cfg, f, "next"); // pi died before launch pushed turn 2
+  utimesSync(paths.turn(f.dir, 2), new Date(), new Date(0)); // no local pid file, yet running: past the start grace
+  assert.equal(threadStatus(f).state, "running");
   await assert.rejects(stopThread(f), /t3 turn 2 is not running on h1 yet; it may still be launching/);
   utimesSync(paths.run(paths.turn(f.dir, 2)), new Date(), new Date(Date.now() - 11 * 60_000));
   assert.match(await stopThread(f), /^t3 turn 2 is not running on h1/);
   assert.match(result(f, 2)!.error ?? "", /host h1 never received the turn/);
+  const g = await newOn(home, cfg, { FAKE_FIXTURE: fixture("pi-ok") });
+  await waitFor(() => existsSync(join(mirror(g), "turns", "1", "result.json")));
+  utimesSync(paths.run(paths.turn(g.dir, 1)), new Date(), new Date(Date.now() - 11 * 60_000));
+  assert.match(await stopThread(g), /^t4 turn 1 is not running on h1/);
+  assert.equal(result(g)!.final, "PELICAN-7", "the host's result is pulled, not replaced by lost");
   const c = await newOn(home, cfg, { FAKE_SLEEP_MS: "1500", FAKE_FIXTURE: fixture("pi-ok") });
   const deadline = readJson<RunSpec>(paths.run(paths.turn(c.dir, 1)))!.deadline;
+  await withEnv({ FAKE_REX_DOWN: "1" }, () => pollRemote(home, deadline + 14 * 60_000));
+  assert.equal(result(c), null, "not lost within the grace");
   await withEnv({ FAKE_REX_DOWN: "1" }, () => pollRemote(home, deadline + 16 * 60_000));
   assert.match(result(c)!.error ?? "", /no result from host h1/);
   await waitFor(() => existsSync(join(mirror(c), "turns", "1", "result.json")));
