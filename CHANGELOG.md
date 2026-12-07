@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Each thread row below the editor ends with the thread's usage so far: cost (`$0.42`), or tokens (`812k tok`) for agents that report no cost. It is left out when the row would not fit the terminal.
+- Each thread row below the editor ends with the thread's tokens so far (`812k tok`). They are left out when the row would not fit the terminal.
 
 ## [0.5.2] - 2026-12-07
 

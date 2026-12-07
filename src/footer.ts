@@ -25,20 +25,19 @@ export function footerLines(c: ExtensionContext, branch: string | null, statuses
   return lines;
 }
 
-// A thread's total over its finished turns: cost where the agent reports one, else tokens. result.json is written
-// once (§4 item 2), so a parsed one is never read again. codex reports its session total, not the turn's.
+// A thread's tokens over its finished turns. result.json is written once (§4 item 2), so a parsed one is never
+// read again. codex reports its session total, not the turn's.
 const seen = new Map<string, Usage | null>();
 export function threadUsage(threadDir: string, agent: AgentName): string {
-  let cost = 0, tokens = 0;
+  let tokens = 0;
   for (const turn of listTurns(threadDir)) {
     const file = paths.result(paths.turn(threadDir, turn));
     const u = seen.has(file) ? seen.get(file) : readJson<Result>(file)?.usage;
     if (u !== undefined) seen.set(file, u);
     if (!u) continue;
-    cost += u.cost ?? 0;
     tokens = (agent === "codex" ? 0 : tokens) + u.input + u.output;
   }
-  return cost ? `$${cost.toFixed(2)}` : tokens ? `${k(tokens)} tok` : "";
+  return tokens ? `${k(tokens)} tok` : "";
 }
 
 // No hue has two meanings (design §3.2): yellow is "CI running", so a running turn is blue; red is a failure,
@@ -47,7 +46,7 @@ const STATE = { running: "mdLink", unreported: "error", waiting: "muted", idle: 
 const PR = { red: "error", yellow: "warning", green: "success", merged: "accent", closed: "dim", "": "muted" } as const;
 export type RowState = keyof typeof STATE;
 
-// "title · agent · running 3m · #12 #14 · $0.42": " · " between fields, the age binds to its state.
+// "title · agent · running 3m · #12 #14 · 2k tok":" · " between fields, the age binds to its state.
 export function threadRow(th: { fg(c: ThemeColor, t: string): string; bold(t: string): string }, name: string, agent: string, state: RowState, age: string, prs: PrDot[], usage = "", width = Infinity): string {
   const sep = th.fg("dim", " · ");
   const shown = prs.slice(-3).map((pr) => th.fg(PR[pr.mark], pr.text));
