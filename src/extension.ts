@@ -1,6 +1,6 @@
 // The pp pi extension (design §3.2): tools, poller, settle check, project state.
 // Loaded only with `pi -e`, and inert unless the cwd is a project home.
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { Type } from "typebox";
 import { footerLines, threadRow, type RowState } from "./footer.ts";
 import { hiddenRenderers, runMarker } from "./compact.ts";
 import { isTrustedHome } from "./cli.ts";
-import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, writeJson, type AgentName, type Result, type ThreadRef, type Wake } from "./home.ts";
+import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, writeJson, type AgentName, type Config, type Result, type ThreadRef, type Wake } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
 import { agentLabel, ago, guide, renderState, staleGuide, threadLines } from "./state.ts";
@@ -104,6 +104,16 @@ export function parseAt(at: string, now = Date.now()): Date {
 const tail = (s: string, n: number) => (s.length > n ? `…${s.slice(-n)}` : s);
 // Titles are model text: newlines or escape bytes would break a row or reach the terminal.
 const oneLine = (s = "") => s.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+const HELP = [
+  "/pp, Ctrl+Q · watch a thread's current or last turn",
+  "/pp <id> · watch that thread, open or closed",
+  "/pp status · threads, wakes, cap and versions, no model call",
+  "/pp view · the files open threads changed",
+  "/pp view <path> · a file, in the project home, else in the repo",
+  "/pp view <id> · the files that thread changed",
+  "/pp changelog · changes newer than the running version",
+  "Viewer: ↑↓ PgUp PgDn scroll · g G or Home End top, end · [ ] turns · b brief · f files · Tab next thread · Esc closes",
+].join("\n");
 
 export default function (pi: ExtensionAPI): void {
   let home: string | null = null;
@@ -114,6 +124,7 @@ export default function (pi: ExtensionAPI): void {
   let watching = false; // the viewer is open: no thread rows below it
   let toolsRegistered = false;
   let stale = ""; // the installed version once it differs from LOADED; never cleared, the old code stays loaded
+  let inactive = ""; // why session_start left pp off, for the commands' next-step message
   const open = new Map<string, Report>(); // claimed, not yet handled
   const sweepErrors = new Map<string, string>(); // turn dirs the sweep could not handle
   const claimErrors = new Map<string, string>(); // report ids claimNew could not build or mark
@@ -127,6 +138,8 @@ export default function (pi: ExtensionAPI): void {
     if (!ref) throw new Error(`no thread ${id}; see pp_status`);
     return ref;
   };
+
+  const statusText = () => `${threadLines(home!, Date.now(), Infinity)}\nRunning: ${runningCount(home!)} of ${loadConfig(home!).cap}.`;
 
   const hasNextStep = (id: string): boolean => {
     const ref = findThread(home!, id);
@@ -310,7 +323,7 @@ export default function (pi: ExtensionAPI): void {
       async execute(_id, p) {
         needHome();
         // No char budget: the state block's cut points here for the rest.
-        if (!p.thread) return text(`${threadLines(home!, Date.now(), Infinity)}\nRunning: ${runningCount(home!)} of ${cfg().cap}.`);
+        if (!p.thread) return text(statusText());
         const ref = thread(p.thread);
         const turns = listTurns(ref.dir).map((n) => {
           const r = readJson<Result>(paths.result(paths.turn(ref.dir, n)));
@@ -405,15 +418,18 @@ export default function (pi: ExtensionAPI): void {
   // Fired after session_start, so only an active coordinator gets the pp-* skills; worker pi threads run with --no-extensions.
   pi.on("resources_discover", async () => (home ? { skillPaths: [SKILLS] } : {}));
 
+  // The next step, or "" when the viewer can open.
+  const notActive = (c: ExtensionContext) => (!home ? `pp: not active: ${inactive}` : c.mode !== "tui" ? "pp: not active: needs the interactive TUI" : "");
   // `/pp [thread [id]]` or ctrl+q shows a thread's current or last turn, `/pp view [path]` a file; live and read-only: nothing reaches the conversation.
   async function watch(c: ExtensionContext, args = ""): Promise<void> {
     const id = args.trim().replace(/^threads?(\s+|$)/, "") || undefined; // the operator rarely knows ids: `thread` is optional, `threads` works too
-    if (!home || c.mode !== "tui") return c.ui.notify("pp: not active in this session", "warning");
+    if (id && !/^t\d+$/.test(id)) return c.ui.notify(`pp: unknown "${id}"\n${HELP}`, "warning");
+    if (notActive(c)) return c.ui.notify(notActive(c), "warning");
     const threads = openThreads();
-    if (!id && !threads.length) return c.ui.notify("pp: no open threads", "warning");
+    if (!id && !threads.length) return c.ui.notify("pp: no open threads; ask the coordinator to start one (/pp view <path> still reads a file)", "warning");
     const pick = id ?? (threads.length === 1 ? threads[0]!.meta.id : (await c.ui.select("Watch thread", threads.map((t) => `${t.meta.id} · ${oneLine(t.meta.title)} · ${t.meta.agent} · ${threadStatus(t).state}`)))?.split(" ")[0]);
-    const first = pick ? findThread(home, pick) : null;
-    if (!first) return void (pick && c.ui.notify(`no thread ${pick}`, "warning"));
+    const first = pick ? findThread(home!, pick) : null;
+    if (!first) return void (pick && c.ui.notify(`pp: no thread ${pick}; /pp status lists them`, "warning"));
     const filesOf = await viewer(c, first);
     if (filesOf) await view(c, "", [filesOf]);
   }
@@ -456,11 +472,18 @@ export default function (pi: ExtensionAPI): void {
       };
     }, { overlay: true, overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 } });
   }
-  async function view(c: ExtensionContext, path: string, threads = openThreads()): Promise<void> {
-    if (!home || c.mode !== "tui") return c.ui.notify("pp: not active in this session", "warning");
-    if (path) return void (await viewer(c, { file: resolve(home, path), title: path }));
+  async function view(c: ExtensionContext, path: string, only?: ThreadRef[]): Promise<void> {
+    if (notActive(c)) return c.ui.notify(notActive(c), "warning");
+    const threads = only ?? openThreads();
+    const ref = /^t\d+$/.test(path) ? findThread(home!, path) : null;
+    if (ref) return view(c, "", [ref]);
+    // The usual home is <repo>/.pp, so a repo path such as README.md is tried in the repo next.
+    const dirs = [...new Set([home!, readJson<Partial<Config>>(paths.config(home!))?.repo].filter((d): d is string => !!d))];
+    const files = [...new Set(dirs.map((d) => resolve(d, path)))];
+    if (path) return void (await viewer(c, { file: files.find((f) => existsSync(f)) ?? files[0]!, title: path, where: `looked in ${dirs.join(" and ")}` }));
     const changes = changesOf(threads);
-    if (!changes.length) return c.ui.notify("pp: no changed files in open local threads", "warning");
+    const remote = threads.filter((t) => t.meta.host).length;
+    if (!changes.length) return c.ui.notify(`pp: no changed files${remote ? `; ${remote} of ${threads.length} threads run on a Rex host, their files are there` : threads.length ? " yet" : "; no open threads"}`, "warning");
     const picked = await pickChange(c, changes, threads.length === 1 ? threads[0]!.meta.id : "changed files");
     // Several threads changed the file: the operator chooses whose version to open.
     const label = picked && picked.length > 1 ? await c.ui.select(`${picked[0]!.rel} changed by`, picked.map((x) => x.thread)) : picked?.[0]?.thread;
@@ -468,8 +491,9 @@ export default function (pi: ExtensionAPI): void {
     if (item) await viewer(c, { file: item.file, title: `${item.thread} · ${item.rel}${item.dirty ? " *" : ""}` });
   }
   // Resolves with the thread when the operator pressed f to pick one of its files.
-  function viewer(c: ExtensionContext, src: ThreadRef | { file: string; title: string }): Promise<ThreadRef | undefined> {
+  function viewer(c: ExtensionContext, src: ThreadRef | { file: string; title: string; where?: string }): Promise<ThreadRef | undefined> {
     let ref = src;
+    let [turn, shown, from] = [0, 0, undefined as ThreadRef | undefined]; // turn 0 follows the last; from: the thread whose brief is shown
     return c.ui.custom<ThreadRef | undefined>((tui, theme, keys, done) => {
       let [seen, head, back] = ["", "", "file" in src ? Infinity : 0]; // back: rows scrolled up from the end; a file opens at its top
       let total: number | undefined; // wrapped rows at the last render; undefined after a thread switch
@@ -483,16 +507,19 @@ export default function (pi: ExtensionAPI): void {
           const st = statSync(ref.file, { throwIfNoEntry: false });
           const ok = st?.isFile() && st.size <= 2_000_000;
           if (`${st?.size}:${st?.mtimeMs}` !== seen || text === undefined) [seen, text] = [`${st?.size}:${st?.mtimeMs}`, ok ? read(ref.file) : ""];
-          const bad = !st?.isFile() ? ": not found" : !ok ? ": over 2 MB" : text === undefined ? ": unreadable" : "";
+          const bad = st?.isDirectory() ? ": is a folder" : !st ? `: not found${ref.where ? ` (${ref.where})` : ""}` : !ok ? ": over 2 MB" : text === undefined ? ": unreadable" : "";
           head = theme.fg(bad ? "error" : "accent", theme.bold(`${oneLine(ref.title)}${bad}`));
           return tui.requestRender();
         }
-        const s = threadStatus(ref);
-        const out = paths.out(paths.turn(ref.dir, s.turn));
-        const st = s.turn ? statSync(out, { throwIfNoEntry: false }) : undefined;
-        if (`${ref.meta.id}:${s.turn}:${st?.size}` !== seen) [seen, lines] = [`${ref.meta.id}:${s.turn}:${st?.size}`, viewLines(ref.meta.agent, st?.size ? read(out) ?? "" : "")];
+        const last = threadStatus(ref).turn;
+        if (turn >= last) turn = 0; // past the last turn: follow the live end again
+        const dir = paths.turn(ref.dir, (shown = turn || last));
+        const s = { state: shown ? turnState(dir) : "none", result: readJson<Result>(paths.result(dir)) };
+        const out = paths.out(dir);
+        const st = shown ? statSync(out, { throwIfNoEntry: false }) : undefined;
+        if (`${ref.meta.id}:${shown}:${st?.size}` !== seen) [seen, lines] = [`${ref.meta.id}:${shown}:${st?.size}`, viewLines(ref.meta.agent, st?.size ? read(out) ?? "" : "")];
         const state = s.result?.error ? `failed: ${oneLine(s.result.error)}` : s.state === "running" && st ? `running, quiet ${ago(Date.now() - st.mtimeMs, true)}` : s.state;
-        head = theme.fg(s.result?.error ? "error" : "accent", theme.bold(`${ref.meta.id} turn ${s.turn} ${state} · ${ref.meta.agent} · ${oneLine(ref.meta.title)}`));
+        head = theme.fg(s.result?.error ? "error" : "accent", theme.bold(`${ref.meta.id} turn ${shown}${turn ? ` of ${last}` : ""} ${state} · ${ref.meta.agent} · ${oneLine(ref.meta.title)}`));
         tui.requestRender();
       };
       load(); // before the timer: a throw here must not leave it running
@@ -509,15 +536,19 @@ export default function (pi: ExtensionAPI): void {
           // Every row is padded and the bars have a background: the chat underneath must not show through.
           const bar = (l: string) => theme.bg("selectedBg", ` ${truncateToWidth(l, w - 2, "…", true)} `);
           const pad = (l: string) => l + " ".repeat(Math.max(0, w - visibleWidth(l)));
-          const hint = theme.fg("dim", `${back ? `↓ ${back} more · ` : ""}↑↓ scroll · ${"file" in ref ? "" : "f files · Tab next thread · "}Esc or Ctrl+Q closes`);
+          const hint = theme.fg("dim", `${back ? `↓ ${back} more · ` : ""}↑↓ scroll · ${"file" in ref ? (from ? "b back · " : "") : "[ ] turns · b brief · f files · Tab next thread · "}Esc closes`);
           return [bar(head), ...body.map((l) => pad(truncateToWidth(l, w))), ...Array<string>(rows() - body.length).fill(" ".repeat(w)), bar(hint)];
         },
         handleInput(d) {
           if (keys.matches(d, "tui.select.cancel") || matchesKey(d, "ctrl+q")) return done(undefined);
           const t = "file" in ref ? null : ref;
           if (t && matchesKey(d, "f")) return done(t);
-          if (t && keys.matches(d, "tui.input.tab")) [ref, back, total] = [openThreads().find((_t, i, a) => a[i - 1]?.meta.id === t.meta.id) ?? openThreads()[0] ?? t, 0, undefined];
+          if (t && keys.matches(d, "tui.input.tab")) [ref, back, total, turn] = [openThreads().find((_t, i, a) => a[i - 1]?.meta.id === t.meta.id) ?? openThreads()[0] ?? t, 0, undefined, 0];
+          if (t && (d === "[" || d === "]")) [turn, back, total] = [d === "[" ? Math.max(1, shown - 1) : shown + 1, 0, undefined];
+          if (matchesKey(d, "b") && (t || from)) [ref, back, total, from] = t ? [{ file: paths.brief(t.dir), title: `${t.meta.id} brief` }, Infinity, undefined, t] : [from!, 0, undefined, undefined];
           back += keys.matches(d, "tui.select.up") ? 1 : keys.matches(d, "tui.select.down") ? -1 : keys.matches(d, "tui.select.pageUp") ? rows() : keys.matches(d, "tui.select.pageDown") ? -rows() : 0;
+          if (d === "g" || matchesKey(d, "home")) back = Infinity; // holdBack clamps it to the top
+          if (d === "G" || matchesKey(d, "end")) [back, turn] = [0, 0];
           load();
         },
         dispose: () => void (clearInterval(timer), (watching = false), updateStatus()), // pi also disposes without done(): /reload, session switch
@@ -530,16 +561,28 @@ export default function (pi: ExtensionAPI): void {
     try { md = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8"); } catch {}
     c.ui.notify(changelogNews((await latest.notes(pkgVersion() || LOADED)) ?? md, LOADED, latest.version()), "info");
   }
+  // The home's own notes (NOW.md, memory/, changelog/): files the operator is pointed at.
+  const homeFiles = () => ["", "memory/", "changelog/"].flatMap((d) => { try { return readdirSync(join(home!, d), { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => d + e.name); } catch { return []; } });
   const completions = (prefix: string) => {
     if (!home) return null;
-    if (prefix.startsWith("view ")) return changesOf(openThreads()).map((i) => ({ value: `view ${i.file}`, label: `${i.thread} · ${i.rel}` })).filter((i) => i.label.includes(prefix.slice(5).trim()));
-    const items = [{ value: "view", label: "view", description: "a file an open thread changed" }, { value: "changelog", label: "changelog", description: "changes newer than the running version" }, ...openThreads().map((t) => ({ value: `thread ${t.meta.id}`, label: t.meta.id, description: oneLine(t.meta.title) }))];
-    return items.filter((i) => i.value.startsWith(prefix) || i.label.startsWith(prefix));
+    const all = listThreads(home);
+    const ids = [...all.filter((t) => t.meta.state === "open"), ...all.filter((t) => t.meta.state === "closed").slice(-5).reverse()].map((t) => ({ value: t.meta.id, label: t.meta.id, description: `${t.meta.state === "closed" ? "closed · " : ""}${oneLine(t.meta.title)}` }));
+    if (prefix.startsWith("view ")) return [...homeFiles().map((f) => ({ value: f, label: f })), ...changesOf(openThreads()).map((i) => ({ value: i.file, label: `${i.thread} · ${i.rel}` })), ...ids].map((i) => ({ ...i, value: `view ${i.value}` })).filter((i) => i.label.includes(prefix.slice(5).trim()));
+    const words = [["status", "threads, wakes, cap and versions"], ["view", "a file an open thread changed, or a path"], ["changelog", "changes newer than the running version"], ["help", "commands and viewer keys"]].map(([w, d]) => ({ value: w!, label: w!, description: d! }));
+    return [...words, ...ids].filter((i) => i.value.startsWith(prefix.replace(/^threads?\s+/, "")));
   };
   pi.registerCommand("pp", {
-    description: "[thread [id]] | view [path] | changelog: watch an open thread's current or last turn, or view a file a thread changed (f in the viewer picks one; Esc closes), or list changes newer than the running version",
+    description: "watch a thread, view its files, status; /pp help lists all",
     getArgumentCompletions: completions,
-    handler: async (args, c) => (args.trim() === "changelog" ? changelog(c) : /^view(\s|$)/.test(args.trim()) ? view(c, args.trim().slice(4).trim()) : watch(c, args)),
+    handler: async (args, c) => {
+      const [word, rest] = [args.trim().split(/\s/)[0], args.trim().replace(/^\S+\s*/, "")];
+      if (word === "view") return view(c, rest);
+      if (word === "changelog") return changelog(c);
+      if (word === "help" || word === "?") return c.ui.notify(HELP, "info");
+      if (word !== "status") return watch(c, args);
+      if (!home) return c.ui.notify(`pp: not active: ${inactive}`, "warning");
+      c.ui.notify(`${statusText()}\npi-projects ${LOADED} running, ${pkgVersion() || "unknown"} installed.`, "info");
+    },
   });
   pi.registerShortcut("ctrl+q", { description: "Watch a thread (/pp)", handler: (c) => watch(c) });
 
@@ -548,6 +591,7 @@ export default function (pi: ExtensionAPI): void {
     if (!isTrustedHome(c.cwd)) {
       home = null; // a new session elsewhere must not keep the old home
       ctx = null;
+      inactive = isHome(c.cwd) ? UNTRUSTED : "no pp.json here; start with pi-projects chat";
       if (c.hasUI && isHome(c.cwd)) c.ui.setStatus("pp", `pp: not active, ${UNTRUSTED}`);
       return;
     }
@@ -559,8 +603,7 @@ export default function (pi: ExtensionAPI): void {
       busy = (err as Error).message;
     }
     if (busy) { // two coordinators would both claim reports; the other one keeps the home
-      home = null;
-      ctx = null;
+      [home, ctx, inactive] = [null, null, busy];
       if (c.hasUI) c.ui.setStatus("pp", `pp: not active, ${busy}`);
       return;
     }
