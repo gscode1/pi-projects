@@ -152,7 +152,7 @@ export default function (pi: ExtensionAPI): void {
   function send(customType: string, content: string, kind: string, list: Report[], ids: string[] = []): void {
     try {
       const titles = [...new Set(list.map((r) => r.thread && (oneLine(findThread(home!, r.thread)?.meta.title) || r.thread)).filter(Boolean))];
-      Promise.resolve(pi.sendMessage({ customType, content, display: true, details: { ids, label: [kind, ...titles].join(" · ") } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
+      Promise.resolve(pi.sendMessage({ customType, content, display: true, details: { ids, label: kind === "report" ? `message from thread: ${titles.join(" · ")}` : [kind, ...titles].join(" · ") } }, { triggerTurn: true, deliverAs: "followUp" }) as unknown).catch(() => {});
     } catch {
       // reported again at the next session start
     }

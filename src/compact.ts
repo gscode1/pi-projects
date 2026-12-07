@@ -12,7 +12,7 @@ export function hiddenRenderers(): ToolRenderers {
   };
 }
 
-// A report, wake or retry starts a coordinator run: one dim line marks it, e.g. "── report · codex support · 08:45".
+// A report, wake or retry starts a coordinator run: one dim line marks it, e.g. "── message from thread: codex support · 08:45".
 // Only the TUI sees it; the model gets the message content as before.
 export const runMarker: MessageRenderer<{ label?: string }> = (m, { outputPad }, theme): Component => {
   const d = new Date(m.timestamp);
