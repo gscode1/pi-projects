@@ -270,6 +270,31 @@ test("a thread id claimed by another pi instance is skipped", async () => {
   assert.equal(ref.meta.id, "t2");
 });
 
+test("a report carries the git facts and the check the wrapper saw, not the agent's claim", { timeout: 60_000 }, async () => {
+  const { home, cfg } = project();
+  const remote = join(tempDir(), "remote.git");
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  // setup stands in for the agent's work: one commit, one file left uncommitted.
+  const setup = "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m work && echo x > dirty.txt";
+  const c = { ...cfg, setup, check: "echo checking; exit 3" };
+  const { ref, turn } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, c, { title: "f", agent: "pi", brief: "b" }));
+  const r = await result(ref, turn);
+  assert.equal(r.git, "1 commit on main, 1 uncommitted file, not pushed");
+  assert.deepEqual(r.check, { exit: 3, tail: "checking" });
+  assert.match(claimNew(home)[0]!.text, /^t1 turn 1 finished \(exit 0, .*\)\.\nSeen by pi-projects: 1 commit on main, 1 uncommitted file, not pushed; check FAILED \(exit 3\):\nchecking\nPELICAN-7$/);
+  for (const args of [["remote", "add", "origin", remote], ["push", "-q", "-u", "origin", "HEAD"]]) execFileSync("git", args, { cwd: ref.meta.worktree! });
+  const two = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => startTurn(home, { ...c, check: "exit 0" }, ref, "next"));
+  assert.equal((await result(ref, two)).git, "1 commit on main, 1 uncommitted file, pushed");
+  assert.match(claimNew(home)[0]!.text, /\nSeen by pi-projects: 1 commit on main, 1 uncommitted file, pushed; check passed\nPELICAN-7$/);
+  const three = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => startTurn(home, { ...c, check: "sleep 30" }, ref, "again", { timeout: 0.03 }));
+  assert.equal((await result(ref, three)).check?.exit, null);
+  assert.match(claimNew(home)[0]!.text, /check FAILED \(killed at the deadline\)/);
+  // A research thread has no worktree: no facts and no check.
+  const { ref: research, turn: t } = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, c, { title: "r", agent: "pi", brief: "b", worktree: false }));
+  const rr = await result(research, t);
+  assert.ok(rr.git === undefined && rr.check === undefined);
+});
+
 test("a failed setup is reported as such and rerun on the next turn", async () => {
   const { home, cfg } = project();
   const flag = join(tempDir(), "ok");

@@ -35,7 +35,10 @@ function resultReport(home: string, threadId: string, id: string): Report {
       // Not a failure: the agent may have acted on it anyway, the coordinator decides.
       const n = r.unread?.length ?? 0;
       const unread = n ? `\n${n} mid-turn message${n > 1 ? "s were" : " was"} not confirmed read: "${String(r.unread![0]).slice(0, 100)}"; pp_send ${n > 1 ? "them" : "it"} again if still needed.` : "";
-      return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${ran}${!r.error && r.stoppedAfterAnswer ? "background task stopped" : r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}${unread}` };
+      // Seen by the wrapper, not claimed by the agent: the coordinator judges "done" against these.
+      const check = r.check && (r.check.exit === 0 ? "check passed" : `check FAILED (${r.check.exit === null ? "killed at the deadline" : `exit ${r.check.exit}`}):\n${r.check.tail}`);
+      const seen = r.git || check ? `\nSeen by pi-projects: ${[r.git, check].filter(Boolean).join("; ")}` : "";
+      return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${ran}${!r.error && r.stoppedAfterAnswer ? "background task stopped" : r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).${seen}\n${final || "(no final message)"}${unread}` };
     }
   } catch {}
   // A torn or foreign result.json still ends the turn, so it is still reported (§4 item 3).

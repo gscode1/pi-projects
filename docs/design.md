@@ -106,6 +106,7 @@ Non-goals for v1:
   - The extension writes `run.json` (agent, argv, env, stdin, cwd, session id, deadline, and the model and thinking the turn runs with, which its report names when either is set: `t3 turn 4 finished (claude opus/high, exit 0, …)`) and starts `node pp-run.js <turn dir>`; the wrapper writes `pid` (its own and the agent's pid with start times).
   - A print turn's prompt is the command's stdin (`run.json` `stdin`, written and closed), so no prompt is in argv except live opencode's; setup runs before it with `</dev/null`.
   - On exit the wrapper writes `result.json`: exit code or signal, final message (claude's refused tools appended), error, session id, usage, start and end time, `timedOut`, `lost`.
+  - A worktree turn's `result.json` also holds what the wrapper saw, not what the agent claims. `check` is the exit code and last 10 lines (1,000 chars) of `pp.json` `check`, run in the worktree with `sh -c` after the agent exits unless the turn was stopped or timed out; the turn's deadline kills it too (exit null), and its output goes to `turns/<n>/check.log`. `git` is one line from `git status --porcelain --branch` and `git rev-list --count <base>..HEAD`, taken after the check: `2 commits on origin/main, detached HEAD, 1 uncommitted file, not pushed` (or `pushed`, `N not pushed`, `its remote branch is gone`). The report puts both in one line after its first, `Seen by pi-projects: …; check passed` or `check FAILED (exit 1):` plus the tail, and the guide tells the coordinator that this line wins over the agent's words.
   - The exit code is not enough: pi exits 0 on a model error (last assistant message has `stopReason` `"error"`, `"aborted"` or `"length"`, the last a truncated answer), and claude's `result` line can say `subtype: "success"` with `is_error: true`. A killed run has no terminal event (pi `agent_end`, claude `result`). claude's `total_cost_usd` is cumulative over the session; this turn's cost is the sum of `model_usage_since_last_result[*].costUSD`. The package's `decide()` picks the outcome: a finished answer stands even when the deadline kill came after it, opencode's only with exit 0 or when its wrapper died and nobody saw the exit; `finish()` wraps it in pi-projects' own causes (the stop marker, a failed setup, a lost wrapper).
   - claude can emit several `result` lines in one run: a background task (`run_in_background`) keeps the process alive and adds a model turn when it ends. The last `result` can be a short follow-up, so the final message is all `result` texts joined; the cost is the sum over them. The thread prompt says not to leave background tasks running; the deadline covers the rest.
   - The write goes to a temp file and is then `link()`ed into place, so the first writer wins over the poller's lost-turn writer.
@@ -156,7 +157,7 @@ Non-goals for v1:
 
 ```
 <project-home>/                    default <repo>/.pp, a plain folder; git tracks only the operator's files
-  pp.json                          { repo (".." for <repo>/.pp), base, setup, cap, timeout, agentArgs, coordinatorExtensions, hosts }
+  pp.json                          { repo (".." for <repo>/.pp), base, setup, check, cap, timeout, agentArgs, coordinatorExtensions, hosts }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   SYSTEM.md                        optional, operator-owned: replaces the built-in guide (`pp_guide`); written by `pi-projects system`
   MEMORY.md                        one line per fact; details in memory/<topic>.md (in the prompt, 3,000 chars shown)
@@ -166,7 +167,7 @@ Non-goals for v1:
   threads/<id>-<slug>/
     meta.json                      agent, model, thinking, repo, worktree, branch, base, host, session id, state
     brief.md                       goal and "done means"
-    turns/<n>/{prompt.md,run.json,pid,out.jsonl,wrapper.log,result.json,stopped,reported,handled,inbox/ or inbox.closed/}
+    turns/<n>/{prompt.md,run.json,pid,out.jsonl,wrapper.log,check.log,result.json,stopped,reported,handled,inbox/ or inbox.closed/}
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
