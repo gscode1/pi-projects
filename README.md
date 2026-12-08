@@ -27,11 +27,23 @@ Status: v0.2, in use. Design: [docs/design.md](https://github.com/gscode1/pi-pro
 
 ## Install
 
+Pick one of the two ways. Both give you the `pi-projects` command, which `init` and `chat` need, but with `pi install` you have to link it yourself.
+
+**npm (recommended):** nothing else to do; the command is on your `PATH`.
+
 ```sh
 npm install -g @gscode1/pi-projects
 ```
 
-This puts the `pi-projects` command on your `PATH`. `pi-projects chat` loads the extension itself, so `pi install` is not needed. If you install it as a pi package anyway, the extension stays inert in every directory that is not a project home.
+**pi package:** `pi install` keeps packages in pi's own folder and does not put their commands on your `PATH`, so link the command into a folder that is (here `~/.local/bin`):
+
+```sh
+pi install npm:@gscode1/pi-projects
+mkdir -p ~/.local/bin
+ln -s ~/.pi/agent/npm/node_modules/.bin/pi-projects ~/.local/bin/pi-projects
+```
+
+If `~/.local/bin` is not on your `PATH` yet, add it in your shell profile. The link survives `pi update`. Installed this way, the extension also loads in your other pi sessions, where it stays inert in every directory that is not a project home. `pi-projects chat` loads it itself either way.
 
 After an upgrade, restart every running coordinator: a running pi keeps the old build, and `/reload` is not enough. The status line says so when it happens, and also when npm has a newer version; `PI_OFFLINE=1` or `PI_SKIP_VERSION_CHECK=1` turns that check off.
 
