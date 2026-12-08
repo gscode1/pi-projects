@@ -81,6 +81,13 @@ test("a definite launch failure rolls back both sides; after a dropped connectio
   await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => newThread(home, { ...cfg, base: "gone" }, { title: "b", agent: "pi", brief: "b", host: "h1", base: "origin/main" }));
 });
 
+test("a host that runs 0.7.0 refuses launch2 with a hint to update it, and the turn is rolled back", async () => {
+  const { home, cfg } = project();
+  await assert.rejects(withEnv({ FAKE_REX_OLD_HOST: "1" }, () => newThread(home, cfg, { title: "x", agent: "pi", brief: "b", host: "h1" })),
+    /^Error: host h1 runs an older pi-projects \(before 0\.8\.0\); update it on the host: host h1: pi-projects: no thread at \S+\/turns\/1$/);
+  assert.deepEqual(readdirSync(paths.threads(home)), [".ids"]);
+});
+
 test("stop, a dead host wrapper, a host down past the grace, a hung host, and no rex call without hosts", async () => {
   const { home, cfg, host, mirror } = project();
   const slow = { FAKE_SLEEP_MS: "60000" };

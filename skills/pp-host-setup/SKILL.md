@@ -49,7 +49,8 @@ Steps:
    - Check: `command -v pi-projects`.
 9. **Agents:** install the missing ones (install only, no logins).
    - pi must be 1.8.0: `npm install -g @earendil-works/pi-coding-agent@1.8.0`. An older pi has no `--session-id`, and every turn fails with "Unknown option".
-   - Check: `pi --version`.
+   - opencode must be 2.4 or newer (needs `opencode run --standalone`). 1.19.6 has no `--standalone`, and every turn fails with its usage text; 2.4.4 works.
+   - Check: `pi --version`, and `opencode --version` when opencode is wanted.
 10. **Hand-off (manual):** give the operator the exact steps to do on the host themselves (a Rex window on it, or ssh), then wait:
     - log in each agent wanted there (`claude`, then `/login`; `pi`, then `/login` or a provider key; agy through its own login; `opencode auth login`; `codex login`, or `codex login --device-auth` on a host without a browser);
     - `gh auth login`, then `gh auth setup-git`, so that `git push` uses it;

@@ -41,6 +41,13 @@ test("a report within the prompt's 4000 characters arrives whole, a longer one k
   assert.match(claimNew(home)[0]!.text, /^t3 turn 1 finished[\s\S]*\n2 mid-turn messages were not confirmed read: "stop"; pp_send them again if still needed\.$/);
 });
 
+test("a finished turn that pp stopped after its answer reads background task stopped, not its exit code", () => {
+  const home = tempDir();
+  const turn = paths.turn(thread(home, 1), 1);
+  writeJson(paths.result(turn), { ...readJson<Result>(paths.result(turn))!, exit: 143, stoppedAfterAnswer: true });
+  assert.match(claimNew(home)[0]!.text, /^t1 turn 1 finished \(background task stopped, 4 min, \$0\.50\)\./);
+});
+
 test("claims each result and due wake once, re-reports until handled", () => {
   const home = tempDir();
   thread(home, 1, { turns: 2, final: "x".repeat(5000) });

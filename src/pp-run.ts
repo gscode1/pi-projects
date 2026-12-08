@@ -95,6 +95,7 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
     startedAt,
     endedAt: new Date().toISOString(),
     ...(unread.length ? { unread } : {}),
+    ...(partial.stoppedAfterAnswer ? { stoppedAfterAnswer: true } : {}),
   } satisfies Result);
 }
 
@@ -286,7 +287,7 @@ export async function runTurn(turnDir: string): Promise<void> {
       try {
         if (stdin || rpcLive) step(false); // receipts printed after the last tick
       } catch {}
-      finish(turnDir, spec, startedAt, { exit: code, signal, timedOut });
+      finish(turnDir, spec, startedAt, { exit: code, signal, timedOut, ...(killed && !timedOut ? { stoppedAfterAnswer: true } : {}) });
       resolve();
     });
   });
