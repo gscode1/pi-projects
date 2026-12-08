@@ -2,8 +2,8 @@
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { isSameProcess, processStart } from "./proc.ts";
-import type { AgentName, Thinking, Usage } from "./agents.ts";
+import { isSameProcess, processStart } from "@gscode1/agent-adapters/proc";
+import type { AgentName, Thinking, Usage } from "@gscode1/agent-adapters";
 
 export type { AgentName, Thinking, Usage };
 
@@ -40,6 +40,8 @@ export interface ThreadMeta {
 export interface RunSpec {
   agent: AgentName;
   argv: string[];
+  env?: Record<string, string>; // on top of agentEnv()
+  stdin?: string; // the command's stdin: written, then closed unless live (print turns: the prompt)
   cwd: string;
   sessionId: string;
   model?: string; // model and thinking: what the turn runs with, for its report
@@ -48,7 +50,7 @@ export interface RunSpec {
   graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
   setup?: string; // the project setup command, run before the agent until it has succeeded once (thread dir `setup-done`)
   resume?: boolean; // an earlier turn started the agent, so its session should exist
-  live?: boolean; // inbox/ messages reach the running agent, over its stdin (as prompt.md does) or its server (docs/midturn-pp-send.md)
+  live?: boolean; // inbox/ messages reach the running agent, over its stdin (as the prompt does) or its server (docs/midturn-pp-send.md)
   config?: Record<string, string>; // ACP session config options (agy: model, thought_level), set before the prompt
   idleMs?: number; // from closing stdin after the agent settled to the kill; tests shorten it
 }

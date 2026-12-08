@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type ThreadRef } from "../src/home.ts";
-import { isPidAlive, processStart } from "../src/proc.ts";
+import { findThread, paths, readJson, writeJson, type Config, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
+import { isPidAlive, processStart } from "@gscode1/agent-adapters/proc";
 import { closeThread, newThread, queueMessage, startTurn, stopThread, sweepLost, threadStatus, briefPrompt } from "../src/threads.ts";
 import { claimNew } from "../src/reports.ts";
 import { fakeAgentsOnPath, fixture, tempDir, waitFor, withEnv } from "./helpers.ts";
@@ -282,15 +282,18 @@ test("a thread whose first turn cannot start leaves no dir, worktree or branch",
   assert.equal(execFileSync("git", ["worktree", "list"], { cwd: cfg.repo, encoding: "utf8" }).trim().split("\n").length, 1);
 });
 
-test("startTurn refuses a NUL byte or a huge message in argv and leaves no turn dir behind when it fails", async () => {
+test("startTurn refuses a NUL byte and leaves no turn dir behind when it fails; a print turn takes a 120 kB message on stdin", async () => {
   const { home, cfg } = project();
   const { ref } = await withEnv({ FAKE_FIXTURE: fixture("codex-ok") }, () => newThread(home, cfg, { title: "x", agent: "codex", brief: "b" }));
   await result(ref, 1);
   assert.throws(() => startTurn(home, cfg, ref, "a\0b"), /NUL byte/);
-  assert.throws(() => startTurn(home, cfg, ref, "é".repeat(60_000)), /over the limit/); // E2BIG on Linux
   assert.throws(() => startTurn(home, { ...cfg, agentArgs: undefined } as unknown as Config, ref, "again")); // fails after mkdir
   assert.deepEqual(readdirSync(paths.turns(ref.dir)), ["1"]);
   assert.equal(threadStatus(ref).state, "done");
+  const big = "é".repeat(60_000); // E2BIG as one argv entry on Linux
+  await withEnv({ FAKE_FIXTURE: fixture("codex-ok") }, () => startTurn(home, cfg, ref, big));
+  assert.ok(readJson<RunSpec>(paths.run(paths.turn(ref.dir, 2)))!.stdin!.startsWith(big));
+  assert.equal((await result(ref, 2)).error, null);
 });
 
 test("a live turn takes a 120 kB message over stdin; pp_send to a running turn queues or refuses with the reason", async () => {

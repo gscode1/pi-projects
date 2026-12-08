@@ -405,27 +405,27 @@ live only.
 
 ## 8. Shared agent module: constraints from potok
 
-The shared module is planned for **pi-projects, pi-tick and potok** together, so there is one
-maintained agent layer. [potok](https://github.com/gscode1/potok) is the project that already copied
-`src/agents.ts` and `src/proc.ts`, for one-shot print-mode agent calls. Once potok v1 and phase 1
-have both shipped, the print-mode part becomes the shared module; argv stays per tool. Nothing is
-extracted before that. Until then the rules below keep the seam cheap. If this file is deleted
-before the extraction, §8 moves to design.md first.
+The shared module is [`@gscode1/agent-adapters`](https://github.com/gscode1/agent-adapters), extracted
+from potok and this tree. pi-projects uses 0.2.0, pinned exactly, since #347 (design.md §3.3 and
+decision 49). The package owns the mechanics, pi-projects the policy (agent-adapters design §3 and
+§8 items 3, 7, 8 and 13). §8.2 and §8.3 are the history that led there.
 
 ### 8.1 Seam rules
 
-- `parse(out)` per agent stays a **pure function of the stream text** (true today). Live-mode parsing
-  (item 11, §3.4) may add records it recognizes, but no state carried between calls.
-- Live protocol code (rpc, stream-json input, serve, ACP) goes only in the `live` table field
-  (item 13); its running state (offsets, deliveries, request ids) lives in pp-run. Neither is mixed
-  into `parse`.
-- Success is **decided from the final event, never the exit code**, in `parse` (`completed`,
-  `error`). Live mode reuses `parse`. Causes only the caller knows (stop, deadline, setup, lost,
-  item 23's resume) stay in `finish()`.
-- `killTree`, `treeGroups`, `agentEnv` and `processStart` stay in `proc.ts`, which imports nothing
-  from threads, home or other pi-projects types (true today: only `node:child_process`).
-- `argv` and `parse` take plain options objects and no pi-projects types. **Not true today:**
-  `agents.ts` imports `AgentName`, `Thinking` and `Usage` from `home.ts` (item 26).
+- `parse(out)` is the package's, a pure function of the stream text matched per line; it reads ACP
+  too. Live running state (offsets, deliveries, request ids, supersede and settle) stays in pp-run and
+  is never mixed into `parse`.
+- Live protocol code: the stdin codec (`live.line`, `read`, `settled`) and the ACP request builders
+  and agy's config options are the package's; the ACP client, opencode's serve script, its argv (the
+  prompt after `--`) and its HTTP client are pi-projects'.
+- Success is decided from the final event, never the exit code alone, by the package's `decide()`: a
+  finished answer stands after a kill, and opencode's needs exit 0. Causes only pi-projects knows (the
+  stop marker, a failed setup, a lost wrapper) wrap it in `finish()`.
+- Policy (permissions, tool lists, MCP, hooks, settings, context files) is `args`/`env` from
+  `agents.ts`; the package passes it through. pi-projects itself drops `--settings` from a local agy
+  turn's args: `agy acp` refuses it, and under ACP no MCP deny holds (agy #1966, accepted, §7.2).
+- What pi-projects needs and the package lacks goes to the package as an issue and lands along one of
+  its seams (agent-adapters design §6), not as a local patch.
 
 ### 8.2 Fixes potok found, checked against this tree (83cc9b0)
 
@@ -459,7 +459,7 @@ potok's own SIGHUP and EPIPE work is still on its branch `31-agent-fixes`, not o
 These are potok's evidence, dated 2026-12-07. The CLI runs were not rerun here.
 
 - claude 2.1.337: an unknown model ends with `subtype: "success"` and `is_error: true`. Decide by
-  `is_error` (`parse` already does; its message then starts `success:`).
+  `is_error` (the package's parser does; its message is the result text).
 - claude `--json-schema`: the answer arrives in `result.structured_output`; take it from the last
   `result` that has one, since a follow-up `result` has none. `--resume <id> --tools ""` keeps the
   `StructuredOutput` tool.

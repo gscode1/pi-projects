@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COORDINATOR_TOOLS, checkHome, chatArgs, findHome, init, isTrustedHome, mainCheckout, piVersionWarning, trustLine, writeSystem } from "../src/cli.ts";
 import { loadConfig, paths, writeOnce } from "../src/home.ts";
-import { processStart } from "../src/proc.ts";
+import { processStart } from "@gscode1/agent-adapters/proc";
 import { GUIDE } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
 

@@ -5,13 +5,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { agents, newSessionId } from "./agents.ts";
+import { agentEnv, isProvenProcess, isSameProcess, killTree } from "@gscode1/agent-adapters/proc";
+import { agents, newSessionId, takesMessages, turnCommand } from "./agents.ts";
 import {
   ensureDir, idNumber, listThreads, listTurns, mark, paths, readJson, THINKING, writeJson,
   type AgentName, type Config, type PidFile, type Result, type RunSpec, type Thinking, type ThreadMeta, type ThreadRef,
 } from "./home.ts";
-import { isProvenProcess, isSameProcess, killTree, agentEnv } from "./proc.ts";
-import { finish, setupDone, spawnWrapper } from "./pp-run.ts";
+import { finish, GRACE_MS, setupDone, spawnWrapper } from "./pp-run.ts";
 import { closeRemote, launch, stopRemote } from "./rex.ts";
 
 export type TurnState = "running" | "done" | "lost";
@@ -120,19 +120,20 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   const started = outs.some((f) => existsSync(f) && /^\{/m.test(readFileSync(f, "utf8")));
   if (n > 1) message = started ? `${message}\n\n${REPORT_REMINDER}` : `${briefPrompt(meta, readFileSync(paths.brief(ref.dir), "utf8"))}\n\nThe coordinator adds:\n${message}`;
   // A host's pp-run may be older, and Rex has no inbox route yet, so host turns stay in print mode.
-  const live = !meta.host && !!agents[meta.agent].live;
-  // Linux refuses a single argument over 128 KiB (E2BIG); the prompt is one unless it goes over stdin (not opencode's).
-  if (!(live && !agents[meta.agent].live?.send) && Buffer.byteLength(message) > 120_000) throw new Error(`the message is ${Buffer.byteLength(message)} bytes with the brief and reminder, over the limit of 120000; put long text in a file and give its path`);
+  const live = !meta.host && takesMessages(meta.agent);
+  // Linux refuses a single argument over 128 KiB (E2BIG); the prompt goes over stdin except in live opencode's argv.
+  if (live && meta.agent === "opencode" && Buffer.byteLength(message) > 120_000) throw new Error(`the message is ${Buffer.byteLength(message)} bytes with the brief and reminder, over the limit of 120000; put long text in a file and give its path`);
   const dir = paths.turn(ref.dir, n);
   ensureDir(paths.turns(ref.dir));
   mkdirSync(dir); // atomic: the one-turn lock
   try { // a turn dir without run.json would count as running for the start grace
     writeFileSync(paths.prompt(dir), message);
-    const o = { sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree, live, turnDir: dir };
-    const config = live ? agents[meta.agent].live?.config?.(o) : undefined;
+    const c = turnCommand(meta.agent, { sessionId: meta.sessionId, prompt: message, model: meta.model, thinking: meta.thinking, extra: cfg.agentArgs[meta.agent] ?? [], noContext: !meta.worktree, live, turnDir: dir });
     const spec: RunSpec = {
       agent: meta.agent,
-      argv: agents[meta.agent].argv(o),
+      argv: [c.bin, ...c.args],
+      ...(Object.keys(c.env).length ? { env: c.env } : {}),
+      ...(c.stdin !== null ? { stdin: c.stdin } : {}),
       cwd: meta.worktree ?? ref.dir,
       sessionId: meta.sessionId,
       // What this turn runs with, for its report; opencode drops thinking without a model.
@@ -142,7 +143,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
       ...(started ? { resume: true } : {}),
       ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
       ...(live ? { live } : {}),
-      ...(config ? { config } : {}),
+      ...(c.config ? { config: c.config } : {}),
     };
     if (live) mkdirSync(paths.inbox(dir));
     writeJson(paths.run(dir), spec);
@@ -291,7 +292,7 @@ export async function stopThread(ref: ThreadRef): Promise<string> {
   if (!proven && isSameProcess(pid.agent, pid.agentStart)) return `${ref.meta.id} turn ${turn} not stopped: pid ${pid.agent} cannot be verified as its agent; check it yourself`;
   writeFileSync(paths.stopped(dir), "");
   if (!proven) return `${ref.meta.id} turn ${turn} is ending; its report follows`;
-  await killTree(pid.agent, readJson<RunSpec>(paths.run(dir))?.graceMs);
+  await killTree(pid.agent, readJson<RunSpec>(paths.run(dir))?.graceMs ?? GRACE_MS);
   return `${ref.meta.id} turn ${turn} stopped; its report follows`;
 }
 
@@ -340,7 +341,7 @@ export async function sweepLost(home: string, now = Date.now(), onError: (turnDi
         if (state === "running") {
           if (now < spec.deadline || !pid?.agent) continue;
           timedOut = isProvenProcess(pid.agent, pid.agentStart);
-          if (timedOut) await killTree(pid.agent, spec.graceMs);
+          if (timedOut) await killTree(pid.agent, spec.graceMs ?? GRACE_MS);
           else error = `lost: pid ${pid.agent} is alive past the deadline but cannot be verified as the agent, so it was not killed`;
         }
         finish(dir, spec, new Date(statSync(existsSync(paths.run(dir)) ? paths.run(dir) : dir).mtimeMs).toISOString(), { lost: true, timedOut, error });

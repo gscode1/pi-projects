@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { agents } from "../src/agents.ts";
+import { agents, turnCommand } from "../src/agents.ts";
 import { MIDTURN, paths, readJson, writeJson, type AgentName, type PidFile, type Result, type RunSpec, type ThreadRef } from "../src/home.ts";
-import { isPidAlive } from "../src/proc.ts";
+import { isPidAlive } from "@gscode1/agent-adapters/proc";
 import { finish, runTurn, spawnWrapper } from "../src/pp-run.ts";
 import { queueMessage } from "../src/threads.ts";
 import { viewLines } from "../src/view.ts";
@@ -113,12 +113,16 @@ test("a turn the sweep already settled as lost does not start its agent", async 
   assert.equal(existsSync(paths.pid(dir)), false);
 });
 
-test("output the adapter cannot parse still ends in a result", () => {
+test("output the adapter cannot parse still ends in a result; refused tools are added to the answer", (t) => {
   const dir = tempDir();
   const spec: RunSpec = { agent: "claude", argv: [], cwd: dir, sessionId: "s1", deadline: 0 };
-  writeFileSync(paths.out(dir), JSON.stringify({ type: "result", subtype: "success", result: "ok", permission_denials: [null] }) + "\n");
+  writeFileSync(paths.out(dir), readFileSync(fixture("claude-denied")));
   finish(dir, spec, new Date().toISOString(), { exit: 0 });
-  assert.match(readJson<Result>(paths.result(dir))?.error ?? "", /could not parse/);
+  assert.match(readJson<Result>(paths.result(dir))?.final ?? "", /\n\n\(permission denied: Bash\)$/);
+  rmSync(paths.result(dir));
+  t.mock.method(agents.claude, "parse", () => { throw new Error("bad line"); }); // the package's parsers do not throw on any input seen
+  finish(dir, spec, new Date().toISOString(), { exit: 0 });
+  assert.match(readJson<Result>(paths.result(dir))?.error ?? "", /could not parse claude output: bad line/);
 });
 
 test("a resumed pi turn that found no session is an error; a first turn is not", () => {
@@ -137,6 +141,27 @@ test("a deadline kill is the cause even when the agent printed an error on its w
   assert.equal(readJson<Result>(paths.result(dir))?.error, "deadline reached; the turn was killed");
 });
 
+function finished(agent: AgentName, name: string, partial: Partial<Result>): string | null {
+  const dir = tempDir();
+  writeFileSync(paths.out(dir), readFileSync(fixture(name)));
+  finish(dir, { agent, argv: [], cwd: dir, sessionId: "s1", deadline: 0 }, "", partial);
+  return readJson<Result>(paths.result(dir))!.error;
+}
+
+test("a finished answer stands after a deadline kill, opencode's only with exit 0", () => {
+  const kill = { exit: null, signal: "SIGTERM", timedOut: true } as const;
+  assert.deepEqual([finished("pi", "pi-ok", kill), finished("opencode", "opencode-ok", kill), finished("opencode", "opencode-ok", { exit: 0 })], [null, "deadline reached; the turn was killed", null]);
+});
+
+test("a finished opencode answer stands when its wrapper died and nobody saw the exit, unless the deadline killed it", () => {
+  assert.deepEqual([finished("opencode", "opencode-ok", { lost: true }), finished("opencode", "opencode-ok", { lost: true, timedOut: true })], [null, "deadline reached; the turn was killed"]);
+});
+
+test("a print turn's prompt goes over stdin through setup", async () => {
+  const { dir } = await turn("pi", {}, { setup: "true", stdin: "PROMPT", argv: ["/bin/sh", "-c", "cat > got"] });
+  assert.equal(readFileSync(join(dir, "got"), "utf8"), "PROMPT");
+});
+
 test("a setup that changes directory leaves the agent in the turn's cwd", async () => {
   const { dir } = await turn("pi", {}, { setup: "mkdir sub && cd sub", argv: ["/bin/sh", "-c", ": > here"] });
   assert.ok(existsSync(join(dir, "here")));
@@ -148,15 +173,17 @@ async function live(agent: "pi" | "claude" | "opencode" | "agy", env: Record<str
   const dir = join(home, "turns", "1");
   mkdirSync(paths.inbox(dir), { recursive: true });
   writeFileSync(paths.prompt(dir), prompt);
-  const argv = agent === "opencode" ? ocArgv(dir, prompt) : [agent];
-  writeJson(paths.run(dir), { agent, argv, cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000, graceMs: 300, idleMs: 300, live: true, ...spec });
+  const c = liveCommand(agent, dir, prompt);
+  const argv = agent === "opencode" ? [c.bin, ...c.args] : [agent];
+  writeJson(paths.run(dir), { agent, argv, ...(c.stdin !== null ? { stdin: c.stdin } : {}), cwd: dir, sessionId: "s1", deadline: Date.now() + 60_000, graceMs: 300, idleMs: 300, live: true, ...spec });
   const ref = { dir: home, meta: { id: "t1", title: "t", agent, sessionId: "s1", state: "open", created: "" } } satisfies ThreadRef;
   const send = (m: string) => queueMessage(ref, 1, m);
   before.forEach(send);
   await withEnv(env, () => spawnWrapper(dir));
   return { dir, ref, send, result: async () => (await waitFor(() => existsSync(paths.result(dir)), 20_000), readJson<Result>(paths.result(dir))!) };
 }
-const ocArgv = (turnDir: string, prompt = "hi") => agents.opencode.argv({ sessionId: "s1", prompt, extra: [], live: true, turnDir });
+// As startTurn: the stdin codec's first line, "" for ACP, opencode's serve script with the prompt in argv.
+const liveCommand = (agent: AgentName, turnDir: string, prompt = "hi") => turnCommand(agent, { sessionId: "s1", prompt, extra: [], live: true, turnDir });
 const inboxFiles = (dir: string) => readdirSync(paths.inboxClosed(dir)).map((f) => f.replace(/^.*\./, ""));
 
 test("live pi: queued messages reach the running turn in order, one line per tick, and are marked read", async () => {
@@ -226,7 +253,7 @@ test("live: the deadline kills a turn with a queued message; it is unread", asyn
   const dir = join(tempDir(), "turns", "1");
   mkdirSync(paths.inbox(dir), { recursive: true });
   writeFileSync(paths.prompt(dir), "hi");
-  writeJson(paths.run(dir), { agent: "pi", argv: ["pi"], cwd: dir, sessionId: "s1", deadline: 1000, graceMs: 300, live: true });
+  writeJson(paths.run(dir), { agent: "pi", argv: ["pi"], stdin: liveCommand("pi", dir).stdin!, cwd: dir, sessionId: "s1", deadline: 1000, graceMs: 300, live: true });
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
   try {
     const ran = withEnv({ FAKE_STDIN: "pi", FAKE_GATE: join(dir, "never") }, () => runTurn(dir));
@@ -295,8 +322,8 @@ test("live opencode: the deadline kills the server with the run", { timeout: 30_
 
 test("opencode's live script refuses an empty password, and without its pp-run stops the server after the cap", { timeout: 30_000 }, async () => {
   const dir = tempDir();
-  const [cmd, ...args] = ocArgv(dir);
-  const script = (password: string) => spawnSync(cmd!, args, { env: { ...process.env, FAKE_OC: "1", OPENCODE_SERVER_PASSWORD: password }, encoding: "utf8", timeout: 25_000 });
+  const { bin, args } = liveCommand("opencode", dir);
+  const script = (password: string) => spawnSync(bin, args, { env: { ...process.env, FAKE_OC: "1", OPENCODE_SERVER_PASSWORD: password }, encoding: "utf8", timeout: 25_000 });
   const open = script("");
   assert.deepEqual([open.status !== 0, existsSync(join(dir, "server.txt"))], [true, false]);
   assert.match(open.stderr, /server would be open/);
@@ -315,7 +342,7 @@ test("live agy (ACP): config options before the prompt; a message supersedes the
   assert.deepEqual(readdirSync(paths.inbox(dir)).map((f) => f.replace(/^.*\./, "")), ["sent"]);
   writeFileSync(gate, "9");
   const r = await result();
-  assert.deepEqual([r.error, r.final, r.sessionId, r.unread, r.usage, inboxFiles(dir)], [null, `got ${MIDTURN}m1`, "acp-1", undefined, { input: 15, output: 3 }, ["read"]]);
+  assert.deepEqual([r.error, r.final, r.sessionId, r.unread, r.usage, inboxFiles(dir)], [null, `got ${MIDTURN}m1`, "acp-1", undefined, { input: 15, output: 2, cost: null }, ["read"]]);
   const c = calls(log);
   assert.deepEqual(c.map((x) => x[0]), ["initialize", "session/new", "session/set_config_option", "session/set_config_option", "session/prompt", "session/prompt"]);
   assert.deepEqual([c[1]![1], c[2]![1], c[3]![1]], [{ cwd: dir, mcpServers: [] }, { sessionId: "acp-1", configId: "model", value: "m-low" }, { sessionId: "acp-1", configId: "thought_level", value: "high" }]);

@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+Update pi-projects on your hosts together with the coordinator: the Rex host op is renamed, so a host and a coordinator of different versions refuse each other's turn starts instead of running an agent without its prompt.
+
+### Changes
+
+- The agent CLIs are driven through the shared package [`@gscode1/agent-adapters`](https://github.com/gscode1/agent-adapters) 0.3.2 (pinned): command lines, output parsing, outcome, the child environment and the process-tree kill. pi-projects keeps its own permissions, live opencode and the ACP client.
+- Print turns (host threads, codex) take the prompt on stdin, so the 120,000-byte message limit now applies only to local opencode threads.
+- A turn that finished its answer before the deadline kill is reported as finished, not as "deadline reached".
+- opencode: a turn counts as finished only when opencode exited 0 or when its wrapper died and nobody saw the exit (a killed run can contain a finished step); a step cut off by the output limit is an error ("response truncated"), another unexpected finish reason reads "the run ended with reason X", and output that ends after a tool-call step has no final event.
+- agy: output tokens no longer add the thinking tokens a second time (print mode and ACP), so agy token counts drop. Any agy status other than `SUCCESS` is an error. A killed agy print turn's answer is the streamed text of its last response step. Over ACP, usage is kept for an unfinished turn, and a stop for the token limit reads "response truncated: output token limit reached" (was "agy stopped: max_tokens").
+- claude: an unknown-model error no longer starts with `success:`; refused tools are still added to the report.
+- codex: the thread's model is passed as `-m` (was `-c model=...`).
+- Usage is left empty when an agent reports none (pi, agy, opencode wrote zeros), and a cost is empty when the agent reports none.
+- The agent's environment also drops codex's, agy's and `OPENCODE_TERMINAL` nesting variables. The laptop is kept awake by `caffeinate -i -w <agent pid>` beside the agent instead of running the agent under `caffeinate -i`.
+
 ## [0.7.0] - 2026-12-07
 
 After an upgrade, restart every running coordinator, and update pi-projects on your hosts too.

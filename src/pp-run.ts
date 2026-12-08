@@ -6,15 +6,16 @@ import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agents, type Parsed } from "./agents.ts";
+import { acp, decide, type AcpRequest, type Parsed } from "@gscode1/agent-adapters";
+import { agentEnv, keepAwake, killTree, processStart } from "@gscode1/agent-adapters/proc";
+import { agents, opencodeLive } from "./agents.ts";
 import { MIDTURN, paths, readJson, writeJson, writeOnce, type Result, type RunSpec, type ThreadMeta } from "./home.ts";
-import { killTree, processStart, agentEnv } from "./proc.ts";
 
 type Json = Record<string, unknown>;
 // Per thread, not per turn: a later turn reruns setup until it has worked once.
 export const setupDone = (turnDir: string): string => join(dirname(dirname(turnDir)), "setup-done");
 
-const CAFFEINATE = "/usr/bin/caffeinate";
+export const GRACE_MS = 5000; // SIGTERM to SIGKILL
 const WRAPPER = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./pp-run.ts" : "./pp-run.js", import.meta.url));
 
 // Starts the wrapper detached so it outlives the coordinator, its pane and pi. `prefix`: Rex mode's systemd scope.
@@ -27,12 +28,6 @@ export function spawnWrapper(turnDir: string, prefix: string[] = []): number {
   child.on("error", () => {}); // a spawn failure leaves the turn without a pid; the sweep reports it lost
   child.unref();
   return child.pid ?? 0;
-}
-
-// Agents print login, flag and setup failures as plain text, which the parsers skip; the last few lines say why.
-function plainTail(out: string): string {
-  const lines = out.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("{"));
-  return lines.length ? `: ${lines.slice(-5).join(" | ").slice(-600)}` : "";
 }
 
 // Closed first, so a later pp_send is told the turn is ending instead of queueing a message nobody reads.
@@ -66,18 +61,22 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   try {
     parsed = parse(out);
   } catch (err) {
-    parsed = { final: "", error: `could not parse ${spec.agent} output: ${(err as Error).message}`, usage: null, completed: false };
+    parsed = { completed: false, error: `could not parse ${spec.agent} output: ${(err as Error).message}`, final: "", answer: "", denied: [], usage: null, plainTail: "" };
   }
   const timedOut = partial.timedOut ?? false;
-  // A kill is the cause, not the error agy (ERROR result) or codex prints on SIGTERM; a clean finish still stands.
-  let error = partial.error ?? null;
-  if (!error && existsSync(paths.stopped(turnDir)) && !(parsed.completed && !parsed.error)) error = "stopped by the coordinator";
-  if (!error && spec.setup && !existsSync(setupDone(turnDir))) error = `setup failed or timed out; the agent never started (see out.jsonl)${plainTail(out)}`;
-  if (!error && timedOut) error = "deadline reached; the turn was killed";
-  if (!error && spec.resume && parsed.newSession) error = "lost context: pi found no session to resume and started an empty one; send the brief and context again";
-  error ??= parsed.error;
-  if (!error && partial.lost && !parsed.completed) error = "lost: the wrapper died before the turn ended";
-  if (!error && !parsed.completed) error = `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})${plainTail(out)}`;
+  const stopped = existsSync(paths.stopped(turnDir));
+  // The package's precedence (a clean finish stands; a kill is the cause, not the error agy or codex prints on
+  // SIGTERM), wrapped in pi-projects' own causes: the stop marker, a failed setup and a lost wrapper.
+  const kind = decide(spec.agent, { resume: !!spec.resume }, { spawnError: partial.error ?? undefined, stop: stopped || timedOut ? "killed" : undefined, code: partial.exit ?? null, signal: partial.signal ?? null }, parsed);
+  const tail = parsed.plainTail && `: ${parsed.plainTail}`; // login, flag and setup failures are plain text
+  const error = kind === "ok" ? null : kind === "spawn_error" ? partial.error!
+    : stopped ? "stopped by the coordinator"
+    : spec.setup && !existsSync(setupDone(turnDir)) ? `setup failed or timed out; the agent never started (see out.jsonl)${tail}`
+    : kind === "stopped" ? "deadline reached; the turn was killed"
+    : kind === "session_lost" ? "lost context: pi found no session to resume and started an empty one; send the brief and context again"
+    : kind === "agent_error" ? parsed.error!
+    : partial.lost ? "lost: the wrapper died before the turn ended"
+    : `${spec.agent} ended without a final event (exit ${partial.exit ?? "?"}${partial.signal ? `, ${partial.signal}` : ""})${tail}`;
   // agy and codex assign their session id; keep it in meta.json even when this turn was killed.
   const sessionId = spec.sessionId || parsed.sessionId || "";
   const metaFile = paths.meta(dirname(dirname(turnDir)));
@@ -88,7 +87,8 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
     signal: partial.signal ?? null,
     timedOut,
     lost: partial.lost ?? false,
-    final: parsed.final,
+    // Refused tools are worth surfacing but are not a failure of the turn.
+    final: [parsed.final, parsed.denied.length ? `(permission denied: ${parsed.denied.join(", ")})` : ""].filter(Boolean).join("\n\n"),
     error,
     sessionId,
     usage: parsed.usage,
@@ -104,36 +104,36 @@ export async function runTurn(turnDir: string): Promise<void> {
   // A wrapper that started after the start grace was already reported lost; a late agent would fork the session.
   if (existsSync(paths.result(turnDir))) return;
   const startedAt = new Date().toISOString();
-  // Else spawn reports it as the first argv entry missing (caffeinate or the agent).
+  // Else spawn reports it as the first argv entry missing (the setup shell or the agent).
   if (!existsSync(spec.cwd)) return finish(turnDir, spec, startedAt, { error: `worktree ${spec.cwd} is gone` });
   const out = openSync(paths.out(turnDir), "a");
   // The setup command runs in the same process, which then becomes the agent,
   // so the deadline and the tree kill cover it too. A subshell, so a `cd` or export in setup can't move the agent
   // away from the cwd later turns (and the agent's session lookup) use.
-  // Its stdin is /dev/null: a `read` in setup would take the live prompt (t182).
+  // Its stdin is /dev/null: a `read` in setup would take the prompt (t182).
   const cmd = spec.setup ? ["/bin/sh", "-c", `set -e\n(\n${spec.setup}\n) </dev/null\n: > "$0"\nexec "$@"`, setupDone(turnDir), ...spec.argv] : spec.argv;
-  // caffeinate -i keeps the spawned pid for the agent and keeps the laptop awake.
-  const argv = process.platform === "darwin" && existsSync(CAFFEINATE) ? [CAFFEINATE, "-i", ...cmd] : cmd;
-  const env = agentEnv();
+  const env = { ...agentEnv(), ...spec.env };
   // Drops the operator's opencode plugins and MCP servers. Made here, not in argv: argv is built on the
   // coordinator, but this runs on the host, and /var/empty exists only on macOS.
   if (spec.agent === "opencode") mkdirSync((env.OPENCODE_CONFIG_DIR = join(dirname(dirname(turnDir)), "opencode-config")), { recursive: true });
   const live = spec.live ? agents[spec.agent].live : undefined;
-  const stdin = live?.line ? live : undefined;
-  const http = live?.send ? live : undefined;
-  const acp = live?.config ? live : undefined;
+  const stdin = live?.kind === "stdin" ? live : undefined;
+  const rpcLive = live?.kind === "acp";
+  const http = spec.live && spec.agent === "opencode" ? opencodeLive : undefined;
   const password = http ? (env.OPENCODE_SERVER_PASSWORD = randomBytes(24).toString("hex")) : ""; // env only: never argv or disk
   let child;
   let first = "";
   try {
-    first = stdin || acp ? readFileSync(paths.prompt(turnDir), "utf8") : "";
-    child = spawn(argv[0]!, argv.slice(1), { cwd: spec.cwd, detached: true, stdio: [stdin || acp ? "pipe" : "ignore", out, out], env });
+    first = rpcLive ? readFileSync(paths.prompt(turnDir), "utf8") : "";
+    child = spawn(cmd[0]!, cmd.slice(1), { cwd: spec.cwd, detached: true, stdio: [spec.stdin === undefined ? "ignore" : "pipe", out, out], env });
     child.stdin?.on("error", () => {}); // EPIPE once the agent closed stdin; unhandled it would end the wrapper
-    if (stdin) child.stdin!.write(`${stdin.line(first)}\n`);
+    if (spec.stdin) child.stdin!.write(spec.stdin);
+    if (!spec.live) child.stdin?.end();
   } catch (err) { // e.g. E2BIG for a huge prompt; uncaught, the turn would show as lost on every retry
     return finish(turnDir, spec, startedAt, { error: `could not start ${spec.argv[0]}: ${(err as Error).message}` });
   }
   const agentPid = child.pid;
+  if (agentPid) keepAwake(agentPid);
   writeJson(paths.pid(turnDir), { wrapper: process.pid, wrapperStart: processStart(process.pid), agent: agentPid, agentStart: agentPid ? processStart(agentPid) : null });
 
   // A live turn's pp-run is the agent's one protocol client (docs/midturn-pp-send.md §2): it hands queued inbox
@@ -188,19 +188,19 @@ export async function runTurn(turnDir: string): Promise<void> {
   const waiting = new Map<unknown, (e: Json) => void>();
   const prompts = new Map<unknown, string[]>(); // a delivery's request id → its files
   const rpc = (msg: Json) => child.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
-  const request = (method: string, params: Json) => new Promise<Json>((ok, fail) => {
+  const request = (r: AcpRequest) => new Promise<Json>((ok, fail) => {
     waiting.set(++rpcId, (e) => (e.error ? fail(new Error(JSON.stringify(e.error))) : ok((e.result ?? {}) as Json)));
-    rpc({ id: rpcId, method, params });
+    rpc({ id: rpcId, ...r });
   });
   // A later prompt supersedes a running one: that one answers end_turn at once, and agy reads the new text after
   // the running tool (observed on agy 1.5.25, not a documented contract).
-  const prompt = (text: string) => (rpc({ id: ++rpcId, method: "session/prompt", params: { sessionId: session, prompt: [{ type: "text", text }] } }), rpcId);
-  if (acp) void (async () => {
-    await request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+  const prompt = (text: string) => (rpc({ id: ++rpcId, ...acp.prompt(session, text) }), rpcId);
+  if (rpcLive) void (async () => {
+    await request(acp.initialize());
     // mcpServers is only the client's list: agy's own servers still load. session/load also opens an agy -p conversation.
-    const opened = await request(spec.sessionId ? "session/load" : "session/new", { cwd: spec.cwd, mcpServers: [], ...(spec.sessionId ? { sessionId: spec.sessionId } : {}) });
+    const opened = await request(acp.open(spec.cwd, spec.sessionId || undefined));
     const id = spec.sessionId || String(opened.sessionId);
-    for (const [configId, value] of Object.entries(spec.config ?? {})) await request("session/set_config_option", { sessionId: id, configId, value });
+    for (const [configId, value] of Object.entries(spec.config ?? {})) await request(acp.setConfig(id, configId, value));
     session = id;
     lastPrompt = prompt(first);
   })().catch(() => { // no fallback: agy's error answer is in out.jsonl, and the parser reports it
@@ -228,25 +228,25 @@ export async function runTurn(turnDir: string): Promise<void> {
         continue; // stderr or a cut line
       }
       if (!e || typeof e !== "object") continue;
-      const answer = acp && !e.method ? e.id : undefined; // agy's own requests carry a method; none came under skip-permissions
-      if (acp && e.method && e.id !== undefined) rpc({ id: e.id, error: { code: -32601, message: "not supported by pp" } });
+      const answer = rpcLive && !e.method ? e.id : undefined; // agy's own requests carry a method; none came under skip-permissions
+      if (rpcLive && e.method && e.id !== undefined) rpc({ id: e.id, error: { code: -32601, message: "not supported by pp" } });
       waiting.get(answer)?.(e);
       // Receipts come in delivery order, so the k-th confirms the k-th line. The agent works on it now, so an
       // earlier settle no longer counts: EOF would abort pi mid-step. ACP: a delivery is read once its prompt is answered.
-      const names = acp ? (e.result ? prompts.get(answer) : undefined) : stdin!.read(e)?.startsWith(MIDTURN) ? (deliveries[receipts] ?? []) : undefined;
+      const names = rpcLive ? (e.result ? prompts.get(answer) : undefined) : stdin!.read(e)?.startsWith(MIDTURN) ? (deliveries[receipts] ?? []) : undefined;
       if (names) {
         markRead(names);
         receipts++;
         settles = 0;
       }
-      if (acp ? answer === lastPrompt : stdin!.settled(e)) settles++;
+      if (rpcLive ? answer === lastPrompt : stdin!.settled(e)) settles++;
     }
-    if (!deliver || idleSince || (acp && !session)) return;
+    if (!deliver || idleSince || (rpcLive && !session)) return;
     const next = take();
     if (next) {
       deliveries.push(next.names);
       settles = 0;
-      if (acp) prompts.set((lastPrompt = prompt(next.text)), next.names);
+      if (rpcLive) prompts.set((lastPrompt = prompt(next.text)), next.names);
       else child.stdin!.write(`${stdin!.line(next.text)}\n`);
       return;
     }
@@ -264,7 +264,7 @@ export async function runTurn(turnDir: string): Promise<void> {
     // Checked against the wall clock, so laptop sleep can't stretch the deadline.
     const timer = setInterval(() => {
       try {
-        if (stdin || acp) step(true);
+        if (stdin || rpcLive) step(true);
         if (http) polling ??= poll().catch(() => {}).finally(() => (polling = undefined));
       } catch {
         // a broken tick leaves its messages unread and the turn running; the deadline below still holds
@@ -273,18 +273,18 @@ export async function runTurn(turnDir: string): Promise<void> {
       if (killed || !agentPid || (Date.now() < spec.deadline && !idle)) return;
       killed = true;
       timedOut = !idleSince; // after a settle the parsed answer stands
-      void killTree(agentPid, spec.graceMs);
+      void killTree(agentPid, spec.graceMs ?? GRACE_MS);
     }, 250);
     child.on("error", (err) => {
       clearInterval(timer);
-      finish(turnDir, spec, startedAt, { error: `could not start ${argv[0]}: ${err.message}` });
+      finish(turnDir, spec, startedAt, { error: `could not start ${cmd[0]}: ${err.message}` });
       resolve();
     });
     child.on("exit", async (code, signal) => {
       clearInterval(timer);
       await polling; // its receipts count
       try {
-        if (stdin || acp) step(false); // receipts printed after the last tick
+        if (stdin || rpcLive) step(false); // receipts printed after the last tick
       } catch {}
       finish(turnDir, spec, startedAt, { exit: code, signal, timedOut });
       resolve();

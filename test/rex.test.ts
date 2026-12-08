@@ -41,8 +41,8 @@ test("a host thread: worktree on the host, results pulled, claude resumed there,
   assert.equal(ref.meta.worktree, "~/worktrees/code-t1-r");
   assert.ok(existsSync(join(host, "worktrees", "code-t1-r", ".git")));
   assert.equal(threadStatus(ref).state, "running");
-  const spec = readJson<RunSpec>(paths.run(paths.turn(ref.dir, 1)))!; // a host's pp-run may predate live turns
-  assert.deepEqual([spec.live, spec.argv.at(-2), existsSync(paths.inbox(paths.turn(ref.dir, 1)))], [undefined, "--", false]);
+  const spec = readJson<RunSpec>(paths.run(paths.turn(ref.dir, 1)))!; // a print turn: no inbox route through Rex
+  assert.deepEqual([spec.live, spec.argv.at(-2), spec.stdin?.startsWith(readFileSync(paths.prompt(paths.turn(ref.dir, 1)), "utf8")), existsSync(paths.inbox(paths.turn(ref.dir, 1)))], [undefined, "--session-id", true, false]);
   assert.throws(() => queueMessage(ref, 1, "x"), /running turn \(1\); it runs on Rex host h1\./);
   assert.equal((await pulled(home, ref)).final, "HERON-4");
   mkdirSync(join(host, ".claude", "projects", "p"), { recursive: true });
@@ -67,12 +67,13 @@ test("a definite launch failure rolls back both sides; after a dropped connectio
   assert.deepEqual([readdirSync(paths.threads(home)), readdirSync(join(host, ".blocks"))], [[".ids"], []]);
   assert.ok(!existsSync(join(host, ".pp-remote", basename(home), "threads", "t1-x", "turns", "1")));
   const flaky = join(tempDir(), "flaky"); // the push is reported cut off once, then retried
-  const ref = await newOn(home, cfg, { FAKE_REX_DROP: "launch", FAKE_REX_FLAKY_CP: flaky, FAKE_FIXTURE: fixture("pi-ok") });
+  const ref = await newOn(home, cfg, { FAKE_REX_DROP: "launch2", FAKE_REX_FLAKY_CP: flaky, FAKE_FIXTURE: fixture("pi-ok") });
   assert.ok(existsSync(flaky));
   assert.equal(threadStatus(ref).state, "running");
   assert.equal((await pulled(home, ref)).final, "PELICAN-7");
-  const hostOp = (dir: string, now: number) => spawnSync(process.execPath, [cli, "remote", "launch", dir, String(now), "main"], { env: { ...process.env, HOME: host }, encoding: "utf8" });
+  const hostOp = (dir: string, now: number, op = "launch2") => spawnSync(process.execPath, [cli, "remote", op, dir, String(now), "main"], { env: { ...process.env, HOME: host }, encoding: "utf8" });
   assert.match(hostOp(join(mirror(ref), "turns", "1"), Date.now()).stderr, /t2 turn 1 was already started/);
+  assert.match(hostOp(mirror(ref), Date.now(), "launch").stderr, /unknown op launch; the host has another pi-projects version/); // an older coordinator's prompt is in argv
   mkdirSync(join(mirror(ref), "turns", "9"));
   assert.match(hostOp(join(mirror(ref), "turns", "9"), Date.now() - 120_000).stderr, /clock differs/);
   assert.ok(!existsSync(join(mirror(ref), "turns", "9")));
@@ -149,9 +150,9 @@ test("a launch call that ended unknown is probed after 20 failed pulls: lost whe
   const slow = { FAKE_SLEEP_MS: "60000" };
   const [y, z] = [await newOn(home, cfg, slow), await newOn(home, cfg, slow)];
   // The local launch call gives up while the host fails and removes its turn dir (x) or starts the turn (w).
-  const x = await newOn(home, { ...cfg, hosts: { h1: { repo: "~/nope" } } }, { FAKE_REX_DROP: "launch" });
+  const x = await newOn(home, { ...cfg, hosts: { h1: { repo: "~/nope" } } }, { FAKE_REX_DROP: "launch2" });
   assert.ok(!existsSync(join(mirror(x), "turns", "1")));
-  const w = await newOn(home, cfg, { ...slow, FAKE_REX_DROP: "launch" });
+  const w = await newOn(home, cfg, { ...slow, FAKE_REX_DROP: "launch2" });
   await waitFor(() => [y, w].every((r) => readJson<PidFile>(paths.pid(join(mirror(r), "turns", "1")))?.agent !== undefined));
   const log = join(tempDir(), "log");
   let now = Date.now(); // well before the deadlines
@@ -188,5 +189,5 @@ test("remote launch gets 150 s for the host's fetch and worktree add; other ops 
   const log = join(tempDir(), "log");
   await newOn(home, cfg, { FAKE_REX_LOG: log, FAKE_FIXTURE: fixture("pi-ok") });
   const calls = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]).map((a) => a.slice(a.indexOf("--autostart=false") + 1)).filter((a) => a[0] !== "block"); // block close has its own 60 s
-  assert.deepEqual(calls.map((a) => [a.includes("launch") ? "launch" : a[0], rexTimeout(a)]), [["run", 60_000], ["cp", 120_000], ["launch", 150_000]]);
+  assert.deepEqual(calls.map((a) => [a.includes("launch2") ? "launch2" : a[0], rexTimeout(a)]), [["run", 60_000], ["cp", 120_000], ["launch2", 150_000]]);
 });

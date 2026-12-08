@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeF
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { promisify } from "node:util";
-import { claudeSessionExists } from "./agents.ts";
+import { claudeSessionExists } from "@gscode1/agent-adapters/proc";
 import { ensureDir, listThreads, listTurns, loadConfig, paths, readJson, writeJson, type Result, type RunSpec, type ThreadMeta, type ThreadRef } from "./home.ts";
 import { finish, setupDone, spawnWrapper } from "./pp-run.ts";
 import { addWorktree, closeThread, stopThread, sweepLost } from "./threads.ts";
@@ -23,7 +23,7 @@ const GRACE_MS = 15 * 60_000; // after the deadline: poll lag, a sleeping laptop
 // unreachable: Rex or the transport failed, so the host may or may not have run the command.
 type RexError = Error & { unreachable?: boolean };
 // Exported for a test: a launch must outlast the host's fetch and worktree add without a 150 s wait.
-export const rexTimeout = (args: string[]): number => (args[0] === "cp" ? CP_MS : args.includes("launch") ? LAUNCH_MS : RUN_MS);
+export const rexTimeout = (args: string[]): number => (args[0] === "cp" ? CP_MS : args.includes("launch2") ? LAUNCH_MS : RUN_MS);
 const fail = (message: string, unreachable = false): RexError => Object.assign(new Error(message), { unreachable });
 
 // One chain per host for every call: a sweep, a pull and a launch never overlap on one turn dir.
@@ -89,7 +89,7 @@ export async function launch(home: string, ref: ThreadRef, turn: number, base = 
       const push = () => rex(host, ["cp", "-r", join(stage, "threads"), `:${remote(home)}`]);
       await push().catch(push);
       pushed = true;
-      await run(host, "launch", remote(dir), String(Date.now()), base);
+      await run(host, "launch2", remote(dir), String(Date.now()), base); // "2": the prompt is on stdin, so an older host must refuse
     });
   } catch (err) {
     if (pushed && (err as RexError).unreachable) return void unknownLaunch.set(dir, 0);
@@ -203,14 +203,14 @@ export async function remote([op, path = "", now, base = ""]: string[]): Promise
   const dir = expand(path);
   if (op === "mkdir") return ensureDir(dir);
   if (op === "sweep") return void (await sweepLost(dir));
-  const threadDir = op === "launch" ? dirname(dirname(dir)) : dir;
+  const threadDir = op === "launch2" ? dirname(dirname(dir)) : dir;
   const meta = readJson<ThreadMeta>(paths.meta(threadDir));
   if (!meta?.worktree || !meta.repo) throw new Error(`no thread at ${threadDir}`);
   const ref = { dir: threadDir, meta: { ...meta, repo: expand(meta.repo), worktree: expand(meta.worktree) } };
   // The local side words its own reply, so only an outcome it does not expect is an error.
   if (op === "stop") return void (await stopThread(ref).then((m) => { if (!/ stopped;| is ending;/.test(m)) throw new Error(m); }));
   if (op === "close") return void (await closeThread(ref).then((m) => { if (!/worktree removed|no worktree/.test(m)) throw new Error(m); }));
-  if (op !== "launch") throw new Error(`unknown op ${op}; the host has another pi-projects version`);
+  if (op !== "launch2") throw new Error(`unknown op ${op}; the host has another pi-projects version`);
   // A dropped connection can hide a started turn; a second wrapper would fork the session.
   if (existsSync(paths.pid(dir)) || existsSync(paths.out(dir))) throw new Error(`${meta.id} turn ${basename(dir)} was already started`);
   try {
