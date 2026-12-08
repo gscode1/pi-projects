@@ -148,6 +148,8 @@ test("opencode: no file watcher, thinking as the model variant, its own ses_ id 
   const extra = ["-m", "a/b", "--agent", "build", "--model=c/d"]; // the thread's model wins, as in print mode
   assert.deepEqual(turnCommand("opencode", { ...o, extra, live: true, turnDir: "/t" }).args.slice(3, -4), ["--agent", "build", "--model", "p/m#high"]);
   assert.deepEqual(turnCommand("opencode", { ...o, model: undefined, extra, live: true, turnDir: "/t" }).args.slice(3, -4), extra);
+  const odd = ["-ma/b", "--model", "--agent", "--agent", "build"]; // attached -m; a stripped flag's value that looks like a flag
+  assert.deepEqual(turnCommand("opencode", { ...o, extra: odd, live: true, turnDir: "/t" }).args.slice(3, -4), ["--agent", "build", "--model", "p/m#high"]);
   assert.match(newSessionId("opencode"), /^ses_[0-9a-f]{32}$/);
   assert.equal(newSessionId("agy"), "");
 });

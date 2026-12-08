@@ -22,9 +22,18 @@ type Json = Record<string, unknown>;
 
 export const CLAUDE_TOOLS_DENIED = "Task,Agent,Monitor,CronCreate,CronDelete,ScheduleWakeup,RemoteTrigger";
 
-// `--flag v` and `--flag=v` (agent-adapters has the same, unexported).
-const without = (a: string[], flags: string[]): string[] =>
-  a.filter((x, i) => !flags.some((f) => x === f || x.startsWith(`${f}=`)) && !flags.includes(a[i - 1] ?? ""));
+// `--flag v`, `--flag=v` and a one-letter `-fv`, left to right so a stripped flag's value is never read as a flag
+// (agent-adapters 0.3.4 has the same, unexported).
+const without = (a: string[], flags: string[]): string[] => {
+  const out: string[] = [];
+  let value = false;
+  for (const x of a) {
+    if (value) value = false;
+    else if (flags.includes(x)) value = true;
+    else if (!flags.some((f) => x.startsWith(/^-\w$/.test(f) ? f : `${f}=`))) out.push(x);
+  }
+  return out;
+};
 
 // Policy: unattended threads run no repo hooks, settings, MCP or context files of their own. Before agentArgs, so
 // those can override; the package puts the thread's model and thinking after both.
