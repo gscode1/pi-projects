@@ -1,17 +1,34 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after } from "node:test";
 import { trustLine } from "../src/cli.ts";
+import { paths, readJson, type PidFile } from "../src/home.ts";
 
 process.env.PP_NO_GH = "1"; // no test may call the real gh
 
 export function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "pp-test-"));
-  after(() => rmSync(dir, { recursive: true, force: true }));
+  after(async () => {
+    await waitFor(() => !wrapperWrites(dir)).catch(() => {}); // one that never got going: rmSync says so
+    rmSync(dir, { recursive: true, force: true });
+  });
   return dir;
+}
+
+// A test may end while a detached pp-run wrapper still writes its turn (one just started or stopped); removing the dir
+// under it then fails with ENOTEMPTY. spawnWrapper creates wrapper.log before the wrapper runs, result.json is the last
+// file the wrapper adds, and one that died without it (its pid file says) adds nothing more.
+function wrapperWrites(dir: string): boolean {
+  const alive = (pid?: number) => { try { return !pid || process.kill(pid, 0); } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; } };
+  try {
+    const turns = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => basename(f) === "wrapper.log").map((f) => join(dir, dirname(f)));
+    return turns.some((t) => !existsSync(paths.result(t)) && (!existsSync(paths.pid(t)) || alive(readJson<PidFile>(paths.pid(t))?.wrapper)));
+  } catch {
+    return true; // a dir went away while it was read
+  }
 }
 
 // Sets env vars for the duration of fn; they reach the agents and rex children it starts.
