@@ -114,10 +114,12 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
   const change = checkSwitch(meta, opts);
   meta = { ...meta, ...change };
   const n = status.turn + 1;
-  // Every agent prints its first JSON event only once its session exists; a turn that died before
-  // (setup, login, a bad flag) left none, so the next one starts a fresh session and needs the brief.
+  // Started only once the model saw the brief: an agent prints JSON before that (pi's session header, agy's ACP
+  // answers, setup output), and a turn that died there (login, a bad model) leaves no session to resume (#313).
   const outs = listTurns(ref.dir).map((t) => paths.out(paths.turn(ref.dir, t)));
-  const started = outs.some((f) => existsSync(f) && /^\{/m.test(readFileSync(f, "utf8")));
+  // ACP: the model's own updates (its parse has no toolSeen); a session/load replay has them only after a started turn.
+  const reached = (out: string, p = agents[meta.agent].parse(out)) => !!(p.answer || p.toolSeen || (p.usage && p.usage.input + p.usage.output)) || /"sessionUpdate":"(agent_|tool_call)/.test(out);
+  const started = outs.some((f) => existsSync(f) && reached(readFileSync(f, "utf8")));
   if (n > 1) message = started ? `${message}\n\n${REPORT_REMINDER}` : `${briefPrompt(meta, readFileSync(paths.brief(ref.dir), "utf8"))}\n\nThe coordinator adds:\n${message}`;
   // A host's pp-run may be older, and Rex has no inbox route yet, so host turns stay in print mode.
   const live = !meta.host && takesMessages(meta.agent);

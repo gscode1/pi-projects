@@ -273,6 +273,20 @@ test("a failed setup is reported as such and rerun on the next turn", async () =
   assert.ok(existsSync(join(ref.dir, "setup-done")));
 });
 
+test("a first turn that printed JSON but never reached the model leaves the brief for the next turn (#313)", async () => {
+  const { home, cfg } = project();
+  const brief = /Brief:\nb\n\nThe coordinator adds:\nagain$/;
+  // pi's session header and a refused model; agy's ACP answers and a refused set_config_option.
+  for (const [agent, env] of [["pi", { FAKE_FIXTURE: fixture("pi-model-error"), FAKE_EXIT: "1" }], ["agy", { FAKE_STDIN: "agy", FAKE_REFUSE: "1" }]] as const) {
+    const { ref, turn } = await withEnv(env, () => newThread(home, cfg, { title: agent, agent, brief: "b", model: "m1" }));
+    assert.ok((await result(ref, turn)).error);
+    const n = await withEnv({ FAKE_FIXTURE: fixture("pi-ok"), FAKE_STDIN: agent === "agy" ? "agy" : "" }, () => startTurn(home, cfg, findThread(home, ref.meta.id)!, "again"));
+    assert.match(readFileSync(paths.prompt(paths.turn(ref.dir, n)), "utf8"), brief, agent);
+    assert.equal(readJson<RunSpec>(paths.run(paths.turn(ref.dir, n)))!.resume, undefined, agent);
+    await result(ref, n);
+  }
+});
+
 test("a thread whose first turn cannot start leaves no dir, worktree or branch", async () => {
   const { home, cfg } = project();
   // agentArgs missing makes startTurn throw after the worktree exists.
