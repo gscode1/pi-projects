@@ -177,6 +177,12 @@ test("close removes only a clean worktree and keeps the branch", async () => {
   writeFileSync(join(b.ref.meta.worktree!, "wip.txt"), "x");
   assert.match(await closeThread(a.ref), /removed, branch pp\/t1-clean kept/);
   assert.match(await closeThread(b.ref), /kept, it has uncommitted changes/);
+  // A commit on a detached HEAD is on no branch: removing the worktree would leave it to git gc.
+  const d = await withEnv(env, () => newThread(home, cfg, { title: "detached", agent: "pi", brief: "b" }));
+  await result(d.ref, 1);
+  execFileSync("git", ["checkout", "-q", "--detach"], { cwd: d.ref.meta.worktree! });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "lost?"], { cwd: d.ref.meta.worktree! });
+  assert.match(await closeThread(d.ref), /kept, it has a detached HEAD/);
   assert.equal(existsSync(a.ref.meta.worktree!), false);
   assert.equal(existsSync(b.ref.meta.worktree!), true);
   execFileSync("git", ["rev-parse", "--verify", "pp/t1-clean"], { cwd: cfg.repo, stdio: "ignore" });
@@ -185,8 +191,8 @@ test("close removes only a clean worktree and keeps the branch", async () => {
   // A pp_send in parallel with the close must not start a turn in a worktree being removed.
   const c = await withEnv(env, () => newThread(home, cfg, { title: "race", agent: "pi", brief: "b" }));
   await result(c.ref, 1);
-  const closing = closeThread(findThread(home, "t3")!);
-  assert.throws(() => startTurn(home, cfg, findThread(home, "t3")!, "x"), /closed/);
+  const closing = closeThread(findThread(home, "t4")!);
+  assert.throws(() => startTurn(home, cfg, findThread(home, "t4")!, "x"), /closed/);
   assert.match(await closing, /removed/);
 });
 

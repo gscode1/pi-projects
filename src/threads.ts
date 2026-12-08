@@ -312,8 +312,10 @@ export async function closeThread(ref: ThreadRef): Promise<string> {
   let note = "no worktree";
   if (meta.worktree && meta.repo && existsSync(meta.worktree)) {
     try {
-      if ((await git(meta.worktree, ["status", "--porcelain"])).trim()) {
-        note = `worktree kept, it has uncommitted changes: ${meta.worktree}`;
+      // First line "## <branch>…"; a detached HEAD (also mid-rebase) may hold commits on no branch, which git would drop.
+      const [head, ...changes] = (await git(meta.worktree, ["status", "--porcelain", "--branch"])).trim().split("\n");
+      if (changes.length || head?.startsWith("## HEAD (no branch)")) {
+        note = `worktree kept, it has ${changes.length ? "uncommitted changes" : "a detached HEAD"}: ${meta.worktree}`;
       } else {
         await git(meta.repo, ["worktree", "remove", meta.worktree]);
         note = `worktree removed, branch ${meta.branch} kept`;

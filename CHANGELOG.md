@@ -13,6 +13,7 @@
 - `pp_thread_new` refuses a model that starts with "-" or holds a control character, as `pp_send` already did; before, it reached the agent's command line as an option.
 - `/new`, `/reload`, `/resume` and fork keep the coordinator lock, as the design says; before, a `pi-projects chat` started in that moment could take the home.
 - `pi-projects init` refuses the repo itself as the home folder; before, it wrote a `pp.json` that `chat` then refused.
+- `pp_thread_close` keeps a worktree whose HEAD is detached (also mid-rebase) and says so; before, it removed it and left commits made there on no branch.
 
 ## [0.8.0] - 2026-12-08
 
