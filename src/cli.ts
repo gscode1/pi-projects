@@ -71,6 +71,7 @@ function defaultBase(repo: string): string {
 export function init(dir: string, repo: string, given?: string): void {
   if (isHome(dir)) throw new Error(`${dir} is already a project home`);
   if (!existsSync(resolve(repo, ".git"))) throw new Error(`${repo} is not a git repository`);
+  if (resolve(dir) === resolve(repo)) throw new Error(`the project home cannot be the repo itself; use a folder in it, for instance ${join(repo, ".pp")}`);
   const list = listIn(gitCommonDir(resolve(repo)));
   if (!list) throw new Error(`${repo}: its git dir has no .git path component to keep the trust list in (bare-repo and --separate-git-dir layouts are not supported)`);
   const base = given ?? defaultBase(repo);
@@ -80,7 +81,8 @@ export function init(dir: string, repo: string, given?: string): void {
     throw new Error(`base ${base} does not exist in ${repo} (no such branch, no origin, or no commits yet); pass --base <ref> with a ref that exists, for instance --base master`);
   }
   // A home inside the repo is tracked with it, so pp.json must not hold a path that only exists on this machine.
-  const inRepo = !relative(resolve(repo), resolve(dir)).startsWith("..");
+  const rel = relative(resolve(repo), resolve(dir));
+  const inRepo = rel !== ".." && !rel.startsWith(`..${sep}`); // a folder named "..x" is inside
   mkdirSync(resolve(dir, "memory"), { recursive: true });
   writeFileSync(paths.config(dir), JSON.stringify({ repo: inRepo ? relative(resolve(dir), resolve(repo)) : resolve(repo), base, cap: CONFIG_DEFAULTS.cap, timeout: CONFIG_DEFAULTS.timeout, agentArgs: {}, coordinatorExtensions: CONFIG_DEFAULTS.coordinatorExtensions }, null, 2) + "\n");
   // An allow-list: git tracks only what the operator writes. What the coordinator writes (NOW.md, memory) and machine state stay local.

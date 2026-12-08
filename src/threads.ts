@@ -86,6 +86,11 @@ function checkThinking(thinking: string | undefined): void {
   if (thinking !== undefined && !(THINKING as readonly string[]).includes(thinking)) throw new Error(`thinking ${JSON.stringify(thinking)} is not valid; use ${THINKING.join(", ")}`);
 }
 
+// A leading "-" would be read as an option by the agent's CLI; a control character breaks argv or the thread row.
+function checkModel(model: string | undefined): void {
+  if (model !== undefined && (!model.trim() || model.startsWith("-") || /[\x00-\x1f\x7f-\x9f]/.test(model))) throw new Error(`model ${JSON.stringify(model)} is not a model name`);
+}
+
 export interface TurnOptions {
   timeout?: number;
   model?: string; // model and thinking switch the thread: this turn and the later ones
@@ -97,8 +102,7 @@ function checkSwitch(meta: ThreadMeta, { model, thinking }: TurnOptions): Partia
   if (model === undefined && thinking === undefined) return {};
   if (meta.agent === "codex") throw new Error("pp_send cannot change model or thinking of a codex thread yet; send without them, or start a new thread");
   checkThinking(thinking);
-  // A leading "-" would be read as an option by the agent's CLI.
-  if (model !== undefined && (!model.trim() || model.startsWith("-") || model.includes("\0"))) throw new Error(`model ${JSON.stringify(model)} is not a model name`);
+  checkModel(model);
   if (meta.agent === "opencode" && thinking && !(model ?? meta.model)) throw new Error("opencode's thinking is a model variant, and this thread has no model; send model too");
   return { ...(model ? { model } : {}), ...(thinking ? { thinking: thinking as Thinking } : {}) };
 }
@@ -230,6 +234,7 @@ export async function newThread(home: string, cfg: Config, o: NewThread): Promis
   if (!(o.agent in agents)) throw new Error(`unknown agent ${o.agent}; use ${Object.keys(agents).join(" or ")}`);
   if ((o.agent === "agy" || o.agent === "opencode" || o.agent === "codex") && o.worktree === false) throw new Error(`${o.agent} has no switch to ignore context files, so it cannot be a research thread (worktree: false); use pi or claude`);
   checkThinking(o.thinking || undefined);
+  checkModel(o.model || undefined);
   const onHost = o.host === undefined ? undefined : cfg.hosts?.[o.host];
   if (o.host !== undefined && !onHost) throw new Error(`unknown host ${JSON.stringify(o.host)}; pp.json hosts has ${Object.keys(cfg.hosts ?? {}).join(", ") || "none"}`);
   if (onHost && o.worktree === false) throw new Error("a thread on a host needs a worktree");

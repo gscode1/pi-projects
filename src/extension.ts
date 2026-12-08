@@ -674,9 +674,10 @@ export default function (pi: ExtensionAPI): void {
   });
   pi.on("model_select", async (e, c) => void (home && compactionGuard(c, e.model)));
 
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", async (event) => {
     clearInterval(timer);
-    if (home) releaseLock(home);
+    // /new, /reload, /resume and fork start the next session in this process, which keeps the lock (§4 item 7).
+    if (home && (event.reason === "quit" || !event.reason)) releaseLock(home);
     timer = undefined;
     ctx = null;
   });
