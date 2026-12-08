@@ -142,8 +142,12 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
     assert.equal(b.input.timeout, t, "capped at 60 s, a shorter timeout kept");
   }
   await pi.emit("before_agent_start", { systemPromptOptions: options }, home);
-  assert.deepEqual(Object.keys(sections), ["pp_guide", "pp_now", "pp_threads"]);
+  assert.deepEqual(Object.keys(sections), ["pp_guide", "pp_now", "pp_threads"], "no MEMORY.md: no pp_memory");
   assert.equal(sections.pp_guide, GUIDE, "no SYSTEM.md: the built-in guide");
+  writeFileSync(paths.memory(home), "# Memory\n- the operator merges green PRs\n");
+  await pi.emit("before_agent_start", { systemPromptOptions: options }, home);
+  assert.equal(sections.pp_memory, "MEMORY.md:\n# Memory\n- the operator merges green PRs");
+  rmSync(paths.memory(home));
   writeFileSync(paths.system(home), "my guide");
   await pi.emit("before_agent_start", { systemPromptOptions: options }, home);
   assert.equal(sections.pp_guide, "my guide", "SYSTEM.md replaces it, read at each prompt build");

@@ -95,6 +95,7 @@ export const paths = {
   threads: (home: string) => join(home, "threads"),
   wakes: (home: string) => join(home, "wakes"),
   now: (home: string) => join(home, "NOW.md"),
+  memory: (home: string) => join(home, "MEMORY.md"),
   system: (home: string) => join(home, "SYSTEM.md"),
   lock: (home: string) => join(home, "coordinator.lock"),
   meta: (threadDir: string) => join(threadDir, "meta.json"),

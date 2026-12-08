@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listThreads, paths, readJson, writeJson, type Result, type ThreadMeta } from "../src/home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, unhandled, type Report } from "../src/reports.ts";
-import { renderState, threadLines } from "../src/state.ts";
+import { memorySection, renderState, threadLines } from "../src/state.ts";
 import { tempDir } from "./helpers.ts";
 
 // A thread with finished turns, written directly: no agent runs here.
@@ -102,6 +102,17 @@ test("settle: handles seen reports, nudges once per result, nothing after an err
   assert.deepEqual(r.handled, ["a", "b", "w"]);
   assert.match(r.nudge ?? "", /^t1 has no next step/);
   assert.equal(decideSettle({ outcome: "completed", seen: ["a"], open, nudged, hasNextStep }).nudge, null, "only once");
+});
+
+test("MEMORY.md: shown whole up to 3,000 chars, then cut with a prune notice", () => {
+  const home = tempDir();
+  assert.equal(memorySection(home), "", "no file: no section");
+  writeFileSync(paths.memory(home), "  \n");
+  assert.equal(memorySection(home), "", "empty: no section");
+  writeFileSync(paths.memory(home), "- a fact\n" + "m".repeat(3100));
+  const s = memorySection(home);
+  assert.match(s, /^MEMORY\.md:\n- a fact\nm+\n… MEMORY\.md is 3109 chars, 3000 shown: prune it now/);
+  assert.equal(s.split("\n")[2]!.length, 3000 - "- a fact\n".length);
 });
 
 test("project state: NOW.md age, open threads only, size cap", () => {
