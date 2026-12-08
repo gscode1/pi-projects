@@ -89,7 +89,10 @@ export async function launch(home: string, ref: ThreadRef, turn: number, base = 
       const push = () => rex(host, ["cp", "-r", join(stage, "threads"), `:${remote(home)}`]);
       await push().catch(push);
       pushed = true;
-      await run(host, "launch2", remote(dir), String(Date.now()), base); // "2": the prompt is on stdin, so an older host must refuse
+      await run(host, "launch2", remote(dir), String(Date.now()), base).catch((e: RexError) => { // "2": the prompt is on stdin, so an older host must refuse
+        // A 0.7.0 host takes every op but launch for a thread dir, so it looks for meta.json in the turn dir.
+        throw /no thread at \S*\/turns\/\d+\b/.test(e.message) ? fail(`host ${host} runs an older pi-projects (before 0.8.0); update it on the host: ${e.message}`) : e;
+      });
     });
   } catch (err) {
     if (pushed && (err as RexError).unreachable) return void unknownLaunch.set(dir, 0);
