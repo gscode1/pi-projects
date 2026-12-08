@@ -1,10 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.1] - 2026-12-08
 
 ### Fixes
 
 - The "newer version available" notice says `pi update npm:@gscode1/pi-projects` when pi-projects was installed with `pi install`, instead of `npm i -g`, which would add a second copy.
+- README: installed with `pi install`, pi-projects needs a link to put the `pi-projects` command on your `PATH`; the Install section now shows it.
 
 ## [0.9.0] - 2026-12-08
 
