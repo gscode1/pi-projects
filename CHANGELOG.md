@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.0] - 2026-12-08
+
+Rex hosts on 0.9.x keep working with a 0.10.0 coordinator; their reports gain the git facts and the check once the host is updated too. Restart running coordinators (`pi-projects chat`) to get the new prompt and guide. A `MEMORY.md` over 3,000 characters gets pruned by the coordinator on its next run.
 
 ### Features
 
