@@ -35,7 +35,7 @@ function resultReport(home: string, threadId: string, id: string): Report {
       // Not a failure: the agent may have acted on it anyway, the coordinator decides.
       const n = r.unread?.length ?? 0;
       const unread = n ? `\n${n} mid-turn message${n > 1 ? "s were" : " was"} not confirmed read: "${String(r.unread![0]).slice(0, 100)}"; pp_send ${n > 1 ? "them" : "it"} again if still needed.` : "";
-      return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${ran}${r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}${unread}` };
+      return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${ran}${!r.error && r.stoppedAfterAnswer ? "background task stopped" : r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).\n${final || "(no final message)"}${unread}` };
     }
   } catch {}
   // A torn or foreign result.json still ends the turn, so it is still reported (§4 item 3).

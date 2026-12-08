@@ -224,7 +224,7 @@ test("live: an agent that stays after EOF is killed after the idle wait, and its
   await waitFor(() => existsSync(paths.inboxClosed(dir)));
   assert.match(send("too late"), /is ending/);
   const r = await result();
-  assert.deepEqual([r.error, r.timedOut, r.final, r.unread], [null, false, "got hi", undefined]);
+  assert.deepEqual([r.error, r.timedOut, r.stoppedAfterAnswer, r.final, r.unread], [null, false, true, "got hi", undefined]);
 });
 
 test("live pi: a refused prompt settles the turn with pi's error", async () => {

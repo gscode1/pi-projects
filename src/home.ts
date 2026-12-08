@@ -75,6 +75,7 @@ export interface Result {
   startedAt: string;
   endedAt: string;
   unread?: string[]; // messages queued during the turn that the agent was not seen to read (first 200 chars each)
+  stoppedAfterAnswer?: true; // the idle kill: the agent stayed after its answer (a claude background task), so exit says nothing
 }
 
 export interface Wake {
