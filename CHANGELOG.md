@@ -4,6 +4,7 @@
 
 ### Features
 
+- Each worktree turn's report says what pi-projects saw, not only what the agent claims: commits on the base, uncommitted files, pushed or not, and the result of an optional `pp.json` `check` command (e.g. `npm test`) run in the worktree after the turn.
 - The coordinator sees `MEMORY.md` in its prompt (up to 3,000 characters), so lasting facts survive `/new` and compaction, and its guide says when to add a line. A longer `MEMORY.md` is cut with a notice asking the coordinator to prune it and move details to `memory/<topic>.md`.
 
 ## [0.9.1] - 2026-12-08

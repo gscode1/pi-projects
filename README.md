@@ -90,6 +90,7 @@ pi-projects chat ~/projects/shop --model <provider>/<model>
 | `repo` | the repo you ran `init` in | the code repo; worktrees go in a `worktrees/` folder beside it |
 | `base` | `origin/main`; `init` writes the branch `origin/HEAD` points to | the ref new worktrees branch from, a plain ref name; `init` checks it exists (`--base <ref>` overrides) |
 | `setup` | none | a shell command run in each new worktree before the first agent turn, e.g. `npm ci` |
+| `check` | none | a shell command run in the worktree after each agent turn, e.g. `npm test`; the report says whether it passed |
 | `cap` | `3` | most thread turns running at once |
 | `timeout` | `60` | minutes per turn; the coordinator can override it per turn |
 | `agentArgs` | `{}` | extra flags per agent, e.g. `{ "claude": ["--model", "sonnet"] }` |

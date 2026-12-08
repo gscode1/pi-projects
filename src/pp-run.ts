@@ -1,7 +1,7 @@
 // pp-run: one detached thread turn (design §3.3). Started as
 // `node pp-run.js <turnDir>`; runs the agent from run.json in its own process
 // group, enforces the deadline and writes exactly one result.json.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -46,6 +46,36 @@ function unreadMessages(turnDir: string): string[] {
   }
 }
 
+// What the worktree holds after the turn, seen by the wrapper rather than claimed by the agent.
+function gitFacts(cwd: string, base: string): string | undefined {
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const [head = "", ...changed] = git("status", "--porcelain", "--branch").split("\n");
+    const n = Number(git("rev-list", "--count", `${base}..HEAD`));
+    const ahead = /\[ahead (\d+)/.exec(head)?.[1];
+    return [
+      `${n} commit${n === 1 ? "" : "s"} on ${base}`,
+      head.startsWith("## HEAD (no branch)") ? "detached HEAD" : "",
+      changed.length ? `${changed.length} uncommitted file${changed.length === 1 ? "" : "s"}` : "",
+      !n ? "" : !head.includes("...") ? "not pushed" : head.includes("[gone]") ? "its remote branch is gone" : ahead ? `${ahead} not pushed` : "pushed",
+    ].filter(Boolean).join(", ");
+  } catch {
+    return undefined; // no worktree or no git: the report just lacks the line
+  }
+}
+
+// The project's check, run after the agent and before the git facts; the deadline covers it too.
+async function runCheck(turnDir: string, spec: RunSpec): Promise<NonNullable<Result["check"]>> {
+  const file = join(turnDir, "check.log");
+  const log = openSync(file, "w");
+  const child = spawn("/bin/sh", ["-c", spec.check!], { cwd: spec.cwd, detached: true, stdio: ["ignore", log, log], env: agentEnv() });
+  closeSync(log);
+  const timer = setTimeout(() => child.pid && void killTree(child.pid, spec.graceMs ?? GRACE_MS), Math.max(0, spec.deadline - Date.now()));
+  const exit = await new Promise<number | null>((done) => child.on("error", () => done(null)).on("exit", done));
+  clearTimeout(timer);
+  return { exit, tail: readFileSync(file, "utf8").trimEnd().split("\n").slice(-10).join("\n").slice(-1000) };
+}
+
 // Also used by the poller for a lost turn; whoever writes first wins.
 export function finish(turnDir: string, spec: RunSpec, startedAt: string, partial: Partial<Result>): void {
   const unread = unreadMessages(turnDir);
@@ -81,6 +111,7 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
   const sessionId = spec.sessionId || parsed.sessionId || "";
   const metaFile = paths.meta(dirname(dirname(turnDir)));
   const meta = readJson<ThreadMeta>(metaFile);
+  const git = spec.base ? gitFacts(spec.cwd, spec.base) : undefined;
   if (meta && !meta.sessionId && sessionId) writeJson(metaFile, { ...meta, sessionId });
   writeOnce(paths.result(turnDir), {
     exit: partial.exit ?? null,
@@ -96,6 +127,8 @@ export function finish(turnDir: string, spec: RunSpec, startedAt: string, partia
     endedAt: new Date().toISOString(),
     ...(unread.length ? { unread } : {}),
     ...(partial.stoppedAfterAnswer ? { stoppedAfterAnswer: true } : {}),
+    ...(git ? { git } : {}),
+    ...(partial.check ? { check: partial.check } : {}),
   } satisfies Result);
 }
 
@@ -287,7 +320,8 @@ export async function runTurn(turnDir: string): Promise<void> {
       try {
         if (stdin || rpcLive) step(false); // receipts printed after the last tick
       } catch {}
-      finish(turnDir, spec, startedAt, { exit: code, signal, timedOut, ...(killed && !timedOut ? { stoppedAfterAnswer: true } : {}) });
+      const check = spec.check && !timedOut && !existsSync(paths.stopped(turnDir)) ? await runCheck(turnDir, spec).catch(() => undefined) : undefined;
+      finish(turnDir, spec, startedAt, { exit: code, signal, timedOut, ...(killed && !timedOut ? { stoppedAfterAnswer: true } : {}), ...(check ? { check } : {}) });
       resolve();
     });
   });

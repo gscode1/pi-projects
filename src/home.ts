@@ -11,6 +11,7 @@ export interface Config {
   repo: string;
   base: string;
   setup?: string;
+  check?: string; // run in the worktree after each turn; its verdict goes in the report
   cap: number;
   timeout: number; // minutes per turn
   agentArgs: Partial<Record<AgentName, string[]>>;
@@ -49,6 +50,8 @@ export interface RunSpec {
   deadline: number; // epoch ms
   graceMs?: number; // SIGTERM to SIGKILL; tests shorten it
   setup?: string; // the project setup command, run before the agent until it has succeeded once (thread dir `setup-done`)
+  base?: string; // worktree turns: the git facts in the report count commits on top of it
+  check?: string; // pp.json check
   resume?: boolean; // an earlier turn started the agent, so its session should exist
   live?: boolean; // inbox/ messages reach the running agent, over its stdin (as the prompt does) or its server (docs/midturn-pp-send.md)
   config?: Record<string, string>; // ACP session config options (agy: model, thought_level), set before the prompt
@@ -75,6 +78,8 @@ export interface Result {
   startedAt: string;
   endedAt: string;
   unread?: string[]; // messages queued during the turn that the agent was not seen to read (first 200 chars each)
+  git?: string; // what the worktree held after the turn, e.g. "2 commits on origin/main, 1 uncommitted file, not pushed"
+  check?: { exit: number | null; tail: string }; // exit null: killed at the deadline or not started
   stoppedAfterAnswer?: true; // the idle kill: the agent stayed after its answer (a claude background task), so exit says nothing
 }
 
@@ -169,7 +174,7 @@ export function loadConfig(home: string): Config {
   const bad = (k: string, why: string) => new Error(`${paths.config(home)}: "${k}" must be ${why}`);
   if (!Number.isFinite(cfg.timeout) || cfg.timeout <= 0 || cfg.timeout > MAX_TIMEOUT) throw bad("timeout", `a number of minutes up to ${MAX_TIMEOUT}`);
   if (typeof cfg.base !== "string") throw bad("base", "a string");
-  if (!["string", "undefined"].includes(typeof cfg.setup)) throw bad("setup", "a string");
+  for (const k of ["setup", "check"] as const) if (!["string", "undefined"].includes(typeof cfg[k])) throw bad(k, "a string");
   if (!Number.isInteger(cfg.cap) || cfg.cap < 0) throw bad("cap", "a non-negative integer");
   if (typeof cfg.agentArgs !== "object" || cfg.agentArgs === null || Array.isArray(cfg.agentArgs)) throw bad("agentArgs", "an object");
   for (const [agent, args] of Object.entries(cfg.agentArgs)) {

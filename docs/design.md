@@ -106,6 +106,7 @@ Non-goals for v1:
   - The extension writes `run.json` (agent, argv, env, stdin, cwd, session id, deadline, and the model and thinking the turn runs with, which its report names when either is set: `t3 turn 4 finished (claude opus/high, exit 0, …)`) and starts `node pp-run.js <turn dir>`; the wrapper writes `pid` (its own and the agent's pid with start times).
   - A print turn's prompt is the command's stdin (`run.json` `stdin`, written and closed), so no prompt is in argv except live opencode's; setup runs before it with `</dev/null`.
   - On exit the wrapper writes `result.json`: exit code or signal, final message (claude's refused tools appended), error, session id, usage, start and end time, `timedOut`, `lost`.
+  - A worktree turn's `result.json` also holds what the wrapper saw, not what the agent claims. `check` is the exit code and last 10 lines (1,000 chars) of `pp.json` `check`, run in the worktree with `sh -c` after the agent exits unless the turn was stopped or timed out; the turn's deadline kills it too (exit null), and its output goes to `turns/<n>/check.log`. `git` is one line from `git status --porcelain --branch` and `git rev-list --count <base>..HEAD`, taken after the check: `2 commits on origin/main, detached HEAD, 1 uncommitted file, not pushed` (or `pushed`, `N not pushed`, `its remote branch is gone`). The report puts both in one line after its first, `Seen by pi-projects: …; check passed` or `check FAILED (exit 1):` plus the tail indented with `  | `, and the guide tells the coordinator that this line wins over the agent's words only as the report's second line, so a copy in the agent's answer or the check output carries no weight.
   - The exit code is not enough: pi exits 0 on a model error (last assistant message has `stopReason` `"error"`, `"aborted"` or `"length"`, the last a truncated answer), and claude's `result` line can say `subtype: "success"` with `is_error: true`. A killed run has no terminal event (pi `agent_end`, claude `result`). claude's `total_cost_usd` is cumulative over the session; this turn's cost is the sum of `model_usage_since_last_result[*].costUSD`. The package's `decide()` picks the outcome: a finished answer stands even when the deadline kill came after it, opencode's only with exit 0 or when its wrapper died and nobody saw the exit; `finish()` wraps it in pi-projects' own causes (the stop marker, a failed setup, a lost wrapper).
   - claude can emit several `result` lines in one run: a background task (`run_in_background`) keeps the process alive and adds a model turn when it ends. The last `result` can be a short follow-up, so the final message is all `result` texts joined; the cost is the sum over them. The thread prompt says not to leave background tasks running; the deadline covers the rest.
   - The write goes to a temp file and is then `link()`ed into place, so the first writer wins over the poller's lost-turn writer.
@@ -156,7 +157,7 @@ Non-goals for v1:
 
 ```
 <project-home>/                    default <repo>/.pp, a plain folder; git tracks only the operator's files
-  pp.json                          { repo (".." for <repo>/.pp), base, setup, cap, timeout, agentArgs, coordinatorExtensions, hosts }
+  pp.json                          { repo (".." for <repo>/.pp), base, setup, check, cap, timeout, agentArgs, coordinatorExtensions, hosts }
   AGENTS.md                        operator-owned instructions; pi loads it natively
   SYSTEM.md                        optional, operator-owned: replaces the built-in guide (`pp_guide`); written by `pi-projects system`
   MEMORY.md                        one line per fact; details in memory/<topic>.md (in the prompt, 3,000 chars shown)
@@ -166,7 +167,7 @@ Non-goals for v1:
   threads/<id>-<slug>/
     meta.json                      agent, model, thinking, repo, worktree, branch, base, host, session id, state
     brief.md                       goal and "done means"
-    turns/<n>/{prompt.md,run.json,pid,out.jsonl,wrapper.log,result.json,stopped,reported,handled,inbox/ or inbox.closed/}
+    turns/<n>/{prompt.md,run.json,pid,out.jsonl,wrapper.log,check.log,result.json,stopped,reported,handled,inbox/ or inbox.closed/}
 ```
 
 - Thread state comes from the files: running means a turn with no `result.json` whose pid and start time are alive; lost means no result and the process is gone.
@@ -221,7 +222,7 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 
 ## 6. Size budget and process
 
-- At most about 2,850 lines of source, including the copied helpers, and about 2,670 lines of tests (`wc -l src/*.ts test/*.ts`; the pinned `@gscode1/agent-adapters` does not count, decisions 49 to 52). Exceeding the budget needs an explicit operator decision.
+- At most about 2,900 lines of source, including the copied helpers, and about 2,700 lines of tests (`wc -l src/*.ts test/*.ts`; the pinned `@gscode1/agent-adapters` does not count, decisions 49 to 53). Exceeding the budget needs an explicit operator decision.
 - This proposal is the one design page; decisions are a short list at its end. No multi-round adversarial reviews.
 - Tests with a fake agent script cover:
   - the result writer (first writer wins);
@@ -305,3 +306,4 @@ Everything else is prompt guidance in `AGENTS.md` and the extension's system-pro
 50. Compaction guard (t200 consult, t207, #357): a wrong `compaction.modelOverrides` key left a coordinator compacting at 984k of 1M instead of about 100k, with nothing to see. It judges the effective trigger, not whether the model is listed, which would warn on every default 272K model (§3.2). An absolute `triggerTokens` upstream (pi #9904) would replace the per-model keys. Budgets raised from about 2,770 and 2,530 to about 2,810 source and 2,600 test lines; `main` had 2,776 and 2,568.
 51. Bug hunt of 2026-12-08 (six hunters; #359, #361, #363, #365): the brief is resent until a turn reached the model, a report compacted out of the context counts as seen, `pp_thread_new` checks its model, `/new` and `/reload` keep the lock, `init` refuses the repo root, and close keeps a detached-HEAD worktree. Source 2,835 lines, tests 2,651 (operator approved with release 0.9.0).
 52. `MEMORY.md` in the prompt (#381): the improvement review of 2026-12-08 found it was only a file name, so lasting facts were lost on `/new` and compaction. It is its own section, capped at 3,000 characters rather than the 2k state budget, because a home's memory outgrows `NOW.md` (this repo's was 8.7k; the notice makes the coordinator move details to `memory/<topic>.md`). Source 2,849 lines, tests 2,670 (operator approved).
+53. Reports carry what the wrapper saw (#380): git facts for every worktree turn and an optional `pp.json` `check`. The improvement review of 2026-12-08 (three of five advisors) found every verdict rested on the agent's own report, since the coordinator does not read diffs. They are facts in `result.json` and the report, not a guarantee in §4: the check runs only after an agent that was neither stopped nor timed out, and an agent can still have pushed a wrong change. The facts line counts only as the report's second line, and the check output is indented, so an agent cannot forge it. Source 2,892 lines, tests 2,695 (operator approved).

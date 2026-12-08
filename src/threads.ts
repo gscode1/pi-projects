@@ -148,6 +148,7 @@ export function startTurn(home: string, cfg: Config, ref: ThreadRef, message: st
       deadline: Date.now() + (opts.timeout ?? cfg.timeout) * 60_000,
       ...(started ? { resume: true } : {}),
       ...(meta.worktree && cfg.setup && !existsSync(setupDone(dir)) ? { setup: cfg.setup } : {}),
+      ...(meta.worktree ? { base: meta.base ?? cfg.base, ...(cfg.check ? { check: cfg.check } : {}) } : {}),
       ...(live ? { live } : {}),
       ...(c.config ? { config: c.config } : {}),
     };
