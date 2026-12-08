@@ -146,7 +146,7 @@ The thread's worktree is on the host, beside its repo. The agent commits and pus
 
 ## Releasing
 
-Bump `version` in `package.json` and `CHANGELOG.md` in a PR and merge it. Then push the tag `vX.Y.Z` on `main`. `.github/workflows/publish.yml` runs the checks, verifies the tag matches `version`, publishes with provenance through npm trusted publishing (no token) and creates the GitHub release. Merging a PR never publishes.
+Bump `version` in `package.json` and `CHANGELOG.md` in a PR and merge it. Then push the tag `vX.Y.Z` on `main`. `.github/workflows/publish.yml` runs the checks, verifies the tag matches `version`, publishes with provenance through npm trusted publishing (no token) and creates the GitHub release. A prerelease tag such as `vX.Y.Z-rc.1` publishes under the npm dist-tag `next` (never `latest`) and makes a GitHub prerelease. Merging a PR never publishes.
 
 ## License
 
