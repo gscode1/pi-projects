@@ -29,7 +29,7 @@ Status: v0.2, in use. Design: [docs/design.md](https://github.com/gscode1/pi-pro
 
 Pick one of the two ways. Both give you the `pi-projects` command, which `init` and `chat` need, but with `pi install` you have to link it yourself.
 
-**npm (recommended):** nothing else to do; the command is on your `PATH`.
+**npm (recommended):** one command puts `pi-projects` on your `PATH`, and the extension loads only in the coordinator, not in your other pi sessions.
 
 ```sh
 npm install -g @gscode1/pi-projects
