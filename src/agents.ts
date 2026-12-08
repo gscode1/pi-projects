@@ -22,6 +22,10 @@ type Json = Record<string, unknown>;
 
 export const CLAUDE_TOOLS_DENIED = "Task,Agent,Monitor,CronCreate,CronDelete,ScheduleWakeup,RemoteTrigger";
 
+// `--flag v` and `--flag=v` (agent-adapters has the same, unexported).
+const without = (a: string[], flags: string[]): string[] =>
+  a.filter((x, i) => !flags.some((f) => x === f || x.startsWith(`${f}=`)) && !flags.includes(a[i - 1] ?? ""));
+
 // Policy: unattended threads run no repo hooks, settings, MCP or context files of their own. Before agentArgs, so
 // those can override; the package puts the thread's model and thinking after both.
 function policy(agent: AgentName, o: TurnOptions): string[] {
@@ -39,7 +43,7 @@ function policy(agent: AgentName, o: TurnOptions): string[] {
   // docs/midturn-pp-send.md §7.2), so a live turn passes none. No context-file switch exists: research threads are
   // refused at creation.
   if (agent === "agy") {
-    return o.live ? ["--dangerously-skip-permissions", ...o.extra.filter((x, i) => !/^--settings(=|$)/.test(x) && o.extra[i - 1] !== "--settings")]
+    return o.live ? ["--dangerously-skip-permissions", ...without(o.extra, ["--settings"])]
       : ["--dangerously-skip-permissions", "--settings", '{"permissions":{"deny":["mcp(*)"]}}', ...o.extra];
   }
   if (agent === "opencode") return ["--auto", ...o.extra]; // approves what is not denied; OPENCODE_CONFIG_DIR is set by pp-run
@@ -62,10 +66,11 @@ w server-ready 30; opencode run --server "$url" --auto --format json "$@"; c=$?
 : >"$0/run-exit"; w server-done 100; exit $c`;
 
 // What a turn runs: the package's command with pi-projects' policy, plus the ACP config options. Live opencode keeps
-// its own argv (the serve script, agent-adapters design §8 item 8), with the prompt in argv.
+// its own argv (the serve script, agent-adapters design §8 item 8), with the prompt in argv; like the package's
+// command() (its decision 17) it drops agentArgs' model flags when the thread sets a model.
 export function turnCommand(agent: AgentName, o: TurnOptions): Command & { config?: Record<string, string> } {
   if (agent === "opencode" && o.live) {
-    const args = ["-c", SERVE, o.turnDir!, ...o.extra, ...(o.model ? ["--model", o.thinking ? `${o.model}#${o.thinking}` : o.model] : []), "--session", o.sessionId, "--", protect(o.prompt)];
+    const args = ["-c", SERVE, o.turnDir!, ...(o.model ? without(o.extra, ["-m", "--model"]) : o.extra), ...(o.model ? ["--model", o.thinking ? `${o.model}#${o.thinking}` : o.model] : []), "--session", o.sessionId, "--", protect(o.prompt)];
     return { bin: "/bin/sh", args, env: { OPENCODE_DISABLE_FILEWATCHER: "1" }, stdin: null }; // the walk of / and $HOME takes 40 s
   }
   // claude's --session-id fails on an existing session and --resume on a missing one; agy and codex know their id
