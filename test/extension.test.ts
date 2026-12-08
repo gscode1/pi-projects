@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { initTheme, loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import extension, { changelogNews, compactionWarnings, latestCheck, parseAt, restartNotice, updateNotice } from "../src/extension.ts";
+import extension, { changelogNews, compactionWarnings, latestCheck, parseAt, restartNotice, updateCommand, updateNotice } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
 import { hostErrors } from "../src/rex.ts";
@@ -665,6 +665,10 @@ test("update check: one GET a day, none when opted out; a failure or odd answer 
 test("update notice colours: version, hint and command differ", { timeout: 5_000 }, () => {
   const th = { fg: (c: string, t: string) => `<${c}>${t}</>`, bold: (t: string) => `*${t}*` };
   assert.equal(updateNotice("0.5.0", "0.5.1", th), "<accent>*pi-projects 0.5.1*</> <muted>available, update it:</> <mdCode>npm i -g @gscode1/pi-projects</>");
+  assert.equal(updateNotice("0.5.0", "0.5.1", th, "pi update x"), "<accent>*pi-projects 0.5.1*</> <muted>available, update it:</> <mdCode>pi update x</>");
+  // pi install keeps the package in pi's own npm folder; anything else came from npm i -g (or a checkout).
+  assert.equal(updateCommand("/h/.pi/agent/npm/node_modules/@gscode1/pi-projects/dist/extension.js", "/h/.pi/agent"), "pi update npm:@gscode1/pi-projects");
+  assert.equal(updateCommand("/opt/homebrew/lib/node_modules/@gscode1/pi-projects/dist/extension.js", "/h/.pi/agent"), "npm i -g @gscode1/pi-projects");
 });
 
 test("changelog: only releases newer than the running one, capped; says when notes are missing or unreadable", { timeout: 5_000 }, () => {

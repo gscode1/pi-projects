@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+
+- The "newer version available" notice says `pi update npm:@gscode1/pi-projects` when pi-projects was installed with `pi install`, instead of `npm i -g`, which would add a second copy.
+
 ## [0.9.0] - 2026-12-08
 
 The agent CLIs run through `@gscode1/agent-adapters` 0.3.4. Hosts on 0.8.0 keep working with a 0.9.0 coordinator (the Rex host ops are unchanged); update them for the turn fixes on the host.

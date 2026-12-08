@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { isToolCallEventType, type ExtensionAPI, type ExtensionContext, type ThemeColor } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, isToolCallEventType, type ExtensionAPI, type ExtensionContext, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import { decodePrintableKey, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { footerLines, threadRow, threadUsage, type RowState } from "./footer.ts";
@@ -44,9 +44,12 @@ const newer = (a: string, b: string) => { const [x, y] = [a, b].map((v) => /^(\d
 export const restartNotice = (loaded: string, onDisk: string) => (loaded && onDisk && onDisk !== loaded ? `pi-projects ${onDisk} installed, this session runs ${loaded}: restart pi` : "");
 type Paint = { fg(c: ThemeColor, t: string): string; bold(t: string): string };
 const PLAIN: Paint = { fg: (_c, t) => t, bold: (t) => t };
+// A pi package lives in pi's own npm folder, where npm i -g would add a second copy; plain `pi update` updates pi itself.
+export const updateCommand = (file = fileURLToPath(import.meta.url), agentDir = getAgentDir()) =>
+  file.startsWith(join(agentDir, "npm") + sep) ? "pi update npm:@gscode1/pi-projects" : "npm i -g @gscode1/pi-projects";
 // Three tones, no background: what it is, what to do, and the command to copy.
-export const updateNotice = (current: string, latest: string, th = PLAIN) =>
-  newer(latest, current) ? `${th.fg("accent", th.bold(`pi-projects ${latest}`))} ${th.fg("muted", "available, update it:")} ${th.fg("mdCode", "npm i -g @gscode1/pi-projects")}` : "";
+export const updateNotice = (current: string, latest: string, th = PLAIN, cmd = updateCommand()) =>
+  newer(latest, current) ? `${th.fg("accent", th.bold(`pi-projects ${latest}`))} ${th.fg("muted", "available, update it:")} ${th.fg("mdCode", cmd)}` : "";
 const CHANGELOG_URL = "https://github.com/gscode1/pi-projects/blob/main/CHANGELOG.md";
 const CHANGELOG_ROWS = 40;
 // The bundled changelog ends at the installed version, so md is the online one when a newer release is known (latestCheck notes).
