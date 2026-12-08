@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { initTheme, loadSkillsFromDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import extension, { changelogNews, latestCheck, parseAt, restartNotice, updateNotice } from "../src/extension.ts";
+import extension, { changelogNews, compactionWarnings, latestCheck, parseAt, restartNotice, updateNotice } from "../src/extension.ts";
 import { paths, readJson, writeJson } from "../src/home.ts";
 import { holdBack } from "../src/view.ts";
 import { hostErrors } from "../src/rex.ts";
@@ -35,16 +35,18 @@ function fakePi(ext = extension) {
       run.set(t.name, t.execute);
     },
     sendMessage: (m: (typeof sent)[number]) => void sent.push(m),
+    getSettings: () => ({ compaction: { enabled: false } }),
   };
   ext(api as unknown as ExtensionAPI);
   const status: (string | undefined)[] = [];
   let widget: string[] = [];
   const labels: string[] = [];
+  const notes: string[] = [];
   const branch: unknown[] = []; // the session's entries, as ctx.sessionManager.getBranch() gives them
   let idle = true;
-  const ctx = (cwd: string) => ({ cwd, hasUI: true, isIdle: () => idle, sessionManager: { getBranch: () => branch }, ui: { theme: { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
+  const ctx = (cwd: string) => ({ cwd, hasUI: true, modelRegistry: {}, isIdle: () => idle, sessionManager: { getBranch: () => branch }, ui: { theme: { bg: (_c: string, t: string) => t, fg: (_c: string, t: string) => t, bold: (t: string) => t }, setWidget: (_k: string, l?: string[]) => void (widget = l ?? []), setStatus: (_k: string, t?: string) => void status.push(t), notify: (t: string, level: string) => void notes.push(`${level} ${t}`), setFooter: () => {}, setHiddenThinkingLabel: (l: string) => void labels.push(l) } });
   const emit = (name: string, event: unknown, cwd: string) => handlers.get(name)!(event, ctx(cwd));
-  return { emit, tools, sent, branch, setIdle: (v: boolean) => void (idle = v), shortcuts, command: () => command, status, rows: () => widget, labels, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
+  return { emit, tools, sent, branch, setIdle: (v: boolean) => void (idle = v), shortcuts, command: () => command, status, rows: () => widget, labels, notes, call: async (name: string, p: unknown) => (await run.get(name)!("id", p)).content[0]!.text };
 }
 
 test("inert without pp.json", async () => {
@@ -677,4 +679,33 @@ test("changelog online: the release's tag, else main, once per session; offline 
     await c.notes("0.5.0");
     assert.equal(urls.length, calls, `tag ${tag}`); // a success is cached, a failure is asked again next time
   }
+});
+
+test("the compaction guard judges the trigger point and every override key", { timeout: 5000 }, () => {
+  const model = (provider: string, id: string, contextWindow: number, api = "x") => ({ provider, id, contextWindow, api }) as Parameters<typeof compactionWarnings>[1];
+  const [terra, big, routed] = [model("openai-codex", "gpt-5.6-terra", 272_000), model("openrouter", "deepseek/v4", 1_000_000), model("pi", "auto", 0, "pi-virtual")];
+  const all = [terra, big, routed];
+  const registry = { find: (p: string, id: string) => all.find((m) => m.provider === p && m.id === id), getAll: () => all };
+  const check = (settings: Parameters<typeof compactionWarnings>[0], m = terra) => compactionWarnings(settings, m, registry);
+  assert.deepEqual(check({}), { loud: [], soft: [] }, "an unlisted 272K model keeps pi's default");
+  assert.match(check({}, big).soft.join(), /only at 984k of 1000k.*reserveTokens to 900000/);
+  assert.match(check({ modelOverrides: { "openai-codex/gpt-5.6-terra": { reserveTokens: 900_000 } } }).loud.join(), /every check/);
+  assert.match(check({ enabled: false }).loud.join(), /auto-compaction is off/);
+  assert.match(check({ modelOverrides: { "deepseek/v4": { reserveTokens: 900_000 } } }).soft.join(), /matches no model; did you mean "openrouter\/deepseek\/v4"\?/);
+  assert.match(check({}, routed).soft.join(), /is virtual/);
+});
+
+test("the compaction guard notifies once, from the active coordinator only", { timeout: 5000 }, async () => {
+  const [pi, home] = [fakePi(), tempDir()];
+  const select = () => pi.emit("model_select", { model: { provider: "p", id: "m", contextWindow: 1000 } }, home);
+  await select();
+  assert.equal(pi.notes.length, 0, "inert before a project home");
+  writeJson(paths.config(home), { repo: home });
+  trust(home);
+  await pi.emit("session_start", { reason: "startup" }, home);
+  await select();
+  await select();
+  assert.deepEqual(pi.notes.map((n) => n.slice(0, 29)), ["error pp: auto-compaction is "]);
+  assert.match(pi.status.at(-1) ?? "", /^⚠ auto-compaction is off/);
+  await pi.emit("session_shutdown", {}, home);
 });

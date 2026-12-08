@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Features
+
+- The coordinator warns when pi's auto-compaction would fire far too late (above 400k tokens) or on every check, when it is off, when the model is virtual, and when a `compaction.modelOverrides` key matches no model. It checks at session start and on a model switch.
+
 ## [0.8.0] - 2026-12-08
 
 Update pi-projects on your hosts together with the coordinator: the Rex host op is renamed (`launch` → `launch2`), so a host and a coordinator of different versions refuse each other's turn starts instead of running an agent without its prompt. A 0.7.0 host's refusal reads `host <h> runs an older pi-projects (before 0.8.0); update it on the host`.

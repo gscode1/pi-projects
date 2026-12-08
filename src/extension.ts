@@ -87,6 +87,32 @@ export function latestCheck(get: typeof fetch = fetch, env = process.env) {
 }
 const latest = latestCheck();
 
+// pi 1.8.0 compacts above contextWindow - reserveTokens, each setting resolved by the exact "provider/id" in
+// compaction.modelOverrides, then compaction, then the default. A wrong key is silent, so mirror that and say so.
+const COMPACT_CEILING = 400_000; // above every default trigger on windows up to 272K, far below 1M's 984K
+export function compactionWarnings(s: ReturnType<ExtensionAPI["getSettings"]>["compaction"] = {}, m: NonNullable<ExtensionContext["model"]>, registry: Pick<ExtensionContext["modelRegistry"], "find" | "getAll">): { loud: string[]; soft: string[] } {
+  const ov = s.modelOverrides ?? {};
+  const reserve = (key: string) => ov[key]?.reserveTokens ?? s.reserveTokens ?? 16384;
+  const keep = (key: string) => ov[key]?.keepRecentTokens ?? s.keepRecentTokens ?? 20000;
+  const k = (n: number) => `${Math.round(n / 1000)}k`, loud: string[] = [], soft: string[] = [];
+  const key = `${m.provider}/${m.id}`, w = m.contextWindow, at = w - reserve(key);
+  for (const other of Object.keys(ov)) {
+    const i = other.indexOf("/"), found = i > 0 ? registry.find(other.slice(0, i), other.slice(i + 1)) : undefined;
+    if (!found) {
+      const near = registry.getAll().filter((x) => x.id === other || x.id === other.slice(i + 1)).map((x) => `"${x.provider}/${x.id}"`);
+      soft.push(`compaction.modelOverrides["${other}"] matches no model${near.length ? `; did you mean ${near.join(" or ")}?` : ""}`);
+    } else if (other !== key && found.contextWindow > 0 && found.contextWindow - reserve(other) <= keep(other)) {
+      soft.push(`${other} would compact on every check: reserveTokens ${reserve(other)} of a ${k(found.contextWindow)} window`);
+    }
+  }
+  if (s.enabled === false) loud.push("auto-compaction is off: no threshold compaction and no overflow recovery, only /compact");
+  else if (m.api === "pi-virtual") soft.push(`${key} is virtual: pi reads compaction settings for this id but the window of the routed model, so it is not checked`);
+  else if (w > 0 && at <= keep(key)) loud.push(`${key} compacts on every check (trigger ${k(at)} of ${k(w)}): lower its compaction reserveTokens`);
+  else if (at > COMPACT_CEILING) soft.push(`${key} compacts only at ${k(at)} of ${k(w)}; for ~100k set compaction.modelOverrides["${key}"].reserveTokens to ${w - 100_000}`);
+  return { loud, soft };
+}
+const compactWarned = new Set<string>(); // per process: /new and /resume do not repeat a warning, /reload checks again
+
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
 
 export function parseAt(at: string, now = Date.now()): Date {
@@ -224,6 +250,13 @@ export default function (pi: ExtensionAPI): void {
     // Last, so it never pushes an error off a narrow screen. Only the TUI gets colour codes; RPC clients get plain text.
     const update = stale ? "" : updateNotice(LOADED, latest.version(), ctx.mode === "tui" ? ctx.ui.theme : PLAIN);
     ctx.ui.setStatus("pp", [parts.length ? `pp: ${parts.join(" · ")}` : "", update].filter(Boolean).join(" · ") || undefined);
+  }
+
+  function compactionGuard(c: ExtensionContext, m = c.model): void { // no report (a model turn) and not status "pp" (rewritten each poll)
+    if (!m || !c.hasUI) return;
+    const { loud, soft } = compactionWarnings(pi.getSettings().compaction, m, c.modelRegistry);
+    c.ui.setStatus("pp-compact", loud[0] && `⚠ ${loud[0]}`);
+    for (const msg of [...loud, ...soft]) if (!compactWarned.has(msg)) (compactWarned.add(msg), c.ui.notify(`pp: ${msg}`, loud.includes(msg) ? "error" : "warning"));
   }
 
   async function tick(): Promise<void> {
@@ -635,7 +668,9 @@ export default function (pi: ExtensionAPI): void {
     timer = setInterval(() => void tick(), POLL_MS);
     timer.unref(); // pi keeps itself alive; a leaked timer must not
     updateStatus();
+    compactionGuard(c);
   });
+  pi.on("model_select", async (e, c) => void (home && compactionGuard(c, e.model)));
 
   pi.on("session_shutdown", async () => {
     clearInterval(timer);
