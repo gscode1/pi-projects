@@ -116,10 +116,16 @@ test("a bad model or thinking switch is refused: no turn, and the thread keeps i
     return () => startTurn(home, cfg, findThread(home, "t1")!, "m", opts);
   };
   for (const thinking of ["max", ""]) assert.throws(send("pi", { model: "m", thinking }), /is not valid; use low, medium, high/);
-  for (const model of ["", " ", "--yolo", "a\0"]) assert.throws(send("pi", { model }), /is not a model name/);
+  for (const model of ["", " ", "--yolo", "a\0", "a\x1b[31m"]) assert.throws(send("pi", { model }), /is not a model name/);
   assert.throws(send("opencode", { thinking: "high" }), /send model too/);
   assert.throws(send("codex", { model: "m" }), /codex thread yet/);
   assert.deepEqual([existsSync(paths.turns(dir)), findThread(home, "t1")!.meta.model], [false, undefined]);
+});
+
+test("a new thread with a model that is not a model name is refused before anything is made", async () => {
+  const { home, cfg } = project();
+  await assert.rejects(newThread(home, cfg, { title: "x", agent: "codex", brief: "b", model: "--extension=/tmp/x.ts" }), /is not a model name/);
+  assert.equal(existsSync(paths.threads(home)), false);
 });
 
 test("a new thread gets a worktree, runs setup there and resumes its session", async () => {
