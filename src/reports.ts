@@ -36,7 +36,7 @@ function resultReport(home: string, threadId: string, id: string): Report {
       const n = r.unread?.length ?? 0;
       const unread = n ? `\n${n} mid-turn message${n > 1 ? "s were" : " was"} not confirmed read: "${String(r.unread![0]).slice(0, 100)}"; pp_send ${n > 1 ? "them" : "it"} again if still needed.` : "";
       // Seen by the wrapper, not claimed by the agent: the coordinator judges "done" against these.
-      const check = r.check && (r.check.exit === 0 ? "check passed" : `check FAILED (${r.check.exit === null ? "killed at the deadline" : `exit ${r.check.exit}`}):\n${r.check.tail}`);
+      const check = r.check && (r.check.exit === 0 ? "check passed" : `check FAILED (${r.check.exit === null ? "killed at the deadline" : `exit ${r.check.exit}`}):\n${r.check.tail.replace(/^/gm, "  | ")}`); // indented: its output cannot pass for a line of ours
       const seen = r.git || check ? `\nSeen by pi-projects: ${[r.git, check].filter(Boolean).join("; ")}` : "";
       return { id, thread: threadId, ...(r.error ? { failed: true } : {}), text: `${threadId} turn ${turn} ${how} (${ran}${!r.error && r.stoppedAfterAnswer ? "background task stopped" : r.signal ?? `exit ${r.exit ?? "?"}`}, ${took}${cost}).${seen}\n${final || "(no final message)"}${unread}` };
     }

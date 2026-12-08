@@ -281,7 +281,7 @@ test("a report carries the git facts and the check the wrapper saw, not the agen
   const r = await result(ref, turn);
   assert.equal(r.git, "1 commit on main, 1 uncommitted file, not pushed");
   assert.deepEqual(r.check, { exit: 3, tail: "checking" });
-  assert.match(claimNew(home)[0]!.text, /^t1 turn 1 finished \(exit 0, .*\)\.\nSeen by pi-projects: 1 commit on main, 1 uncommitted file, not pushed; check FAILED \(exit 3\):\nchecking\nPELICAN-7$/);
+  assert.match(claimNew(home)[0]!.text, /^t1 turn 1 finished \(exit 0, .*\)\.\nSeen by pi-projects: 1 commit on main, 1 uncommitted file, not pushed; check FAILED \(exit 3\):\n  \| checking\nPELICAN-7$/);
   for (const args of [["remote", "add", "origin", remote], ["push", "-q", "-u", "origin", "HEAD"]]) execFileSync("git", args, { cwd: ref.meta.worktree! });
   const two = await withEnv({ FAKE_FIXTURE: fixture("pi-ok") }, () => startTurn(home, { ...c, check: "exit 0" }, ref, "next"));
   assert.equal((await result(ref, two)).git, "1 commit on main, 1 uncommitted file, pushed");
