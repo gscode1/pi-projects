@@ -141,14 +141,20 @@ test("a deadline kill is the cause even when the agent printed an error on its w
   assert.equal(readJson<Result>(paths.result(dir))?.error, "deadline reached; the turn was killed");
 });
 
+function finished(agent: AgentName, name: string, partial: Partial<Result>): string | null {
+  const dir = tempDir();
+  writeFileSync(paths.out(dir), readFileSync(fixture(name)));
+  finish(dir, { agent, argv: [], cwd: dir, sessionId: "s1", deadline: 0 }, "", partial);
+  return readJson<Result>(paths.result(dir))!.error;
+}
+
 test("a finished answer stands after a deadline kill, opencode's only with exit 0", () => {
-  const end = (agent: AgentName, name: string, exit: number | null) => {
-    const dir = tempDir();
-    writeFileSync(paths.out(dir), readFileSync(fixture(name)));
-    finish(dir, { agent, argv: [], cwd: dir, sessionId: "s1", deadline: 0 }, "", { exit, signal: exit === null ? "SIGTERM" : null, timedOut: exit === null });
-    return readJson<Result>(paths.result(dir))!.error;
-  };
-  assert.deepEqual([end("pi", "pi-ok", null), end("opencode", "opencode-ok", null), end("opencode", "opencode-ok", 0)], [null, "deadline reached; the turn was killed", null]);
+  const kill = { exit: null, signal: "SIGTERM", timedOut: true } as const;
+  assert.deepEqual([finished("pi", "pi-ok", kill), finished("opencode", "opencode-ok", kill), finished("opencode", "opencode-ok", { exit: 0 })], [null, "deadline reached; the turn was killed", null]);
+});
+
+test("a finished opencode answer stands when its wrapper died and nobody saw the exit, unless the deadline killed it", () => {
+  assert.deepEqual([finished("opencode", "opencode-ok", { lost: true }), finished("opencode", "opencode-ok", { lost: true, timedOut: true })], [null, "deadline reached; the turn was killed"]);
 });
 
 test("a print turn's prompt goes over stdin through setup", async () => {
