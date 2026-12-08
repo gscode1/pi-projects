@@ -9,6 +9,8 @@
 ### Fixes
 
 - A thread whose first turn failed before the model saw the brief (no login, a refused model, agy's ACP setup) gets the brief again on its next turn. Before, any JSON line in an earlier turn's output counted as a started session, so the next turn sent only the coordinator's message (#313).
+- A report that pi's compaction summarised out of the context before the run settled is now marked handled, and its thread still gets the "no next step" nudge. Before, it stayed open for the whole session and was reported again after a restart.
+
 
 ## [0.8.0] - 2026-12-08
 

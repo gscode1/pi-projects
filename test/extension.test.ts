@@ -159,6 +159,27 @@ test("re-reports unhandled results at start, marks them handled, nudges once", a
   await pi.emit("session_shutdown", {}, home);
 });
 
+test("a report that compaction summarised out of the context still counts as handled at settle", async () => {
+  const home = tempDir();
+  writeJson(paths.config(home), { repo: home });
+  trust(home);
+  const dir = `${paths.threads(home)}/t1-a`;
+  const turn = paths.turn(dir, 1);
+  mkdirSync(turn, { recursive: true });
+  writeJson(paths.meta(dir), { id: "t1", title: "a", agent: "pi", sessionId: "s", state: "open", created: "" });
+  writeJson(paths.run(turn), { agent: "pi", argv: [], cwd: dir, sessionId: "s", deadline: 0 });
+  writeJson(paths.result(turn), { exit: 0, signal: null, timedOut: false, lost: false, final: "done", error: null, sessionId: "s", usage: null, startedAt: "", endedAt: "" });
+  writeFileSync(`${turn}/reported`, ""); // reported again at start
+  const pi = fakePi();
+  await pi.emit("session_start", { reason: "startup" }, home);
+  pi.branch.push({ type: "custom_message", customType: "pp-report", details: pi.sent[0]!.details });
+  const summary = { role: "compactionSummary", summary: "…" };
+  const r = (await pi.emit("agent_before_settle", { outcome: "completed", entries: [], context: { contextMessages: [summary], pendingMessages: [] } }, home)) as { entries: { content: string }[] };
+  assert.equal(existsSync(`${turn}/handled`), true);
+  assert.match(r.entries[0]!.content, /^t1 has no next step/, "the nudge still comes");
+  await pi.emit("session_shutdown", {}, home);
+});
+
 test("a report dropped from pi's queue (Esc) is resent at the next idle tick, once it is in the session no more", async () => {
   mock.timers.enable({ apis: ["setInterval"] });
   try {

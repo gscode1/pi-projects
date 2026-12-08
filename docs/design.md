@@ -77,7 +77,7 @@ Non-goals for v1:
   - The poller also detects lost turns (section 4).
   - It never awaits `sendMessage` and catches its errors: an idle `sendMessage` with `triggerTurn` waits for the whole run and can throw without `agent_settled`.
 - **No silent stop** (pi 1.8 `agent_before_settle`):
-  - Each report carries its result ids in `details`. In `agent_before_settle` with `outcome === "completed"`, ids present in the context and not pending are confirmed as handled by writing an empty `handled` marker next to `reported`.
+  - Each report carries its result ids in `details`. In `agent_before_settle` with `outcome === "completed"`, ids present in the context or the session branch (compaction may have summarised a report away) and not pending are confirmed as handled by writing an empty `handled` marker next to `reported`.
   - If a handled result's thread is open with no running turn and no pending wake, the extension appends one hidden message ("t3 has no next step: send, wake, close, or tell the operator what you need") and returns `continue: true`. Once per result id (an in-memory set), so it cannot loop; whatever the coordinator then does is accepted.
   - The handler must check `outcome === "completed"` itself: pi's docs say errored runs are hard exits, but its code does not block a continuation after an error.
   - **Failed wake turns:** pi already retries transient errors (`retry.*`). If a run still settles with an error while reports are unconfirmed, the poller sends a one-line retry trigger every 5 minutes, at most 3 times, then stops and shows "t3 unreported" in the status line. The report itself is already in the session, so nothing is re-sent.
