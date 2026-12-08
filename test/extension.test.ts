@@ -522,7 +522,9 @@ test("one coordinator per home: second is blocked, stale lock taken over, shutdo
   const start = { reason: "startup" };
   const a = fakePi();
   await a.emit("session_start", start, home);
-  await a.emit("session_start", { reason: "reload" }, home); // /reload keeps the lock
+  await a.emit("session_shutdown", { reason: "reload" }, home); // pi shuts the old instance down first
+  assert.equal(readJson<{ pid: number }>(paths.lock(home))?.pid, process.pid, "/reload keeps the lock");
+  await a.emit("session_start", { reason: "reload" }, home);
   assert.ok(a.tools.length > 0);
   const parent = { pid: process.ppid, start: null }; // another live process
   writeJson(paths.lock(home), parent);
