@@ -185,10 +185,10 @@ test("after an unreachable sweep a finished turn is still pulled; the first fail
   const [g, h] = [await newOn(home, cfg, { FAKE_SLEEP_MS: "60000" }), await newOn(home, cfg, { FAKE_SLEEP_MS: "60000" })];
   await waitFor(() => existsSync(join(mirror(f), "turns", "1", "result.json")));
   const log = join(tempDir(), "log");
-  await withEnv({ FAKE_REX_DROP: "sweep", FAKE_REX_CP_FAIL: basename(g.dir), FAKE_REX_LOG: log }, () => pollRemote(home, (clock += 30_000)));
+  await withEnv({ FAKE_REX_DROP: "sweep", FAKE_REX_CP_FAIL: basename(g.dir), FAKE_REX_LOG: log }, () => pollRemote(home, Date.now())); // the shared clock is past g's and h's deadlines by now
   assert.equal(result(f)!.final, "PELICAN-7");
   assert.doesNotMatch(readFileSync(log, "utf8"), new RegExp(basename(h.dir)));
-  await Promise.all([stopThread(g), stopThread(h)]);
+  for (const m of await Promise.all([stopThread(g), stopThread(h)])) assert.match(m, /stopped on h1/); // else they sleep on after the test
 });
 
 test("remote launch gets 150 s for the host's fetch and worktree add; other ops 60 s, cp 120 s", { timeout: 5000 }, async () => {
