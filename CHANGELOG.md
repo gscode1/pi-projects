@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0-rc.1] - 2026-12-08
 
 Update pi-projects on your hosts together with the coordinator: the Rex host op is renamed, so a host and a coordinator of different versions refuse each other's turn starts instead of running an agent without its prompt.
 
