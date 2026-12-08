@@ -27,6 +27,8 @@ const MAX_ROWS = 8;
 const PR_MS = 60_000;
 const PR_RETRY_MS = 10 * 60_000;
 const READ_CHARS = 4000;
+// The report ids that reached the session, including ones compaction later summarised out of the context.
+const inBranch = (c: ExtensionContext) => c.sessionManager.getBranch().flatMap((e) => (e.type === "custom_message" && e.customType === "pp-report" ? reportIds(e.details) : []));
 // The guide asks for about 20 s; the cap is a backstop that still lets a slow fetch or merge finish (design §4.8).
 const BASH_CAP_S = 60;
 const WATCH = /\bgh\s([^|;&\n]*\s)?(--watch|run\s+watch)\b/;
@@ -272,7 +274,7 @@ export default function (pi: ExtensionAPI): void {
       if (ctx !== c) return; // the session shut down or restarted during the await
       // Esc clears pi's queue, dropping a queued report with no settle event: resend what never reached the session.
       if (open.size && ctx.isIdle()) {
-        const inSession = new Set(ctx.sessionManager.getBranch().flatMap((e) => (e.type === "custom_message" && e.customType === "pp-report" ? reportIds(e.details) : [])));
+        const inSession = new Set(inBranch(ctx));
         report([...open.values()].filter((r) => !inSession.has(r.id)));
       }
       report(claimNew(home, Date.now(), (id, err) => claimErrors.set(id, err.message)));
@@ -699,7 +701,7 @@ export default function (pi: ExtensionAPI): void {
     event.input.timeout = Math.min(event.input.timeout ?? BASH_CAP_S, BASH_CAP_S);
   });
 
-  pi.on("agent_before_settle", async (event) => {
+  pi.on("agent_before_settle", async (event, c) => {
     if (!home) return;
     const ids = (msgs: unknown[]) =>
       msgs.flatMap((m) => {
@@ -707,7 +709,8 @@ export default function (pi: ExtensionAPI): void {
         return c.role === "custom" && c.customType === "pp-report" ? reportIds(c.details) : [];
       });
     const pending = new Set(ids(event.context.pendingMessages));
-    const seen = ids(event.context.contextMessages).filter((id) => !pending.has(id));
+    // The branch too: compaction (before a model call, or just before settle) can summarise a report out of the context.
+    const seen = [...new Set([...ids(event.context.contextMessages), ...inBranch(c)])].filter((id) => !pending.has(id));
     if (event.outcome === "error" && seen.some((id) => open.has(id)) && !retry.failed) {
       Object.assign(retry, { failed: true, count: 0, next: Date.now() + RETRY_MS });
     }
