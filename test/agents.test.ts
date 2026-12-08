@@ -49,10 +49,11 @@ test("claude: all result texts, is_error over subtype, per-run cost, denials", (
 
 test("argv: unattended flags, protected prompt on stdin, claude resumes only an existing session", () => {
   const o: TurnOptions = { sessionId: "s1", prompt: "@file -x", model: "m", thinking: "high", extra: ["--model", "x", "--thinking", "low"] };
-  // The thread's model and thinking come after agentArgs: the CLIs take the last one.
-  assert.deepEqual([argv("pi", o), stdinOf("pi", o)], [["pi", "-p", "--mode", "json", "--no-extensions", "--no-approve", "--model", "x", "--thinking", "low", "--model", "m", "--thinking", "high", "--session-id", "s1"], " @file -x"]);
+  // The thread's model and thinking replace agentArgs' own: the package drops them from the caller's args.
+  assert.deepEqual([argv("pi", o), stdinOf("pi", o)], [["pi", "-p", "--mode", "json", "--no-extensions", "--no-approve", "--model", "m", "--thinking", "high", "--session-id", "s1"], " @file -x"]);
   const cx = argv("claude", { sessionId: "s2", prompt: "p", model: "m", thinking: "high", extra: ["--effort", "low"] }).join(" ");
-  assert.match(cx, /--effort low --model m --effort high --session-id s2/);
+  assert.match(cx, /--model m --effort high --session-id s2/);
+  assert.doesNotMatch(cx, /--effort low/);
   const c = { sessionId: "00000000-0000-4000-8000-000000000000", prompt: "/x", extra: [] };
   assert.deepEqual([argv("claude", c).slice(-2), stdinOf("claude", c)], [["--session-id", "00000000-0000-4000-8000-000000000000"], " /x"]);
   const cl = argv("claude", c);
@@ -98,10 +99,10 @@ test("live pi and claude: the prompt leaves argv for stdin, research switches st
   assert.equal(live("claude").read({ type: "user", message: { content: [{ type: "tool_result" }] } }), null); // a tool result is no receipt
 });
 
-test("agy: -p= last, the prompt on stdin, thread model and effort after agentArgs, --conversation only once the id is known", () => {
+test("agy: -p= last, the prompt on stdin, thread model and effort replace agentArgs' own, --conversation only once the id is known", () => {
   const o: TurnOptions = { sessionId: "", prompt: "-x", model: "m", thinking: "high", extra: ["--effort", "low"] };
   const first = argv("agy", o);
-  assert.deepEqual(first.slice(-9), ["--settings", '{"permissions":{"deny":["mcp(*)"]}}', "--effort", "low", "--model", "m", "--effort", "high", "-p="]);
+  assert.deepEqual(first.slice(-7), ["--settings", '{"permissions":{"deny":["mcp(*)"]}}', "--model", "m", "--effort", "high", "-p="]);
   assert.deepEqual(JSON.parse(stdinOf("agy", o)!), { event: "user", message: { role: "user", content: "-x" } });
   assert.ok(!first.includes("--conversation") && first.includes("--dangerously-skip-permissions"));
   assert.deepEqual(argv("agy", { sessionId: "c1", prompt: "p", extra: [] }).slice(-3), ["--conversation", "c1", "-p="]);
