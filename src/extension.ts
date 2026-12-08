@@ -13,7 +13,7 @@ import { isTrustedHome } from "./cli.ts";
 import { ensureDir, isHome, findThread, listThreads, listTurns, listWakes, loadConfig, MAX_TIMEOUT, paths, readJson, releaseLock, takeLock, writeJson, type AgentName, type Config, type Result, type ThreadRef, type Wake } from "./home.ts";
 import { claimNew, decideSettle, formatBatch, markHandled, reportIds, unhandled, type Report } from "./reports.ts";
 import { type PrDot, pollPrs as findPrs } from "./pr.ts";
-import { agentLabel, ago, guide, renderState, staleGuide, threadLines } from "./state.ts";
+import { agentLabel, ago, guide, memorySection, renderState, staleGuide, threadLines } from "./state.ts";
 import { closeThread, newThread, queueMessage, runningCount, startTurn, stopThread, sweepLost, threadStatus, turnState } from "./threads.ts";
 import { runWatch } from "./proc.ts";
 import { hostErrors, launch, pollRemote } from "./rex.ts";
@@ -696,7 +696,8 @@ export default function (pi: ExtensionAPI): void {
     // which is written for thread agents; .pp/AGENTS.md points to it instead (design §3.1).
     const above = (file: string) => !`${dirname(file)}${sep}`.startsWith(`${home}${sep}`) && `${home}${sep}`.startsWith(`${dirname(file)}${sep}`);
     if (o.contextFiles) o.contextFiles = o.contextFiles.filter((f) => !above(f.path));
-    Object.assign(o.sections, { pp_guide: guide(home), ...renderState(home) }, stale ? { pp_stale: staleGuide(stale, LOADED) } : {});
+    const memory = memorySection(home);
+    Object.assign(o.sections, { pp_guide: guide(home), ...(memory ? { pp_memory: memory } : {}), ...renderState(home) }, stale ? { pp_stale: staleGuide(stale, LOADED) } : {});
   });
 
   pi.on("tool_call", async (event) => {
